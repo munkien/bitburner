@@ -25,16 +25,44 @@ BACKLOG_SHA_START="$(hash_of "$BACKLOG")"
 # --- Mutation sandbox: every probe writes here, never under .tenet/runs/** ---
 TMP_MUTATE="$(mktemp -d "${TMPDIR:-/tmp}/doctrine-review-mutate.XXXXXX")" \
   || { printf 'FAIL  cannot create temp dir for mutation probes\n'; exit 1; }
+# Byte-for-byte start-of-run copies live only in the sandbox. They exist so a
+# drift report can show exactly what changed; nothing ever writes them back.
+cp "$REVIEW" "$TMP_MUTATE/review.orig"
+cp "$BACKLOG" "$TMP_MUTATE/backlog.orig"
+
+# A drift report must be self-diagnosing: expected hash, observed hash and the
+# diff between the start-of-run copy and the live file. Without all three a
+# reader cannot tell a script-side overwrite from a concurrent external edit.
+report_integrity_drift() {
+  local file="$1" expected="$2" observed="$3" orig="$4"
+  printf '    file: %s\n' "$file"
+  printf '    expected sha256: %s\n' "$expected"
+  printf '    observed sha256: %s\n' "$observed"
+  printf '    diff (start-of-run copy -> live file):\n'
+  diff -u "$orig" "$file" 2>&1 | sed 's/^/    /' || true
+}
 
 cleanup() {
-  local post_bad=0
-  if [ -n "$REVIEW_SHA_START" ] && [ "$(hash_of "$REVIEW")" != "$REVIEW_SHA_START" ]; then
-    printf 'FAIL  artifact integrity: %s changed after the integrity check\n' "$REVIEW"
-    post_bad=1
+  local post_bad=0 ro bo
+  # Re-check at exit so a change in the narrow window after the explicit guard
+  # still fails the run. This trap never writes a live artifact; it only reads
+  # hashes and diffs, then removes the sandbox. `exit` from an EXIT trap in
+  # bash sets the final status without re-running the trap (verified separately).
+  if [ -n "$REVIEW_SHA_START" ]; then
+    ro="$(hash_of "$REVIEW")"
+    if [ "$ro" != "$REVIEW_SHA_START" ]; then
+      fail "artifact integrity at exit (after RESULT line): $REVIEW changed"
+      report_integrity_drift "$REVIEW" "$REVIEW_SHA_START" "$ro" "$TMP_MUTATE/review.orig"
+      post_bad=1
+    fi
   fi
-  if [ -n "$BACKLOG_SHA_START" ] && [ "$(hash_of "$BACKLOG")" != "$BACKLOG_SHA_START" ]; then
-    printf 'FAIL  artifact integrity: %s changed after the integrity check\n' "$BACKLOG"
-    post_bad=1
+  if [ -n "$BACKLOG_SHA_START" ]; then
+    bo="$(hash_of "$BACKLOG")"
+    if [ "$bo" != "$BACKLOG_SHA_START" ]; then
+      fail "artifact integrity at exit (after RESULT line): $BACKLOG changed"
+      report_integrity_drift "$BACKLOG" "$BACKLOG_SHA_START" "$bo" "$TMP_MUTATE/backlog.orig"
+      post_bad=1
+    fi
   fi
   rm -rf "$TMP_MUTATE"
   [ "$post_bad" -eq 0 ] || exit 1
@@ -627,14 +655,22 @@ c8_backlog() {
   fi
 }
 
-# C9 — Reference Matrix disposition/note consistency. The set of finding ids
-# that DEFINE "contradictory" is read from the disposition key sentence itself,
-# never hard-coded, so editing the key moves the bar. A row whose note cites a
-# defining finding must be contradictory; a contradictory row's note must not
-# say "no issue found". Parameterised so probes can run on a temp-dir copy.
-# Sets global C9_BAD; prints only detail lines.
+# C9 — Reference Matrix disposition consistency. The set of ids IMPLICATED in a
+# contradiction is derived from the defining FINDINGS, not from row notes. The
+# defining finding ids are still parsed from the disposition key (never hard-coded),
+# so editing the key moves the bar. For each defining finding, the requirement ids
+# on its section:/evidence:/consequence: lines are collected and validated against
+# the 51 real rows read from product.md; id-like tokens that are not rows are
+# ignored. The union must all be `contradictory`, and no `contradictory` row may be
+# an orphan (outside the union with a note that cites no defining finding).
+# Parameterised so probes can run on a temp-dir copy.
+# Sets globals C9_BAD and C9_SET; prints only detail lines.
 validate_matrix_consistency() {
-  local review="$1" sec key part defining fid bad=0 rows id disp note mentions
+  local review="$1" product="${2:-$PROJECT/product.md}"
+  local sec key part defining fid bad=0 rows id disp note mentions cand row
+  local implied="" product_ids fsec block fmt
+  C9_SET=""
+
   sec="$(extract_section "$review" "Reference Matrix")"
   key="$(printf '%s\n' "$sec" | grep -m1 'Disposition key:' || true)"
   # Isolate the contradiction clause: text after `contradictory` =, up to its
@@ -646,6 +682,48 @@ validate_matrix_consistency() {
     C9_BAD=1
     return
   fi
+
+  # The 51 authoritative ids come from the real rows in product.md, not from a
+  # literal in this script. The fenced example in that file repeats G1/K1, but
+  # sort -u makes the row set exact.
+  product_ids="$(grep -oE '^- [A-Z]+[0-9]+ \[[a-z]+' "$product" \
+                 | grep -oE '[A-Z]+[0-9]+' | sort -u | tr '\n' ' ')"
+
+  # Build the implicated set from the finding bodies. Walk defining ids in
+  # numeric order; within each finding sort its collected ids so the printed
+  # set is deterministic and visibly derived rather than pasted in.
+  fsec="$(extract_section "$review" "Findings")"
+  for fid in $defining; do
+    block="$(printf '%s\n' "$fsec" | awk -v pat="^${fid}([^0-9]|$)" '
+      $0 ~ /^### / {
+        head = $0; sub(/^###[[:space:]]+/, "", head); sub(/[[:space:]].*$/, "", head)
+        if (inb) exit
+        if (head ~ pat) { inb = 1; next }
+      }
+      inb { print }
+    ')"
+    [ -n "$block" ] || { detail "$fid: defining finding block not found in Findings"; bad=$((bad+1)); continue; }
+    while IFS= read -r cand; do
+      [ -z "$cand" ] && continue
+      case " $product_ids " in
+        *" $cand "*) ;;
+        *) continue ;;  # id-like token that is not a real product.md row
+      esac
+      case " $implied " in *" $cand "*) ;; *) implied="$implied $cand" ;; esac
+    done < <(printf '%s\n' "$block" \
+             | grep -E '^(section|evidence|consequence):' \
+             | grep -oE '[A-Z]+[0-9]+' | sort -u)
+  done
+  implied="$(printf '%s' "$implied" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+  fmt="$(printf '%s' "$implied" | sed -E 's/ /, /g')"
+  C9_SET="{$fmt}"
+
+  if [ -z "$implied" ]; then
+    detail "C9: no requirement ids collected from the defining finding bodies"
+    C9_BAD=$((bad+1))
+    return
+  fi
+
   rows="$(printf '%s\n' "$sec" | awk '
     /^\|/ {
       n = split($0, c, "|"); if (n < 5) next
@@ -655,18 +733,44 @@ validate_matrix_consistency() {
       note = c[5]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", note)
       printf "%s\t%s\t%s\n", id, disp, note
     }')"
+
+  # Assertion 1: every finding-implicated row must carry `contradictory`.
+  # This is the check the note-only version lacked: a K3 row whose note cites
+  # no finding could silently revert to `resolvable` and still pass.
+  for id in $implied; do
+    row="$(printf '%s\n' "$rows" | awk -F'\t' -v k="$id" '$1 == k { print; exit }')"
+    if [ -z "$row" ]; then
+      detail "$id: implicated by defining findings but missing from the matrix"
+      bad=$((bad+1))
+      continue
+    fi
+    disp="$(printf '%s\n' "$row" | awk -F'\t' '{ print $2 }')"
+    if [ "$disp" != "contradictory" ]; then
+      detail "$id: implicated by defining findings but disposition is '$disp'"
+      bad=$((bad+1))
+    fi
+  done
+
+  # Assertion 2: no orphan contradictory rows. A row may be `contradictory`
+  # only if the findings implicate it, or its note cites a defining finding.
+  # Assertion 3 (kept as a redundant guard): a note that cites a defining
+  # finding must not describe a `resolvable` row.
   while IFS=$'\t' read -r id disp note; do
     [ -z "$id" ] && continue
     mentions=0
     for fid in $defining; do
       if printf '%s\n' "$note" | grep -qE "(^|[^0-9])${fid}([^0-9]|$)"; then mentions=1; break; fi
     done
-    if [ "$mentions" -eq 1 ] && [ "$disp" != "contradictory" ]; then
+    if [ "$disp" = "contradictory" ]; then
+      case " $implied " in *" $id "*) ;; *)
+        if [ "$mentions" -eq 0 ]; then
+          detail "$id: contradictory but not implicated by any defining finding and note cites none"
+          bad=$((bad+1))
+        fi
+        ;;
+      esac
+    elif [ "$mentions" -eq 1 ]; then
       detail "$id: note cites contradiction-defining finding but disposition is '$disp'"
-      bad=$((bad+1))
-    fi
-    if printf '%s\n' "$note" | grep -qi 'no issue found' && [ "$disp" = "contradictory" ]; then
-      detail "$id: note says 'no issue found' but disposition is contradictory"
       bad=$((bad+1))
     fi
   done <<< "$rows"
@@ -674,12 +778,12 @@ validate_matrix_consistency() {
 }
 
 c9_matrix_consistency() {
-  local review="${1:-$REVIEW}"
-  validate_matrix_consistency "$review"
+  local review="${1:-$REVIEW}" product="${2:-$PROJECT/product.md}"
+  validate_matrix_consistency "$review" "$product"
   if [ "${C9_BAD:-1}" -eq 0 ]; then
-    pass "C9 matrix disposition consistency (defining ids parsed from key, notes agree)"
+    pass "C9 matrix disposition consistency (implicated set derived from findings: ${C9_SET:-?}; every implicated row contradictory, no orphan contradictory rows)"
   else
-    fail "C9 matrix disposition consistency (${C9_BAD} gaps)"
+    fail "C9 matrix disposition consistency (${C9_BAD} gaps; implicated set ${C9_SET:-?})"
   fi
 }
 
@@ -726,6 +830,18 @@ mutation_self_tests() {
       pass "mutation probe: $name rejected"
     else
       fail "mutation probe: $name NOT rejected (VV_BAD=${VV_BAD:-0})"
+      cat "$tmp/out.txt"
+    fi
+  }
+  run_c9_probe() {
+    name="$1"; expect="$2"; expr="$3"
+    sed -E "$expr" "$REVIEW" > "$tmp/review-c9.md"
+    C9_BAD=0; C9_SET=""
+    validate_matrix_consistency "$tmp/review-c9.md" "$PROJECT/product.md" > "$tmp/out.txt"
+    if [ "${C9_BAD:-0}" -gt 0 ] && grep -qiF -- "$expect" "$tmp/out.txt"; then
+      pass "mutation probe: $name rejected"
+    else
+      fail "mutation probe: $name NOT rejected (C9_BAD=${C9_BAD:-0})"
       cat "$tmp/out.txt"
     fi
   }
@@ -779,31 +895,34 @@ mutation_self_tests() {
      skip && /^## / { skip=0 }
      !skip { print }'
 
-  # C9 — flip a contradiction row's disposition to resolvable while its note
-  # still cites the defining finding id; C9 must reject the mismatch.
-  sed -E '/^\| G3 \|/ s/\| contradictory \|/| resolvable |/' "$REVIEW" > "$tmp/review-m9.md"
-  C9_BAD=0
-  validate_matrix_consistency "$tmp/review-m9.md" > "$tmp/out.txt"
-  if [ "${C9_BAD:-0}" -gt 0 ] && grep -qiF "note cites contradiction-defining" "$tmp/out.txt"; then
-    pass "mutation probe: C9 contradiction row flipped to resolvable rejected"
-  else
-    fail "mutation probe: C9 contradiction row flipped to resolvable NOT rejected (C9_BAD=${C9_BAD:-0})"
-    cat "$tmp/out.txt"
-  fi
+  # C9(a) — the exact test_critic repro: revert K3 to its original defective
+  # state. Its old note cites no defining finding, so a note-only check cannot
+  # see it; only a findings-derived implicated set catches the silent escape.
+  run_c9_probe "C9 K3 reverted, note cites no finding" "implicated by defining findings" \
+    '/^\| K3 \|/ s@\| contradictory \|.*@\| resolvable \| Declares serves: G1; harness is first-job material. \|@'
+
+  # C9(b) — flip a different implicated row (G3) back to resolvable while
+  # leaving its note byte-for-byte unchanged; C9 must still reject the row.
+  run_c9_probe "C9 contradiction row flipped, note unchanged" "implicated by defining findings" \
+    '/^\| G3 \|/ s@\| contradictory \|@\| resolvable \|@'
 }
 mutation_self_tests
 
 # --- Artifact integrity guard: live artifacts must be byte-for-byte unchanged -
 echo "== artifact integrity =="
-if [ "$(hash_of "$REVIEW")" = "$REVIEW_SHA_START" ]; then
+REVIEW_SHA_END="$(hash_of "$REVIEW")"
+if [ "$REVIEW_SHA_END" = "$REVIEW_SHA_START" ]; then
   pass "artifact integrity: review.md unchanged ($REVIEW_SHA_START)"
 else
   fail "artifact integrity: review.md changed during this run"
+  report_integrity_drift "$REVIEW" "$REVIEW_SHA_START" "$REVIEW_SHA_END" "$TMP_MUTATE/review.orig"
 fi
-if [ "$(hash_of "$BACKLOG")" = "$BACKLOG_SHA_START" ]; then
+BACKLOG_SHA_END="$(hash_of "$BACKLOG")"
+if [ "$BACKLOG_SHA_END" = "$BACKLOG_SHA_START" ]; then
   pass "artifact integrity: backlog.md unchanged ($BACKLOG_SHA_START)"
 else
   fail "artifact integrity: backlog.md changed during this run"
+  report_integrity_drift "$BACKLOG" "$BACKLOG_SHA_START" "$BACKLOG_SHA_END" "$TMP_MUTATE/backlog.orig"
 fi
 
 echo "== read-only corpus (hash baseline taken at run start) =="
