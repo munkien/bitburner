@@ -1,18 +1,45 @@
 #!/usr/bin/env bash
 # Structure-aware acceptance checks for .tenet/runs/2026-11-18-doctrine-review.
 # Every check parses an artifact's own sections/rows, never a whole-file keyword grep.
+# Mutation probes operate ONLY on copies under a mktemp -d directory; the live
+# artifacts are hashed at start and re-checked at exit.
 # Run from the project root: bash tests/acceptance/doctrine-review.sh
 set -u
 
 RUN=".tenet/runs/2026-11-18-doctrine-review"
 REVIEW="$RUN/review.md"
 BACKLOG="$RUN/backlog.md"
-PRODUCT=".tenet/project/product.md"
+PROJECT=".tenet/project"
+CORPUS_BASELINE="$RUN/corpus-baseline.sha256"
 FAIL=0
 
 pass()    { printf 'PASS  %s\n' "$1"; }
 fail()    { printf 'FAIL  %s\n' "$1"; FAIL=$((FAIL+1)); }
 detail()  { printf '  %s\n' "$1"; }
+hash_of() { sha256sum "$1" 2>/dev/null | awk '{print $1}'; }
+
+# --- Artifact integrity baseline -------------------------------------------
+REVIEW_SHA_START="$(hash_of "$REVIEW")"
+BACKLOG_SHA_START="$(hash_of "$BACKLOG")"
+
+# --- Mutation sandbox: every probe writes here, never under .tenet/runs/** ---
+TMP_MUTATE="$(mktemp -d "${TMPDIR:-/tmp}/doctrine-review-mutate.XXXXXX")" \
+  || { printf 'FAIL  cannot create temp dir for mutation probes\n'; exit 1; }
+
+cleanup() {
+  local post_bad=0
+  if [ -n "$REVIEW_SHA_START" ] && [ "$(hash_of "$REVIEW")" != "$REVIEW_SHA_START" ]; then
+    printf 'FAIL  artifact integrity: %s changed after the integrity check\n' "$REVIEW"
+    post_bad=1
+  fi
+  if [ -n "$BACKLOG_SHA_START" ] && [ "$(hash_of "$BACKLOG")" != "$BACKLOG_SHA_START" ]; then
+    printf 'FAIL  artifact integrity: %s changed after the integrity check\n' "$BACKLOG"
+    post_bad=1
+  fi
+  rm -rf "$TMP_MUTATE"
+  [ "$post_bad" -eq 0 ] || exit 1
+}
+trap cleanup EXIT
 
 # Print only the body of the exact "## <title>" section, up to the next "## ".
 extract_section() {
@@ -119,25 +146,41 @@ c2_matrix() {
   fi
 }
 
-# C3 — Verdict falsifiability, scoped to the Build-Readiness Verdict section.
-c3_verdict() {
-  local sec bad form joblines cnt ords
-  sec="$(extract_section "$REVIEW" "Build-Readiness Verdict")"
-  bad=0
-  if printf '%s\n' "$sec" | grep -qiE 'can be derived|a DAG can'; then
+# C3 — Verdict: exactly one allowed form, three concrete ordered jobs with
+# doctrine references, no placeholders, and an explicit falsifiability line.
+# Sets globals VV_BAD / VV_FORM; prints only detail lines. Parameterised so the
+# mutation probes can run it against a temp-dir copy of review.md.
+validate_verdict() {
+  local file="$1" sec can_count cannot_count form bad=0
+  local joblines cnt ords line title
+  sec="$(extract_section "$file" "Build-Readiness Verdict")"
+  VV_BAD=0; VV_FORM=""
+
+  # Exactly one of the two allowed verdict-form sentences.
+  can_count="$(printf '%s\n' "$sec" | grep -oiE 'A DAG can be derived' | wc -l | tr -d ' ')"
+  cannot_count="$(printf '%s\n' "$sec" | grep -oiE 'cannot be derived,?[[:space:]]+because' | wc -l | tr -d ' ')"
+  if [ "${can_count:-0}" -eq 1 ] && [ "${cannot_count:-0}" -eq 0 ]; then
     form=can
-  elif printf '%s\n' "$sec" | grep -qiE 'cannot be derived|cannot derive|can.t be derived'; then
+  elif [ "${can_count:-0}" -eq 0 ] && [ "${cannot_count:-0}" -eq 1 ]; then
     form=cannot
   else
-    detail "verdict names neither allowed form"
-    fail "C3 verdict falsifiability"
+    detail "verdict needs exactly one of 'A DAG can be derived' / 'cannot be derived, because' (can=${can_count:-0}, cannot=${cannot_count:-0})"
+    VV_BAD=1
     return
   fi
+  VV_FORM="$form"
+
+  # Both forms must declare how the verdict could be wrong.
+  if ! printf '%s\n' "$sec" | grep -qiE 'falsifiable|this verdict is wrong'; then
+    detail "verdict section does not state falsifiability ('falsifiable' or 'this verdict is wrong')"
+    bad=$((bad+1))
+  fi
+
   if [ "$form" = can ]; then
     joblines="$(printf '%s\n' "$sec" | grep -E '^[[:space:]]*([0-9]+\.[[:space:]]|[-*][[:space:]])' || true)"
     cnt="$(printf '%s\n' "$joblines" | grep -c . || true)"
-    if [ "${cnt:-0}" -lt 3 ]; then
-      detail "can-form needs >= 3 first-job titles in order; found ${cnt:-0}"
+    if [ "${cnt:-0}" -ne 3 ]; then
+      detail "can-form needs exactly 3 first-job titles in dependency order; found ${cnt:-0}"
       bad=$((bad+1))
     fi
     ords="$(printf '%s\n' "$joblines" | awk '
@@ -145,9 +188,26 @@ c3_verdict() {
         v = $0; sub(/^[[:space:]]*/, "", v); sub(/\..*$/, "", v); k++
         if ((v + 0) != k) printf "  first-job numbers out of order: %s\n", v
       }
-      END { if (k > 0 && k < 3) printf "  fewer than 3 numbered first jobs\n" }
+      END { if (k > 0 && k != 3) printf "  fewer or more than 3 numbered first jobs\n" }
     ')"
     if [ -n "$ords" ]; then printf '%s\n' "$ords"; bad=$((bad+1)); fi
+    while IFS= read -r line; do
+      [ -z "$line" ] && continue
+      title="$(printf '%s\n' "$line" | sed -E 's/^[[:space:]]*([0-9]+\.[[:space:]]+|[-*][[:space:]]+)//')"
+      if printf '%s\n' "$title" | grep -qiE '^(job|task|step)[[:space:]]+(one|two|three|1|2|3)([^[:alnum:]_]|$)'; then
+        detail "placeholder first-job title: ${title:0:60}"
+        bad=$((bad+1))
+        continue
+      fi
+      printf '%s\n' "$title" | grep -qiE '(skeleton|harness|server|bootstrap|install|closure|suite|bridge|service|client|module|gate|script|fixture|matrix|pipeline|scaffold|repo|store|adapter|profile|command|tool|ledger|dashboard|mock)' \
+        || { detail "first-job title names no concrete artefact: ${title:0:60}"; bad=$((bad+1)); }
+      printf '%s\n' "$title" | grep -qE '(^|[^A-Za-z0-9])(G[1-5]|A([1-9]|1[0-6])|B[1-6]|U([1-9]|1[01])|C[1-5]|K[1-8])([^0-9]|$)' \
+        || printf '%s\n' "$title" | grep -qE '(overview|architecture|product|testing|design)[.]md' \
+        || { detail "first-job title has no doctrine reference: ${title:0:60}"; bad=$((bad+1)); }
+    done <<< "$joblines"
+    # Dependency order must be stated, not assumed: a later item points back.
+    printf '%s\n' "$joblines" | grep -qiE 'jobs?[[:space:]]+[123]([[:space:]]+and[[:space:]]+(jobs?[[:space:]]+)?[123])?' \
+      || { detail "job titles do not state their dependency order (no earlier-job reference)"; bad=$((bad+1)); }
   else
     printf '%s\n' "$sec" | grep -qE '(overview|architecture|product|testing|design)[.]md' \
       || { detail "cannot-form must name a doctrine file to edit"; bad=$((bad+1)); }
@@ -156,10 +216,16 @@ c3_verdict() {
     printf '%s\n' "$sec" | grep -qE 'F[0-9]+' \
       || { detail "cannot-form must name the F<n> id it closes"; bad=$((bad+1)); }
   fi
-  if [ "$bad" -eq 0 ]; then
-    pass "C3 verdict falsifiability ($form form, concrete/disprovable)"
+  VV_BAD=$bad
+}
+
+c3_verdict() {
+  local file="${1:-$REVIEW}"
+  validate_verdict "$file"
+  if [ "${VV_BAD:-1}" -eq 0 ]; then
+    pass "C3 verdict falsifiability (${VV_FORM} form, exact form, 3 concrete ordered jobs, falsifiable)"
   else
-    fail "C3 verdict falsifiability ($bad gaps)"
+    fail "C3 verdict falsifiability (${VV_BAD} gaps)"
   fi
 }
 
@@ -204,7 +270,7 @@ c5_serves() {
   local sec edges row verdict table_edges e bad src dst
   sec="$(extract_section "$REVIEW" "Serves Graph")"
   bad=0
-  edges="$(grep -E '^- [A-Z]+[0-9]+ .*serves: [A-Z]+[0-9]+' "$PRODUCT" \
+  edges="$(grep -E '^- [A-Z]+[0-9]+ .*serves: [A-Z]+[0-9]+' "$PROJECT/product.md" \
            | sed -E 's/^- ([A-Z]+[0-9]+).*serves: ([A-Z]+[0-9]+).*/\1 -> \2/' || true)"
   if [ -z "$edges" ]; then
     detail "no serves: edges found in product.md"
@@ -230,7 +296,6 @@ c5_serves() {
       bad=$((bad+1))
     fi
   done <<< "$edges"
-  # No invented edges: every table edge must be one product.md declares.
   table_edges="$(printf '%s\n' "$sec" \
     | grep -E '^\| [A-Z]+[0-9]+ -> [A-Z]+[0-9]+ \|' \
     | sed -E 's/^\| ([A-Z]+[0-9]+ -> [A-Z]+[0-9]+) \|.*/\1/' || true)"
@@ -266,13 +331,13 @@ c6_citations() {
   bad=0
   while IFS=$'\t' read -r id file seg; do
     [ -z "$id" ] && continue
-    if [ ! -f ".tenet/project/$file" ]; then
+    if [ ! -f "$PROJECT/$file" ]; then
       detail "$id: cited file not found: $file"
       bad=$((bad+1))
       continue
     fi
     nseg="$(printf '%s' "$seg" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
-    ncorpus="$(sed -E 's/[[:space:]]+/ /g' ".tenet/project/$file")"
+    ncorpus="$(sed -E 's/[[:space:]]+/ /g' "$PROJECT/$file")"
     prefix="${nseg:0:80}"
     if [ "${#prefix}" -lt 40 ]; then
       detail "$id: evidence quote too short to verify (${#prefix} chars)"
@@ -319,38 +384,115 @@ c7_severity() {
   fi
 }
 
-# C8 — Backlog shape (## Items only) + resolves referential integrity + high/blocker coverage.
-c8_backlog() {
-  local isec dsec fsec bad count line rpart rid resolved hid
-  if [ ! -f "$BACKLOG" ]; then
-    fail "C8 backlog shape (backlog.md missing)"
-    return
+# C8 field validators. Each prints detail lines and returns non-zero on a bad
+# value. Parameterised by project dir so probes can use a temp-dir copy.
+validate_target() {
+  local target="$1" project="$2" bad=0 paths path rest prefix p phrase word ok
+  paths="$(printf '%s\n' "$target" | grep -oE '[A-Za-z0-9_.-]+\.md' || true)"
+  if [ -z "$paths" ]; then
+    detail "target names no doctrine file path: ${target:0:70}"
+    return 1
   fi
-  isec="$(extract_section "$BACKLOG" "Items")"
-  dsec="$(extract_section "$BACKLOG" "Deferred")"
-  fsec="$(extract_section "$REVIEW" "Findings")"
-  bad=0
+  while IFS= read -r path; do
+    [ -z "$path" ] && continue
+    [ -f "$project/$path" ] || { detail "target path does not exist: $path"; bad=$((bad+1)); }
+  done <<< "$paths"
+  printf '%s\n' "$target" | grep -q '§' \
+    || { detail "target names no section: ${target:0:70}"; bad=$((bad+1)); }
+  rest="$target"; p=""
+  while [ -n "$rest" ]; do
+    case "$rest" in
+      *§*)
+        prefix="${rest%%§*}"
+        p="$(printf '%s\n' "$prefix" | grep -oE '[A-Za-z0-9_.-]+\.md' | tail -1 || true)"
+        [ -n "$p" ] && rest_path="$p"
+        rest="${rest#*§}"
+        phrase="${rest%%;*}"
+        case "$phrase" in *§*) phrase="${phrase%%§*}";; esac
+        if [ -n "${rest_path:-}" ] && [ -f "$project/$rest_path" ]; then
+          ok=0
+          for word in $(printf '%s\n' "$phrase" | grep -oE '[A-Za-z][A-Za-z0-9_-]{3,}' | tr '[:upper:]' '[:lower:]'); do
+            case "$word" in
+              what|client|asked|inside|game|local|service|connects|that|this|from|with|into|the|and|for|are|not|affected|requirement|rows|derived|runs) continue ;;
+            esac
+            if grep -qiF -- "$word" "$project/$rest_path"; then ok=1; break; fi
+          done
+          [ "$ok" -eq 1 ] \
+            || { detail "target section not found in $rest_path: ${phrase:0:60}"; bad=$((bad+1)); }
+        fi
+        ;;
+      *) break ;;
+    esac
+  done
+  return "$bad"
+}
+
+validate_depends() {
+  local value="$1" ids="$2" id="$3" tok bad=0
+  value="$(printf '%s\n' "$value" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+  if [ -z "$value" ]; then
+    detail "$id: depends on is blank"; return 1
+  fi
+  if ! printf '%s\n' "$value" | grep -qE '^(none|R[0-9]+([[:space:]]*,[[:space:]]*R[0-9]+)*)$'; then
+    detail "$id: depends on must be 'none' or existing R-ids, got '${value:0:40}'"; return 1
+  fi
+  [ "$value" = none ] && return 0
+  while IFS= read -r tok; do
+    [ -z "$tok" ] && continue
+    case " $ids " in *" $tok "*) ;; *) detail "$id: depends on unknown R-id $tok"; bad=$((bad+1)) ;; esac
+    [ "$tok" = "$id" ] && { detail "$id: depends on itself"; bad=$((bad+1)); }
+  done <<< "$(printf '%s\n' "$value" | grep -oE 'R[0-9]+' || true)"
+  return "$bad"
+}
+
+validate_effort() {
+  local value="$1" id="$2"
+  value="$(printf '%s\n' "$value" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+  if printf '%s\n' "$value" | grep -qE '^[0-9]+([.][0-9]+)?[[:space:]]*[-–—][[:space:]]*[0-9]+([.][0-9]+)?[[:space:]]+(min|mins|minutes|h|hr|hrs|hours)$'; then
+    return 0
+  fi
+  detail "$id: effort must be a numeric range (e.g. 15-30 min, 0.5-2 h), got '${value:0:40}'"
+  return 1
+}
+
+# C8 — Backlog shape + value validation + resolves integrity + coverage.
+# Sets global VB_BAD; prints only detail lines. Parameterised for probes.
+validate_backlog() {
+  local backlog="$1" review="$2" project="$3"
+  local isec dsec fsec bad=0 count line id target_val depends_val effort_val rpart rid resolved="" hid ids
+  if [ ! -f "$backlog" ]; then
+    detail "backlog.md missing: $backlog"; VB_BAD=1; return
+  fi
+  isec="$(extract_section "$backlog" "Items")"
+  dsec="$(extract_section "$backlog" "Deferred")"
+  fsec="$(extract_section "$review" "Findings")"
   if ! printf '%s\n' "$isec" | grep -qE '^- +R[0-9]+ '; then
-    detail "no R<n> items in the ## Items section"
-    fail "C8 backlog shape"
-    return
+    detail "no R<n> items in the ## Items section"; VB_BAD=1; return
   fi
   count="$(printf '%s\n' "$isec" | grep -cE '^- +R[0-9]+ ' || true)"
-  resolved=""
+  ids="$(printf '%s\n' "$isec" | grep -E '^- +R[0-9]+ ' | sed -E 's/^- +(R[0-9]+).*/\1/' | tr '\n' ' ')"
   while IFS= read -r line; do
     [ -z "$line" ] && continue
-    for field in 'size [SML]' 'target:' 'depends on:' 'effort:' 'resolves:'; do
-      printf '%s\n' "$line" | grep -qiE "$field" \
-        || { detail "item missing '$field': ${line:0:70}"; bad=$((bad+1)); }
-    done
+    id="$(printf '%s\n' "$line" | sed -E 's/^- +(R[0-9]+).*/\1/')"
+    if ! printf '%s\n' "$line" | grep -qE '\[size[[:space:]]+[SML]\]'; then
+      detail "$id: size must be exactly S, M or L"; bad=$((bad+1))
+    fi
+    target_val="$(printf '%s\n' "$line" | sed -nE 's/.*target:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+depends on:.*$//')"
+    validate_target "$target_val" "$project" || bad=$((bad+1))
+    depends_val="$(printf '%s\n' "$line" | sed -nE 's/.*depends on:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+effort:.*$//')"
+    validate_depends "$depends_val" "$ids" "$id" || bad=$((bad+1))
+    effort_val="$(printf '%s\n' "$line" | sed -nE 's/.*effort:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+resolves:.*$//')"
+    validate_effort "$effort_val" "$id" || bad=$((bad+1))
     rpart="$(printf '%s\n' "$line" | sed -nE 's/.*resolves:[[:space:]]*//p')"
+    local found=0
     for rid in $(printf '%s' "$rpart" | grep -oE 'F[0-9]+' || true); do
+      found=1
       printf '%s\n' "$fsec" | grep -qE "^### ${rid}([[:space:]]|$)" \
         || { detail "resolves: unknown finding id $rid"; bad=$((bad+1)); }
       resolved="$resolved $rid"
     done
+    [ "$found" -eq 1 ] || { detail "$id: resolves names no finding id"; bad=$((bad+1)); }
   done < <(printf '%s\n' "$isec" | grep -E '^- +R[0-9]+ ')
-  # Every blocker/high finding must be resolved by an item or listed under Deferred.
   for hid in $(printf '%s\n' "$fsec" | awk '
       /^### F[0-9]+/ { id = $0; sub(/^### /, "", id); sub(/[[:space:]].*$/, "", id) }
       /^severity: (high|blocker)[[:space:]]*$/ { print id }
@@ -359,10 +501,17 @@ c8_backlog() {
     printf '%s\n' "$dsec" | grep -qE "(^|[^0-9])$hid([^0-9]|$)" \
       || { detail "high/blocker finding $hid neither resolved nor deferred"; bad=$((bad+1)); }
   done
-  if [ "$bad" -eq 0 ]; then
-    pass "C8 backlog shape (${count} items, valid resolves, high/blocker covered)"
+  VB_COUNT="$count"
+  VB_BAD=$bad
+}
+
+c8_backlog() {
+  local file="${1:-$BACKLOG}" review="${2:-$REVIEW}" project="${3:-$PROJECT}"
+  validate_backlog "$file" "$review" "$project"
+  if [ "${VB_BAD:-1}" -eq 0 ]; then
+    pass "C8 backlog shape (${VB_COUNT:-0} items, valid values, resolves intact, high/blocker covered)"
   else
-    fail "C8 backlog shape ($bad gaps)"
+    fail "C8 backlog shape (${VB_BAD} gaps)"
   fi
 }
 
@@ -375,12 +524,80 @@ echo "== C6 citation accuracy ==";          c6_citations
 echo "== C7 severity integrity ==";         c7_severity
 echo "== C8 backlog shape ==";              c8_backlog
 
+# --- Mutation self-tests ---------------------------------------------------
+# Every probe mutates a COPY in TMP_MUTATE. The live review.md/backlog.md are
+# never written; the integrity guard below proves that.
+mutation_self_tests() {
+  local tmp="$TMP_MUTATE" out expect name
+  echo "== mutation self-tests (temp-dir copies only) =="
+  mkdir -p "$tmp/project"
+  cp "$PROJECT"/*.md "$tmp/project/"
+
+  run_backlog_probe() {
+    name="$1"; expect="$2"; expr="$3"
+    cp "$BACKLOG" "$tmp/backlog.md"
+    sed -E "$expr" "$BACKLOG" > "$tmp/backlog.md"
+    VB_BAD=0
+    validate_backlog "$tmp/backlog.md" "$tmp/review.md" "$tmp/project" > "$tmp/out.txt"
+    if [ "${VB_BAD:-0}" -gt 0 ] && grep -qiF -- "$expect" "$tmp/out.txt"; then
+      pass "mutation probe: $name rejected"
+    else
+      fail "mutation probe: $name NOT rejected (VB_BAD=${VB_BAD:-0})"
+      cat "$tmp/out.txt"
+    fi
+  }
+  run_verdict_probe() {
+    name="$1"; expect="$2"; script="$3"
+    cp "$REVIEW" "$tmp/review.md"
+    printf '%s\n' "$script" > "$tmp/mutate-verdict.awk"
+    awk -f "$tmp/mutate-verdict.awk" "$REVIEW" > "$tmp/review-mut.md"
+    VV_BAD=0
+    validate_verdict "$tmp/review-mut.md" > "$tmp/out.txt"
+    if [ "${VV_BAD:-0}" -gt 0 ] && grep -qiF -- "$expect" "$tmp/out.txt"; then
+      pass "mutation probe: $name rejected"
+    else
+      fail "mutation probe: $name NOT rejected (VV_BAD=${VV_BAD:-0})"
+      cat "$tmp/out.txt"
+    fi
+  }
+
+  cp "$REVIEW" "$tmp/review.md"
+  run_backlog_probe "target: unknown path" "target path does not exist" \
+    '/^- R1 / s|target: [^—]+|target: NOWHERE\/FICTION.md |'
+  run_backlog_probe "depends on: unknown id" "R99" \
+    '/^- R1 / s|depends on: [^—]+|depends on: R99 |'
+  run_backlog_probe "effort: TBD" "effort must be a numeric range" \
+    '/^- R1 / s|effort: [^—]+|effort: TBD |'
+  run_backlog_probe "size: XL" "size must be exactly" \
+    '/^- R1 / s|\[size S\]|[size XL]|'
+  run_backlog_probe "resolves: F99" "unknown finding id F99" \
+    '/^- R1 / s|resolves: F3|resolves: F99|'
+  run_verdict_probe "loose one-line verdict" "exactly one of" \
+    '/^A DAG can be derived from this doctrine as written[.]/ { print "A DAG can proceed with three jobs."; next } { print }'
+  run_verdict_probe "generic placeholder jobs" "placeholder first-job title" \
+    '/^1[.] / { print "1. job one"; next } /^2[.] / { print "2. job two"; next } /^3[.] / { print "3. job three"; next } { print }'
+}
+mutation_self_tests
+
+# --- Artifact integrity guard: live artifacts must be byte-for-byte unchanged -
+echo "== artifact integrity =="
+if [ "$(hash_of "$REVIEW")" = "$REVIEW_SHA_START" ]; then
+  pass "artifact integrity: review.md unchanged ($REVIEW_SHA_START)"
+else
+  fail "artifact integrity: review.md changed during this run"
+fi
+if [ "$(hash_of "$BACKLOG")" = "$BACKLOG_SHA_START" ]; then
+  pass "artifact integrity: backlog.md unchanged ($BACKLOG_SHA_START)"
+else
+  fail "artifact integrity: backlog.md changed during this run"
+fi
+
 echo "== read-only corpus (hash baseline taken at run start) =="
-if sha256sum -c "$RUN/corpus-baseline.sha256" >/dev/null 2>&1; then
+if sha256sum -c "$CORPUS_BASELINE" >/dev/null 2>&1; then
   pass ".tenet/project/** unmodified"
 else
   fail ".tenet/project/** unmodified"
-  sha256sum -c "$RUN/corpus-baseline.sha256" 2>&1 | grep -v ': OK$'
+  sha256sum -c "$CORPUS_BASELINE" 2>&1 | grep -v ': OK$'
 fi
 
 echo
