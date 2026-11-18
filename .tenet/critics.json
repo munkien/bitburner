@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "critics": [
+    { "id": "code_critic", "builtin": true, "enabled": true, "full_context": true },
+    { "id": "test_critic", "builtin": true, "enabled": true, "full_context": true },
+    { "id": "interaction_e2e", "builtin": true, "enabled": false, "full_context": false },
+    {
+      "id": "security",
+      "builtin": false,
+      "enabled": false,
+      "stage": "security_critic",
+      "job_type": "critic_eval",
+      "prompt_file": ".tenet/critics/security.md",
+      "full_context": true
+    },
+    {
+      "id": "evidence-citation",
+      "builtin": false,
+      "enabled": true,
+      "stage": "evidence_citation_critic",
+      "job_type": "critic_eval",
+      "prompt_file": ".tenet/runs/2026-11-18-doctrine-review/critics/evidence-citation.md",
+      "full_context": true,
+      "parallel_safe": true
+    },
+    {
+      "id": "requirement-traceability",
+      "builtin": false,
+      "enabled": true,
+      "stage": "requirement_traceability_critic",
+      "job_type": "critic_eval",
+      "prompt_file": ".tenet/runs/2026-11-18-doctrine-review/critics/requirement-traceability.md",
+      "full_context": true,
+      "parallel_safe": true
+    }
+  ]
+}
