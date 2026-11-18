@@ -199,13 +199,13 @@ Disposition key: `resolvable` = id exists and its references resolve with no int
 | U10 | approved (aim) | resolvable | Human visual review; no issue found. |
 | U11 | approved (must) | resolvable | No issue found. |
 | C1 | approved (must) | resolvable | No issue found. |
-| C2 | approved (must) | resolvable | Conflicts with G3; see F4. |
+| C2 | approved (must) | contradictory | Implicated in F4 (conflicts with G3 "exploit every capability"). |
 | C3 | approved (must) | resolvable | No issue found. |
 | C4 | approved (aim) | resolvable | No issue found. |
-| C5 | approved (must) | resolvable | Conflicts with G3; see F4. |
+| C5 | approved (must) | contradictory | Implicated in F4 (conflicts with G3 "exploit every capability"). |
 | K1 | approved (must) | resolvable | Declares serves: G1; distribution risk tracked below. |
 | K2 | approved (aim) | resolvable | No issue found. |
-| K3 | approved (must) | resolvable | Declares serves: G1; harness is first-job material. |
+| K3 | approved (must) | contradictory | Implicated in F8 ("full CI suite passes with no game open" vs K6/A15 human-review gates). |
 | K4 | approved (must) | resolvable | No issue found. |
 | K5 | approved (aim) | resolvable | Undefined box and method; see F11. |
 | K6 | approved (must) | contradictory | Human README review vs headless principle; see F8. |

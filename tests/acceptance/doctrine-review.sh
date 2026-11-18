@@ -627,6 +627,62 @@ c8_backlog() {
   fi
 }
 
+# C9 — Reference Matrix disposition/note consistency. The set of finding ids
+# that DEFINE "contradictory" is read from the disposition key sentence itself,
+# never hard-coded, so editing the key moves the bar. A row whose note cites a
+# defining finding must be contradictory; a contradictory row's note must not
+# say "no issue found". Parameterised so probes can run on a temp-dir copy.
+# Sets global C9_BAD; prints only detail lines.
+validate_matrix_consistency() {
+  local review="$1" sec key part defining fid bad=0 rows id disp note mentions
+  sec="$(extract_section "$review" "Reference Matrix")"
+  key="$(printf '%s\n' "$sec" | grep -m1 'Disposition key:' || true)"
+  # Isolate the contradiction clause: text after `contradictory` =, up to its
+  # sentence-ending period. Backticks stay literal because the sed is single-quoted.
+  part="$(printf '%s\n' "$key" | sed -E 's/.*`contradictory`[[:space:]]*=[[:space:]]*//; s/[.].*$//')"
+  defining="$(printf '%s\n' "$part" | grep -oE 'F[0-9]+' | sort -u | tr '\n' ' ')"
+  if [ -z "$(printf '%s' "$defining" | tr -d '[:space:]')" ]; then
+    detail "C9: cannot parse contradiction-defining finding ids from disposition key"
+    C9_BAD=1
+    return
+  fi
+  rows="$(printf '%s\n' "$sec" | awk '
+    /^\|/ {
+      n = split($0, c, "|"); if (n < 5) next
+      id = c[2]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", id)
+      if (id !~ /^[A-Z]+[0-9]+$/) next
+      disp = c[4]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", disp)
+      note = c[5]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", note)
+      printf "%s\t%s\t%s\n", id, disp, note
+    }')"
+  while IFS=$'\t' read -r id disp note; do
+    [ -z "$id" ] && continue
+    mentions=0
+    for fid in $defining; do
+      if printf '%s\n' "$note" | grep -qE "(^|[^0-9])${fid}([^0-9]|$)"; then mentions=1; break; fi
+    done
+    if [ "$mentions" -eq 1 ] && [ "$disp" != "contradictory" ]; then
+      detail "$id: note cites contradiction-defining finding but disposition is '$disp'"
+      bad=$((bad+1))
+    fi
+    if printf '%s\n' "$note" | grep -qi 'no issue found' && [ "$disp" = "contradictory" ]; then
+      detail "$id: note says 'no issue found' but disposition is contradictory"
+      bad=$((bad+1))
+    fi
+  done <<< "$rows"
+  C9_BAD=$bad
+}
+
+c9_matrix_consistency() {
+  local review="${1:-$REVIEW}"
+  validate_matrix_consistency "$review"
+  if [ "${C9_BAD:-1}" -eq 0 ]; then
+    pass "C9 matrix disposition consistency (defining ids parsed from key, notes agree)"
+  else
+    fail "C9 matrix disposition consistency (${C9_BAD} gaps)"
+  fi
+}
+
 echo "== C1 per-finding shape ==";          c1_finding_shape
 echo "== C2 matrix rows ==";                c2_matrix
 echo "== C3 verdict falsifiability ==";      c3_verdict
@@ -635,6 +691,7 @@ echo "== C5 serves graph ==";               c5_serves
 echo "== C6 citation accuracy ==";          c6_citations
 echo "== C7 severity integrity ==";         c7_severity
 echo "== C8 backlog shape ==";              c8_backlog
+echo "== C9 matrix disposition consistency =="; c9_matrix_consistency
 
 # --- Mutation self-tests ---------------------------------------------------
 # Every probe mutates a COPY in TMP_MUTATE. The live review.md/backlog.md are
@@ -721,6 +778,18 @@ mutation_self_tests() {
      }
      skip && /^## / { skip=0 }
      !skip { print }'
+
+  # C9 — flip a contradiction row's disposition to resolvable while its note
+  # still cites the defining finding id; C9 must reject the mismatch.
+  sed -E '/^\| G3 \|/ s/\| contradictory \|/| resolvable |/' "$REVIEW" > "$tmp/review-m9.md"
+  C9_BAD=0
+  validate_matrix_consistency "$tmp/review-m9.md" > "$tmp/out.txt"
+  if [ "${C9_BAD:-0}" -gt 0 ] && grep -qiF "note cites contradiction-defining" "$tmp/out.txt"; then
+    pass "mutation probe: C9 contradiction row flipped to resolvable rejected"
+  else
+    fail "mutation probe: C9 contradiction row flipped to resolvable NOT rejected (C9_BAD=${C9_BAD:-0})"
+    cat "$tmp/out.txt"
+  fi
 }
 mutation_self_tests
 
