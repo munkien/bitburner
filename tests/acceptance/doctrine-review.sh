@@ -152,7 +152,7 @@ c2_matrix() {
 # mutation probes can run it against a temp-dir copy of review.md.
 validate_verdict() {
   local file="$1" sec can_count cannot_count form bad=0
-  local joblines cnt ords line title
+  local joblines cnt ords line title ref_ok docpath tok
   sec="$(extract_section "$file" "Build-Readiness Verdict")"
   VV_BAD=0; VV_FORM=""
 
@@ -199,10 +199,21 @@ validate_verdict() {
         bad=$((bad+1))
         continue
       fi
-      printf '%s\n' "$title" | grep -qiE '(skeleton|harness|server|bootstrap|install|closure|suite|bridge|service|client|module|gate|script|fixture|matrix|pipeline|scaffold|repo|store|adapter|profile|command|tool|ledger|dashboard|mock)' \
-        || { detail "first-job title names no concrete artefact: ${title:0:60}"; bad=$((bad+1)); }
-      printf '%s\n' "$title" | grep -qE '(^|[^A-Za-z0-9])(G[1-5]|A([1-9]|1[0-6])|B[1-6]|U([1-9]|1[01])|C[1-5]|K[1-8])([^0-9]|$)' \
-        || printf '%s\n' "$title" | grep -qE '(overview|architecture|product|testing|design)[.]md' \
+      # Concreteness is proven generically: the title must name a real doctrine
+      # file (path exists on disk) or a requirement id that product.md contains.
+      # No per-report noun list is used.
+      ref_ok=0
+      for docpath in $(printf '%s\n' "$title" | grep -oE '[A-Za-z0-9_.-]+\.md' || true); do
+        [ -f "$PROJECT/$docpath" ] && ref_ok=1
+      done
+      if [ "$ref_ok" -eq 0 ]; then
+        for tok in $(printf '%s\n' "$title" | grep -oE '[A-Z]+[0-9]+' || true); do
+          if grep -qE "(^|[^A-Za-z0-9])${tok}([^0-9]|$)" "$PROJECT/product.md"; then
+            ref_ok=1; break
+          fi
+        done
+      fi
+      [ "$ref_ok" -eq 1 ] \
         || { detail "first-job title has no doctrine reference: ${title:0:60}"; bad=$((bad+1)); }
     done <<< "$joblines"
     # Dependency order must be stated, not assumed: a later item points back.
@@ -386,44 +397,109 @@ c7_severity() {
 
 # C8 field validators. Each prints detail lines and returns non-zero on a bad
 # value. Parameterised by project dir so probes can use a temp-dir copy.
-validate_target() {
-  local target="$1" project="$2" bad=0 paths path rest prefix p phrase word ok
-  paths="$(printf '%s\n' "$target" | grep -oE '[A-Za-z0-9_.-]+\.md' || true)"
-  if [ -z "$paths" ]; then
-    detail "target names no doctrine file path: ${target:0:70}"
-    return 1
+
+# Normalise a cited section name or a real heading to a comparable key. Both go
+# through the same transform: drop a leading "§ " (citations) or "#+ " (headings),
+# drop a trailing parenthetical requirement id such as (G1) or (U2, U3), trim,
+# lowercase. This is derived from the corpus, never from a word list.
+norm_section() {
+  printf '%s' "$1" \
+    | sed -E 's/^[[:space:]]*§[[:space:]]*//' \
+    | sed -E 's/^[[:space:]]*#+[[:space:]]+//' \
+    | sed -E 's/[[:space:]]*\([A-Z]+[0-9]+([[:space:]]*,[[:space:]]*[A-Z]+[0-9]+)*\)[[:space:]]*$//' \
+    | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' \
+    | tr '[:upper:]' '[:lower:]'
+}
+
+# Cached, normalised headings for a doctrine file. Keyed by the full path so the
+# temp-dir project copies used by probes cannot collide with the live corpus.
+declare -A HEADING_CACHE=()
+file_headings() {
+  local project="$1" path="$2" h key
+  key="$project/$path"
+  if [ -z "${HEADING_CACHE[$key]+x}" ]; then
+    HEADING_CACHE[$key]=""
+    while IFS= read -r h; do
+      HEADING_CACHE[$key]="${HEADING_CACHE[$key]}$(norm_section "$h")
+"
+    done < <(grep -E '^#+[[:space:]]' "$key")
   fi
-  while IFS= read -r path; do
-    [ -z "$path" ] && continue
-    [ -f "$project/$path" ] || { detail "target path does not exist: $path"; bad=$((bad+1)); }
-  done <<< "$paths"
-  printf '%s\n' "$target" | grep -q '§' \
-    || { detail "target names no section: ${target:0:70}"; bad=$((bad+1)); }
-  rest="$target"; p=""
-  while [ -n "$rest" ]; do
-    case "$rest" in
-      *§*)
-        prefix="${rest%%§*}"
-        p="$(printf '%s\n' "$prefix" | grep -oE '[A-Za-z0-9_.-]+\.md' | tail -1 || true)"
-        [ -n "$p" ] && rest_path="$p"
-        rest="${rest#*§}"
-        phrase="${rest%%;*}"
-        case "$phrase" in *§*) phrase="${phrase%%§*}";; esac
-        if [ -n "${rest_path:-}" ] && [ -f "$project/$rest_path" ]; then
-          ok=0
-          for word in $(printf '%s\n' "$phrase" | grep -oE '[A-Za-z][A-Za-z0-9_-]{3,}' | tr '[:upper:]' '[:lower:]'); do
-            case "$word" in
-              what|client|asked|inside|game|local|service|connects|that|this|from|with|into|the|and|for|are|not|affected|requirement|rows|derived|runs) continue ;;
-            esac
-            if grep -qiF -- "$word" "$project/$rest_path"; then ok=1; break; fi
-          done
-          [ "$ok" -eq 1 ] \
-            || { detail "target section not found in $rest_path: ${phrase:0:60}"; bad=$((bad+1)); }
-        fi
-        ;;
-      *) break ;;
+  printf '%s\n' "${HEADING_CACHE[$key]}"
+}
+
+# Dependency identity keys for a target spec. Unlike norm_section this KEEPS the
+# trailing parenthetical id, so an edit to (A1) and an edit to (A16) in the same
+# section are distinct; only a genuinely shared section/requirement collides.
+# A part with no filename inherits the previous part's file.
+deps_keys() {
+  local target="$1" part path sec cur="" key
+  local -a parts
+  IFS=';' read -ra parts <<< "$target"
+  for part in "${parts[@]}"; do
+    part="$(printf '%s' "$part" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    [ -n "$part" ] || continue
+    path="$(printf '%s\n' "$part" | grep -oE '[A-Za-z0-9_.-]+\.md' | head -1 || true)"
+    [ -n "$path" ] && cur="$path"
+    [ -n "$cur" ] || continue
+    case "$part" in
+      *§*) sec="${part#*§}" ;;
+      *) continue ;;
     esac
+    sec="$(printf '%s' "$sec" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' | tr '[:upper:]' '[:lower:]')"
+    [ -n "$sec" ] || continue
+    printf '%s|%s\n' "$cur" "$sec"
   done
+}
+
+validate_target() {
+  local target="$1" project="$2" bad=0 nf=0
+  local part path sec current_file="" cnorm hnorm heading matched
+  local -a parts
+  IFS=';' read -ra parts <<< "$target"
+  for part in "${parts[@]}"; do
+    part="$(printf '%s' "$part" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')"
+    [ -n "$part" ] || continue
+    path="$(printf '%s\n' "$part" | grep -oE '[A-Za-z0-9_.-]+\.md' | head -1 || true)"
+    [ -n "$path" ] && current_file="$path"
+    if [ -z "$current_file" ]; then
+      detail "target part names no doctrine file: ${part:0:60}"
+      bad=$((bad+1)); continue
+    fi
+    # Existence is checked before the section so a path mutation still reports
+    # the path defect, matching the other field validators' convention.
+    if [ ! -f "$project/$current_file" ]; then
+      detail "target path does not exist: $current_file"
+      bad=$((bad+1)); continue
+    fi
+    case "$part" in
+      *§*) sec="${part#*§}" ;;
+      *) detail "target names no section: ${part:0:60}"; bad=$((bad+1)); continue ;;
+    esac
+    cnorm="$(norm_section "$sec")"
+    if [ -z "$cnorm" ]; then
+      detail "target section empty: ${part:0:60}"
+      bad=$((bad+1)); continue
+    fi
+    matched=0
+    while IFS= read -r hnorm; do
+      [ -n "$hnorm" ] || continue
+      if [ "$hnorm" = "$cnorm" ]; then matched=1; break; fi
+      # A citation may extend a heading ("§ Traceability Notes and the affected
+      # requirement rows" -> "## Traceability Notes"); quoted case patterns keep
+      # the prefix test literal so headings like "[derived]" are not globs.
+      case "$cnorm" in "$hnorm"*) matched=1; break ;; esac
+      case "$hnorm" in "$cnorm"*) matched=1; break ;; esac
+    done < <(file_headings "$project" "$current_file")
+    if [ "$matched" -ne 1 ]; then
+      detail "target section not found in $current_file: ${sec:0:60}"
+      bad=$((bad+1))
+    fi
+    nf=$((nf+1))
+  done
+  if [ "$nf" -eq 0 ]; then
+    detail "target names no section spec: ${target:0:70}"
+    bad=$((bad+1))
+  fi
   return "$bad"
 }
 
@@ -460,6 +536,8 @@ validate_effort() {
 validate_backlog() {
   local backlog="$1" review="$2" project="$3"
   local isec dsec fsec bad=0 count line id target_val depends_val effort_val rpart rid resolved="" hid ids
+  local key owner depids processed=""
+  local -A KEY_OWNERS=()
   if [ ! -f "$backlog" ]; then
     detail "backlog.md missing: $backlog"; VB_BAD=1; return
   fi
@@ -471,9 +549,24 @@ validate_backlog() {
   fi
   count="$(printf '%s\n' "$isec" | grep -cE '^- +R[0-9]+ ' || true)"
   ids="$(printf '%s\n' "$isec" | grep -E '^- +R[0-9]+ ' | sed -E 's/^- +(R[0-9]+).*/\1/' | tr '\n' ' ')"
+  # First pass: register which earlier item first owns each dependency key.
   while IFS= read -r line; do
     [ -z "$line" ] && continue
     id="$(printf '%s\n' "$line" | sed -E 's/^- +(R[0-9]+).*/\1/')"
+    target_val="$(printf '%s\n' "$line" | sed -nE 's/.*target:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+depends on:.*$//')"
+    while IFS= read -r key; do
+      [ -z "$key" ] && continue
+      if [ -n "${KEY_OWNERS[$key]:-}" ]; then
+        KEY_OWNERS[$key]="${KEY_OWNERS[$key]} $id"
+      else
+        KEY_OWNERS[$key]="$id"
+      fi
+    done < <(deps_keys "$target_val")
+  done < <(printf '%s\n' "$isec" | grep -E '^- +R[0-9]+ ')
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    id="$(printf '%s\n' "$line" | sed -E 's/^- +(R[0-9]+).*/\1/')"
+    processed="$processed $id"
     if ! printf '%s\n' "$line" | grep -qE '\[size[[:space:]]+[SML]\]'; then
       detail "$id: size must be exactly S, M or L"; bad=$((bad+1))
     fi
@@ -481,6 +574,21 @@ validate_backlog() {
     validate_target "$target_val" "$project" || bad=$((bad+1))
     depends_val="$(printf '%s\n' "$line" | sed -nE 's/.*depends on:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+effort:.*$//')"
     validate_depends "$depends_val" "$ids" "$id" || bad=$((bad+1))
+    # Structural rule: "none" is legal only when no earlier item targets the
+    # same file + section; if an earlier item shares a target, name its id.
+    depids="$(printf '%s\n' "$depends_val" | grep -oE 'R[0-9]+' | tr '\n' ' ' || true)"
+    while IFS= read -r key; do
+      [ -z "$key" ] && continue
+      for owner in ${KEY_OWNERS[$key]:-}; do
+        [ "$owner" = "$id" ] && continue
+        # Only an EARLIER item creates the obligation to name a dependency.
+        case " $processed " in *" $owner "*) ;; *) continue ;; esac
+        case " $depids " in
+          *" $owner "*) ;;
+          *) detail "$id: shares target section with $owner ($key) but 'depends on' does not name it"; bad=$((bad+1)) ;;
+        esac
+      done
+    done < <(deps_keys "$target_val")
     effort_val="$(printf '%s\n' "$line" | sed -nE 's/.*effort:[[:space:]]*//p' | sed -E 's/[[:space:]]+—[[:space:]]+resolves:.*$//')"
     validate_effort "$effort_val" "$id" || bad=$((bad+1))
     rpart="$(printf '%s\n' "$line" | sed -nE 's/.*resolves:[[:space:]]*//p')"
@@ -498,8 +606,12 @@ validate_backlog() {
       /^severity: (high|blocker)[[:space:]]*$/ { print id }
     '); do
     case " $resolved " in *" $hid "*) continue ;; esac
-    printf '%s\n' "$dsec" | grep -qE "(^|[^0-9])$hid([^0-9]|$)" \
-      || { detail "high/blocker finding $hid neither resolved nor deferred"; bad=$((bad+1)); }
+    # Only bullet-line deferral entries count. A prose sentence that merely
+    # mentions F<n> (e.g. "F3→R1") is not a deferral and cannot cover a finding.
+    if ! printf '%s\n' "$dsec" | grep -E '^[[:space:]]*[-*][[:space:]]' \
+         | grep -qE "(^|[^0-9])$hid([^0-9]|$)"; then
+      detail "high/blocker finding $hid neither resolved nor deferred"; bad=$((bad+1))
+    fi
   done
   VB_COUNT="$count"
   VB_BAD=$bad
@@ -576,6 +688,39 @@ mutation_self_tests() {
     '/^A DAG can be derived from this doctrine as written[.]/ { print "A DAG can proceed with three jobs."; next } { print }'
   run_verdict_probe "generic placeholder jobs" "placeholder first-job title" \
     '/^1[.] / { print "1. job one"; next } /^2[.] / { print "2. job two"; next } /^3[.] / { print "3. job three"; next } { print }'
+
+  # 4a — nonsense section name that contains a real generic word ("Section").
+  # The old validator passed because the word "section" occurs in product.md.
+  run_backlog_probe "nonsense section with generic word" "target section not found" \
+    '/^- R1 / s|target: [^—]+|target: product.md § Banana Section (G1) |'
+
+  # 4b — drop the item resolution for a high finding while its number still
+  # appears in a ## Deferred prose sentence. Only bullet entries may cover.
+  run_backlog_probe "deferred prose covers dropped high finding" "neither resolved nor deferred" \
+    '/^- R1 / s|resolves: F3|resolves: F14|'
+
+  # 4c — turn a dependent item's "none" back to a free dependency while it
+  # shares a target file+section with an earlier item (R10 shares R9's section).
+  run_backlog_probe "dependent item claims none" "shares target section with" \
+    '/^- R10 / s|depends on: R9|depends on: none|'
+
+  # 4d — delete the falsifiability statement from the verdict section.
+  run_verdict_probe "falsifiability statement removed" "does not state falsifiability" \
+    '/^## Build-Readiness Verdict$/ { insec=1; print; next }
+     insec && /^## / { insec=0 }
+     insec && /falsifiable|this verdict is wrong/ { next }
+     { print }'
+
+  # 4e — replace the whole verdict body with the exact generic stub from the
+  # task; it must be rejected (placeholder titles, no corpus references).
+  run_verdict_probe "generic stub verdict body" "placeholder first-job title" \
+    '/^## Build-Readiness Verdict$/ {
+       print; print ""; print "A DAG can be derived."
+       print "1. job one"; print "2. job two"; print "3. job three"
+       skip=1; next
+     }
+     skip && /^## / { skip=0 }
+     !skip { print }'
 }
 mutation_self_tests
 
