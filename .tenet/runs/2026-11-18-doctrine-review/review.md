@@ -106,7 +106,7 @@ section: Technology Baseline [derived]
 class: stale
 severity: medium
 claim: The suite-language baseline requires compiling or transpiling to a game script format that v3.0.1 does not require; the game runs `.ts`/`.tsx` directly.
-evidence: architecture.md § Technology Baseline [derived]: "Suite language: TypeScript compiled/transpiled to the game's script format." research/suite-script-module-format.md § 1: "`.js`, `.jsx`, `.ts`, `.tsx` are all first-class script extensions; `run timer.tsx` works ... v3.0.0 removed support for running NS1 `.script` files. Only NS2-style JS/TS exists. So the doctrine statement 'TypeScript compiled/transpiled to the game's script format' is over-specified. The game consumes `.ts`/`.tsx` directly. A build step is still probably wanted ... but it is a **choice**, not a platform requirement."
+evidence: architecture.md § Technology Baseline [derived]: "TypeScript compiled/transpiled to the game's script format." research/suite-script-module-format.md § 1: "`.js`, `.jsx`, `.ts`, `.tsx` are all first-class script extensions; `run timer.tsx` works ... v3.0.0 removed support for running NS1 `.script` files. Only NS2-style JS/TS exists. So the doctrine statement 'TypeScript compiled/transpiled to the game's script format' is over-specified. The game consumes `.ts`/`.tsx` directly. A build step is still probably wanted ... but it is a **choice**, not a platform requirement."
 consequence: Two workers would build different pipelines (transpile-and-emit versus typecheck-only), and the derived baseline invites a build step the platform does not mandate.
 
 ### F10 — A16 names a mechanism absent from v3.0.1
