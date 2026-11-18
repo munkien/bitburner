@@ -56,6 +56,17 @@ A check that is not run does not pass. Do not claim a check passed without the c
 
 Normal jobs must not edit `.tenet/project/**`. Proposed doctrine updates belong in this run's `backlog.md` and in `.tenet/runs/2026-11-18-doctrine-review/journal/` as drift notes. Application happens later through a `dev` doctrine-maintenance job with `allow_project_doctrine_edits: true`.
 
+## Known Limitations (accepted, deferred to the build run)
+
+The shell acceptance verifier is green but incomplete. Deferred by explicit user decision on 2026-11-18; full detail and rationale in `deferred.md`. Summary:
+
+- D1 — C9 does not reject a contradictory row outside the findings-derived implicated set when its note names a defining finding.
+- D2 — C1/C6 do not verify that a finding's `section:` names a real heading in the cited file.
+- D3 — C6 verifies only the first quoted sentence per `evidence:` line.
+- D4 — no mutation probes for C1, C2, C4, C5, C7.
+
+The report artifacts are independently attested by the code, evidence-citation and requirement-traceability critics. The test critic's verdict on this run is **fail**, and remains fail; the run closes with the gap recorded rather than overridden.
+
 ## Definition of Done (per job)
 
 - Artifacts written to the paths in `spec.md` § 2.
