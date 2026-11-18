@@ -4,7 +4,7 @@ Proposed doctrine edits for a later `dev` doctrine-maintenance job with `allow_p
 
 ## Ordering Rationale
 
-Items are ordered by dependency first, then by lower effort within the same dependency level, per `spec.md` § 9. R10 depends on R9 because both edit `architecture.md` § Technology Baseline [derived] and F9's wording must be corrected after F2's no-module-state rule is stated, so R9 precedes R10 despite its larger size. All other items are independent; the S-sized single-section edits are placed before the M-sized multi-section edits. Severity is deliberately not the sort key — `review.md` carries the severity ranking.
+Items are ordered by dependency first, then by lower effort within an equal dependency level, per `spec.md` § 9. Only R10 has a dependency: it edits `architecture.md` § Technology Baseline [derived], the same section R9 edits, so F9's language must be corrected after R9 has stated the no-module-state rule — R9 therefore precedes R10. All other items are independent. Within the dependency-free set the S-sized single-section edits (15–30 min) come before the M-sized edits (30–45 min, then 45–60 min); R10 sits directly after R9 because its effort (15–30 min) is lower than the remaining 45–60 min items. Severity is deliberately not the sort key — `review.md` carries the severity ranking.
 
 ## Items
 
@@ -25,4 +25,4 @@ Items are ordered by dependency first, then by lower effort within the same depe
 
 ## Deferred
 
-None. All 14 findings have a remediation item (R1–R14), so no high or blocker finding is left without either an item or a deferral reason.
+None. All eight `high` findings are resolved by an item (F1→R8, F2→R9, F3→R1, F4→R11, F5→R2, F6→R3, F7→R12, F8→R13), and the six `medium`/`low` findings are resolved too (F9→R10, F10→R4, F11→R5, F12→R14, F13→R6, F14→R7). No finding is aim-tier-deferred, out-of-scope-deferred, or awaiting a user decision, so no deferral line is required.
