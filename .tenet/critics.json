@@ -12,6 +12,16 @@
       "job_type": "critic_eval",
       "prompt_file": ".tenet/critics/security.md",
       "full_context": true
+    },
+    {
+      "id": "suite-invariants",
+      "builtin": false,
+      "enabled": true,
+      "stage": "suite_invariants_critic",
+      "job_type": "critic_eval",
+      "prompt_file": ".tenet/runs/2026-11-20-bn1-suite/critics/suite-invariants.md",
+      "full_context": true,
+      "parallel_safe": true
     }
   ]
 }
