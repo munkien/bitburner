@@ -8,7 +8,22 @@ Hacking economy, augmentation routing, BN1 completion chain, in-game package. No
 
 Acceptance: fresh save → unattended run → `w0r1d_d43m0n` destroyed → ledger marks BN1 complete.
 
-## Milestone 2 — Bridge and file sync (next run)
+## Milestone 2 — Stock market (A9)
+
+Moved ahead of the bridge/UI by explicit user request on 2026-11-21. Stocks are feasible before Source-File 4 because the whole `ns.stock` surface is top-level, not singularity.
+
+Scope:
+- **Access**: `purchaseWseAccount()` then `purchaseTixApi()` through the budget function, inside a spending cap.
+- **Signals**: `getForecast` / `getVolatility` / `getPrice`; no prediction beyond the API's forecast, no influence mechanics in this milestone.
+- **Trading**: long positions only to start (`buyStock`/`sellStock`); shorts are a follow-on. Position sizing and loss limits from config, never literals.
+- **Limits**: per-symbol position cap, portfolio loss limit, minimum forecast to enter, exit on forecast reversal or stop.
+- **Gate (A9)**: mock-market test on **volatile** fixtures — flat fixtures are explicitly forbidden by the testing doctrine. The suite must prove limits hold under a crash fixture, not just a rally.
+
+API notes (v3.0.1, verified): `hasWseAccount`, `hasTixApiAccess`, `purchaseWseAccount`, `purchaseTixApi`, `getSymbols`, `getPrice`, `getAskPrice`, `getBidPrice`, `getForecast`, `getVolatility`, `getMaxShares`, `getPurchaseCost`, `getSaleGain`, `getPosition`, `buyStock`, `sellStock`, `buyShort`, `sellShort`, `placeOrder`, `cancelOrder`, `getOrders`, `getConstants`, `nextUpdate`. v3 added the order-book calls; a limit-order strategy can come later.
+
+Open decisions for its interview: how much money may the suite burn on WSE + TIX (they cost billions), position cap as a fraction of net worth, and whether shorts are in or out.
+
+## Milestone 2.5 — Bridge and file sync (continue in parallel)
 
 Moved up from milestone 3. This is the operator's quality-of-life milestone: edit locally, the game updates itself.
 
@@ -20,7 +35,7 @@ Moved up from milestone 3. This is the operator's quality-of-life milestone: edi
 | **B5** | Survives game restart and machine sleep; reconnects with no lost state. |
 | **B6** (aim) | Documented local API over the same derived data. |
 
-**Not in milestone 2:** the React UI (U*), charts, alerts, config editor. It gets the bridge's API, not a screen.
+**Not in milestone 2.5:** the React UI (U*), charts, alerts, config editor. It gets the bridge's API, not a screen.
 
 Design notes carried from research:
 - The game is the WebSocket *client*; the bridge listens. There is no application-level handshake — connection open is the handshake.

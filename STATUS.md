@@ -22,9 +22,10 @@ Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-21
 | # | Milestone | State |
 |---|---|---|
 | 1 | BN1 headless suite (economy, aug routing, completion) | **In progress** — runs in-game, still hitting v3 API drift |
-| 2 | Bridge + file sync | **Partially built** — server, mirror, watcher, supervisor done; command channel and local API not |
+| 2 | **Stock market (A9)** — next focus | Not started; scope and API list in the roadmap |
+| 2.5 | Bridge + file sync | **Partially built** — server, mirror, watcher, supervisor done; command channel and local API not |
 | 3 | React UI | Not started |
-| 4+ | Hacknet, contracts, gang, corps, sleeves, **stocks**, Bladeburner, BN2–12 | Not started |
+| 4+ | Hacknet, contracts, gang, corps, sleeves, Bladeburner, BN2–12 | Not started |
 
 ## What works today
 
