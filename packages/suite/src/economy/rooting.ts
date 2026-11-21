@@ -326,7 +326,21 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
     // If TOR is already owned the game returns false; that is not an error, so
     // the purchase is attempted once and program purchases make a real failure
     // visible. A successful purchase is charged against the budget.
-    if (ns.singularity.purchaseTor()) {
+    let torBought = false;
+    try {
+      torBought = ns.singularity.purchaseTor();
+    } catch {
+      return parked(
+        ns,
+        plan,
+        opened,
+        skipped,
+        purchased,
+        spent,
+        `park ${plan.target}: singularity is locked (Source-File 4 required); buy TOR and port programs in the game UI`,
+      );
+    }
+    if (torBought) {
       remaining -= DARKWEB_ACCESS_FEE;
       spent += DARKWEB_ACCESS_FEE;
       liveMoney = torSpend.balanceAfter;
@@ -358,7 +372,20 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
       if (!spend.allowed) {
         return parked(ns, plan, opened, skipped, purchased, spent, spend.reason);
       }
-      const bought = ns.singularity.purchaseProgram(program.program);
+      let bought = false;
+      try {
+        bought = ns.singularity.purchaseProgram(program.program);
+      } catch {
+        return parked(
+          ns,
+          plan,
+          opened,
+          skipped,
+          purchased,
+          spent,
+          `park ${plan.target}: singularity is locked (Source-File 4 required); buy ${program.program} in the game UI`,
+        );
+      }
       if (!bought || !ns.fileExists(program.program)) {
         return parked(
           ns,
