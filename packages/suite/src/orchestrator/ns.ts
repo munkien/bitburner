@@ -44,6 +44,14 @@ export interface ProcessInfo {
 }
 
 /** The v3.0.1 Singularity API subset (requires Source-File 4 in the real game). */
+export interface CloudPort {
+  getServerNames(): string[];
+  getServerCost(ram: number): number;
+  purchaseServer(hostname: string, ram: number): string;
+  getServerLimit(): number;
+  getRamLimit(): number;
+}
+
 export interface SingularityPort {
   getFactionInvitations(): string[];
   getFactionRep(name: string): number;
@@ -98,10 +106,9 @@ export interface NsPort {
   getScriptRam(script: string, host?: string): number;
   kill(pid: number): boolean;
 
-  // Purchased capacity.
-  getPurchasedServerCost(ram: number): number;
-  purchaseServer(hostname: string, ram: number): string;
-  getPurchasedServers(): string[];
+  // Purchased capacity. v3.0.0 moved all cloud-server APIs under `ns.cloud`;
+  // the old top-level getPurchasedServers/purchaseServer no longer exist.
+  cloud: CloudPort;
 
   // Files. The suite writes only /data/*.json on home.
   read(path: string): string;

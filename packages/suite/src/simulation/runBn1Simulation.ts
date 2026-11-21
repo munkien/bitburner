@@ -132,9 +132,9 @@ export async function runBn1Simulation(
   let balance = fixture.player.money;
   for (const call of calls) {
     if (
-      call.method === "purchaseServer" ||
-      call.method === "upgradeHomeRam" ||
-      call.method === "purchaseAugmentation"
+      call.method === "cloud.purchaseServer" ||
+      call.method === "singularity.upgradeHomeRam" ||
+      call.method === "singularity.purchaseAugmentation"
     ) {
       const cost = typeof call.args[1] === "number" ? call.args[1] : 0;
       balance -= cost;
@@ -156,7 +156,7 @@ export async function runBn1Simulation(
       overBudget: stats.overBudget,
       maxThreadRatioError: 0,
     },
-    homeRamPurchases: calls.filter((c) => c.method === "upgradeHomeRam").length,
+    homeRamPurchases: calls.filter((c) => c.method === "singularity.upgradeHomeRam").length,
     capViolations,
     watchdog: run.watchdog,
     config: fixture.config,

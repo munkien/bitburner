@@ -231,9 +231,9 @@ export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
  */
 export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOutcome {
   const balance = ns.getPlayer().money;
-  const purchased = ns.getPurchasedServers();
+  const purchased = ns.cloud.getServerNames();
   const ram = nextCloudSize(purchased.length);
-  const cost = ns.getPurchasedServerCost(ram);
+  const cost = ns.cloud.getServerCost(ram);
   const hostname = `pserv-${purchased.length}`;
   const plan = planCloudServerPurchase({
     balance,
@@ -249,6 +249,6 @@ export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOut
   if (!plan.allowed) {
     return { plan, ok: false, balance };
   }
-  const bought = ns.purchaseServer(hostname, ram);
+  const bought = ns.cloud.purchaseServer(hostname, ram);
   return { plan, ok: bought !== "", balance: ns.getPlayer().money };
 }

@@ -595,13 +595,24 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     torOwned,
   });
 
-  return { methods, singularity, mutate, inspect, clock, fs, calls };
+  const cloud = {
+    getServerNames: (): string[] => methods.getPurchasedServers() as string[],
+    getServerCost: (ram: number): number =>
+      (methods.getPurchasedServerCost as (r: number) => number)(ram),
+    purchaseServer: (hostname: string, ram: number): string =>
+      (methods.purchaseServer as (h: string, r: number) => string)(hostname, ram),
+    getServerLimit: (): number => N.maxPurchasedServers,
+    getRamLimit: (): number => N.cloudRamLimit,
+  };
+
+  return { methods, singularity, cloud, mutate, inspect, clock, fs, calls };
 }
 
 export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
 
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
+  cloud: ReturnType<typeof createMethods>["cloud"];
 };
 
 export interface FakeNsHandle {
@@ -625,6 +636,7 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
   const methods: Record<string, unknown> = parts.methods;
   const namespaces: Record<string, Record<string, unknown>> = {
     singularity: parts.singularity as unknown as Record<string, unknown>,
+    cloud: parts.cloud as unknown as Record<string, unknown>,
   };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));

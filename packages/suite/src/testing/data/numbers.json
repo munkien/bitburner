@@ -41,5 +41,6 @@
   "jsonRpcServerError": -32000,
   "loopbackPort": 0,
   "jsonRpcVersion": "2.0",
-  "loopbackHost": "127.0.0.1"
+  "loopbackHost": "127.0.0.1",
+  "cloudRamLimit": 1048576
 }
