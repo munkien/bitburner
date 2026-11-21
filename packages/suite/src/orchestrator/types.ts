@@ -157,6 +157,8 @@ export type Action =
       readonly reason: string;
     }
   | { readonly type: "hackWorldDaemon"; readonly target: string; readonly reason: string }
+  /** Buy home RAM / a cloud server if the caps and the reserve allow it. */
+  | { readonly type: "upgradeCapacity"; readonly reason: string }
   | { readonly type: "idle"; readonly reason: string };
 
 export interface Decision {

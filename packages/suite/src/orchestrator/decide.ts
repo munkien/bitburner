@@ -1,8 +1,16 @@
 import type { Config } from "bitburner4-config-schema";
 import { planRooting, portBudget } from "../economy/rooting";
 import { planProgression } from "../progression/planner";
-import { effectiveReserve, evaluateSpend } from "./budget";
-import { isBitnodeComplete, isInstalled } from "./ledger";
+import { effectiveReserve } from "./budget";
+import { isBitnodeComplete } from "./ledger";
+import {
+  DAEDALUS,
+  RED_PILL,
+  evaluateDaedalusGate,
+  planRedPill,
+  redPillInstalled,
+} from "../completion/daedalus";
+import { WORLD_DAEMON, evaluateWorldDaemon } from "../completion/worldDaemon";
 import type {
   Action,
   Decision,
@@ -12,10 +20,6 @@ import type {
   ServerObservation,
 } from "./types";
 import type { Ledger } from "./types";
-
-const RED_PILL = "The Red Pill";
-const DAEDALUS = "Daedalus";
-const WORLD_DAEMON = "w0r1d_d43m0n";
 
 type Thresholds = Readonly<Record<string, number | string | boolean>>;
 
@@ -72,21 +76,6 @@ function idle(
   return decision(view, phase, [{ type: "idle", reason }], nextGoal, reason, warnings, parked);
 }
 
-function pendingAugmentations(view: View): string[] {
-  const pending = new Set<string>();
-  for (const aug of view.obs.ownedAugmentations) {
-    if (!view.installed.has(aug)) {
-      pending.add(aug);
-    }
-  }
-  for (const aug of view.ledger.augmentations) {
-    if (aug.installedAt === null) {
-      pending.add(aug.name);
-    }
-  }
-  return [...pending].sort((a, b) => a.localeCompare(b));
-}
-
 function installDecision(view: View, phase: Phase, names: readonly string[]): Decision {
   const reason = `install ${names.length} purchased augmentation(s) before buying more`;
   return decision(
@@ -110,6 +99,10 @@ function securityExcess(server: ServerObservation): number {
     ? (server.hackDifficulty - server.minDifficulty) / server.minDifficulty
     : 0;
 }
+
+/** C3 line for the capacity step; the caps and reserve are applied by the budget function. */
+const capacityReason =
+  "buy home RAM or a cloud server when spending.homeRam.cap, spending.cloudServers.cap and the reserve allow";
 
 function targetScore(server: ServerObservation, config: Config): number {
   const weights = config.targeting.scoreWeights;
@@ -155,6 +148,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
             target: target.hostname,
             reason: `target ${target.hostname} scored highest under targeting weights`,
           },
+          { type: "upgradeCapacity", reason: capacityReason },
         ],
         nextGoal,
         `score ${target.hostname} with money weight ${config.targeting.scoreWeights.money} and security weight ${config.targeting.scoreWeights.security}`,
@@ -196,7 +190,10 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
     return decision(
       view,
       phase,
-      [{ type: "rootServer", target: server.hostname, reason }],
+      [
+        { type: "rootServer", target: server.hostname, reason },
+        { type: "upgradeCapacity", reason: capacityReason },
+      ],
       nextGoal,
       `root the cheapest in-level server; ${server.hostname} needs ${server.numOpenPortsRequired} port(s)`,
       [],
@@ -279,109 +276,104 @@ function progressionDecision(view: View): Decision {
       }
       return repDecision(view, faction, intent.targetRep, intent.reason, plan.phase);
     }
-    case "farm":
-      return farmingDecision(view, plan.phase, plan.nextGoal);
+    case "farm": {
+      const farming = farmingDecision(view, plan.phase, plan.nextGoal);
+      const gate = evaluateDaedalusGate(view.obs, view.ledger);
+      if (gate.met) {
+        return farming;
+      }
+      // Waiting for the Daedalus invite: say which precondition is missing.
+      const waiting = `daedalus: waiting on ${gate.missing.join("; ")}`;
+      return Object.freeze({
+        ...farming,
+        warnings: Object.freeze([...farming.warnings, waiting]),
+      });
+    }
   }
 }
 
 function redPillDecision(view: View, daedalus: FactionObservation): Decision {
-  const { obs } = view;
-  if (obs.installedAugmentations.includes(RED_PILL) || isInstalled(view.ledger, RED_PILL)) {
-    return worldDaemonDecision(view);
+  const step = planRedPill(view.obs, view.config, view.ledger, daedalus);
+  switch (step.kind) {
+    case "done":
+      return worldDaemonDecision(view);
+    case "park":
+      return idle(
+        view,
+        "redpill",
+        "await a valid Red Pill offer from Daedalus",
+        step.reason,
+        [step.warning],
+        true,
+      );
+    case "install":
+      return installDecision(view, "redpill", step.names);
+    case "work":
+      return repDecision(view, step.faction, step.targetRep, step.reason, "redpill");
+    case "farm":
+      return farmingDecision(view, "redpill", `afford ${RED_PILL} at ${step.price}`);
+    case "purchase":
+      return decision(
+        view,
+        "redpill",
+        [
+          {
+            type: "purchaseAugmentation",
+            faction: DAEDALUS,
+            name: RED_PILL,
+            price: step.price,
+            reason: step.reason,
+          },
+        ],
+        `buy ${RED_PILL}`,
+        step.reason,
+        [],
+        false,
+        RED_PILL,
+      );
   }
-  const redPill = obs.augmentations.find((augmentation) => augmentation.name === RED_PILL);
-  if (redPill === undefined) {
-    return idle(
-      view,
-      "redpill",
-      "await a Red Pill offer from Daedalus",
-      "Daedalus is invited but the game reports no Red Pill offer; refusing to guess",
-      ["redpill: Daedalus has no observed Red Pill augmentation"],
-      true,
-    );
-  }
-  if (view.owned.has(RED_PILL)) {
-    const pending = pendingAugmentations(view);
-    return installDecision(view, "redpill", pending.length > 0 ? pending : [RED_PILL]);
-  }
-  if (daedalus.rep < redPill.repRequirement) {
-    return repDecision(
-      view,
-      daedalus,
-      redPill.repRequirement,
-      `The Red Pill needs ${redPill.repRequirement} rep with Daedalus; current ${daedalus.rep}`,
-      "redpill",
-    );
-  }
-  const spend = evaluateSpend({
-    label: RED_PILL,
-    balance: obs.player.money,
-    cost: redPill.price,
-    reserve: effectiveReserve(view.config),
-  });
-  if (!spend.allowed) {
-    return farmingDecision(view, "redpill", `afford The Red Pill at ${redPill.price}`);
-  }
-  return decision(
-    view,
-    "redpill",
-    [
-      {
-        type: "purchaseAugmentation",
-        faction: DAEDALUS,
-        name: RED_PILL,
-        price: redPill.price,
-        reason: spend.reason,
-      },
-    ],
-    "buy The Red Pill",
-    spend.reason,
-    [],
-    false,
-    RED_PILL,
-  );
 }
 
 function worldDaemonDecision(view: View): Decision {
-  const { obs } = view;
-  if (isBitnodeComplete(view.ledger)) {
-    return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
+  const state = evaluateWorldDaemon(view.obs, isBitnodeComplete(view.ledger));
+  switch (state.kind) {
+    case "complete":
+      return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
+    case "locate":
+      return farmingDecision(view, "worlddaemon", `locate ${WORLD_DAEMON} via scan path`);
+    case "climb":
+      return farmingDecision(
+        view,
+        "worlddaemon",
+        `reach hacking ${state.required} to hack ${WORLD_DAEMON}`,
+      );
+    case "root": {
+      const reason = `${WORLD_DAEMON} is reachable; root it before the final hack`;
+      return decision(
+        view,
+        "worlddaemon",
+        [{ type: "rootServer", target: state.server.hostname, reason }],
+        `root ${WORLD_DAEMON}`,
+        reason,
+        [],
+        false,
+        state.server.hostname,
+      );
+    }
+    case "hack": {
+      const reason = `${WORLD_DAEMON} is rooted and hacking level ${view.obs.player.hackingLevel} meets ${state.required}`;
+      return decision(
+        view,
+        "worlddaemon",
+        [{ type: "hackWorldDaemon", target: state.server.hostname, reason }],
+        `destroy ${WORLD_DAEMON}`,
+        reason,
+        [],
+        false,
+        state.server.hostname,
+      );
+    }
   }
-  const daemon = obs.servers.find((server) => server.hostname === WORLD_DAEMON);
-  if (daemon === undefined) {
-    return farmingDecision(view, "worlddaemon", `locate ${WORLD_DAEMON} via scan path`);
-  }
-  if (obs.player.hackingLevel < daemon.requiredHackingSkill) {
-    return farmingDecision(
-      view,
-      "worlddaemon",
-      `reach hacking ${daemon.requiredHackingSkill} to hack ${WORLD_DAEMON}`,
-    );
-  }
-  if (!daemon.hasAdminRights) {
-    const reason = `${WORLD_DAEMON} is reachable; root it before the final hack`;
-    return decision(
-      view,
-      "worlddaemon",
-      [{ type: "rootServer", target: daemon.hostname, reason }],
-      `root ${WORLD_DAEMON}`,
-      reason,
-      [],
-      false,
-      daemon.hostname,
-    );
-  }
-  const reason = `${WORLD_DAEMON} is rooted and hacking level ${obs.player.hackingLevel} meets ${daemon.requiredHackingSkill}`;
-  return decision(
-    view,
-    "worlddaemon",
-    [{ type: "hackWorldDaemon", target: daemon.hostname, reason }],
-    `destroy ${WORLD_DAEMON}`,
-    reason,
-    [],
-    false,
-    daemon.hostname,
-  );
 }
 
 /**
@@ -410,9 +402,7 @@ export function decide(observation: Observation, config: Config, ledger: Ledger)
     return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
   }
 
-  const redPillInstalled =
-    observation.installedAugmentations.includes(RED_PILL) || isInstalled(ledger, RED_PILL);
-  if (redPillInstalled) {
+  if (redPillInstalled(observation, ledger)) {
     return worldDaemonDecision(view);
   }
 

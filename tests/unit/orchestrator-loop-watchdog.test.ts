@@ -12,6 +12,7 @@ import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/
 import { createWatchdog } from "../../packages/suite/src/orchestrator/watchdog";
 import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { INSTALLED_30 } from "./orchestrator-fixtures";
 
 function setup() {
   const fixture = loadBn1Fixture("fresh");
@@ -189,6 +190,7 @@ describe("orchestrator loop", () => {
     // Daedalus invited but offering no Red Pill: the decision must park.
     daedalus.augmentations = daedalus.augmentations.filter((name) => name !== "The Red Pill");
     const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setInstalled(INSTALLED_30);
     fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
     const executor = createActionExecutor(fake.ns, { config: fixture.config });
 
@@ -204,7 +206,7 @@ describe("orchestrator loop", () => {
 
     expect(result.decision.phase).toBe("redpill");
     expect(result.decision.parked).toBe(true);
-    expect(result.decision.nextGoal).toBe("await a Red Pill offer from Daedalus");
+    expect(result.decision.nextGoal).toBe("await a valid Red Pill offer from Daedalus");
     expect(result.decision.warnings.join(" ")).toMatch(/no observed Red Pill/i);
 
     const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
@@ -221,6 +223,7 @@ describe("orchestrator loop", () => {
   it("writes a refused executor action warning to /data/status.json", async () => {
     const fixture = loadBn1Fixture("fresh");
     const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setInstalled(INSTALLED_30);
     fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
     expect(fake.ns.singularity.purchaseAugmentation("Daedalus", "The Red Pill")).toBe(true);
     const ns = failLedgerWritesOnly(fake.ns);
@@ -247,7 +250,7 @@ describe("orchestrator loop", () => {
     };
     expect(status.nextGoal).toBe(result.decision.nextGoal);
     expect(status.warnings.join(" ")).toMatch(/durable ledger write/i);
-    expect(fake.inspect().installedAugmentations).toEqual([]);
+    expect(fake.inspect().installedAugmentations).not.toContain("The Red Pill");
   });
 
   it("restarts after a crash, then writes a failed status when the budget is exhausted", async () => {

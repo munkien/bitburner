@@ -12,6 +12,12 @@ export const RED_PILL = "The Red Pill";
 export const DAEDALUS = "Daedalus";
 export const WORLD_DAEMON = "w0r1d_d43m0n";
 
+/** Thirty installed augmentations: the Daedalus precondition the game enforces before inviting. */
+export const INSTALLED_30: readonly string[] = Array.from(
+  { length: 30 },
+  (_value, index) => `Installed Augmentation ${index}`,
+);
+
 export function makeServer(
   overrides: Partial<ServerObservation> & { hostname: string },
 ): ServerObservation {

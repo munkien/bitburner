@@ -11,6 +11,7 @@ import {
 import {
   DAEDALUS,
   GEN1,
+  INSTALLED_30,
   RED_PILL,
   WORLD_DAEMON,
   deepFreeze,
@@ -65,9 +66,9 @@ describe("orchestrator decide: phase postconditions", () => {
   it("starts in money and roots the easiest reachable server", () => {
     const decision = decide(makeObservation(), makeConfig(), createLedger("run", 0));
     expect(decision.phase).toBe("money");
-    expect(decision.actions).toEqual([
+    expect(decision.actions[0]).toEqual(
       expect.objectContaining({ type: "rootServer", target: "n00dles" }),
-    ]);
+    );
     expect(decision.parked).toBe(false);
   });
 
@@ -177,6 +178,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("enters redpill when Daedalus is invited and grinds the missing rep", () => {
     const observation = makeObservation({
+      installedAugmentations: INSTALLED_30,
       factions: [makeFaction({ name: DAEDALUS, rep: 0, augmentations: [RED_PILL] })],
       augmentations: [
         makeAugmentation({
@@ -194,6 +196,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("buys The Red Pill when Daedalus rep and the reserve are met", () => {
     const observation = makeObservation({
+      installedAugmentations: INSTALLED_30,
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [RED_PILL] })],
       augmentations: [
         makeAugmentation({
@@ -220,6 +223,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("installs The Red Pill once purchased", () => {
     const observation = makeObservation({
+      installedAugmentations: INSTALLED_30,
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [RED_PILL] })],
       augmentations: [
         makeAugmentation({
@@ -324,6 +328,7 @@ describe("orchestrator decide: time independence", () => {
     augmentations: { priority: [GEN1], keepReserve: 0 },
   });
   const daedalusObservation = makeObservation({
+    installedAugmentations: INSTALLED_30,
     factions: [makeFaction({ name: DAEDALUS, rep: 0, augmentations: [RED_PILL] })],
     augmentations: [
       makeAugmentation({
@@ -555,6 +560,7 @@ describe("orchestrator decide: port openers and parking", () => {
 
   it("parks in redpill with an idle action when Daedalus offers no Red Pill", () => {
     const observation = makeObservation({
+      installedAugmentations: INSTALLED_30,
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [] })],
     });
     const decision = decide(observation, makeConfig(), createLedger("run", 0));

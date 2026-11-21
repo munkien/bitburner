@@ -568,6 +568,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     setServer: (host: string, patch: { money?: number; security?: number }): void => {
       Object.assign(server(host), patch);
     },
+    /** Seed augmentations as already installed (for Daedalus-gate fixtures). */
+    setInstalled: (names: readonly string[]): void => {
+      installedAugs.push(...names);
+    },
   };
 
   const inspect = () => ({

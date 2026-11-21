@@ -7,8 +7,9 @@ import {
   persistLedger,
   recordAugmentationPurchase,
   recordMilestone,
-  markBitnodeComplete,
 } from "./ledger";
+import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon";
+import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing";
 import { installLedgerFirst } from "../progression/augmentations";
 import type {
   Action,
@@ -39,8 +40,21 @@ export interface DestroyContext {
   readonly now: number;
 }
 
+/**
+ * Result of the final hack. A hook that returns nothing is taken to have
+ * destroyed the target; `destroyed: false` parks the phase without a
+ * completion write.
+ */
+export interface DestroyOutcome {
+  readonly destroyed: boolean;
+  readonly reason: string;
+}
+
 /** A hook the completion module may replace (e.g. to simulate the final hack). */
-export type DestroyWorldDaemon = (target: string, context: DestroyContext) => Promise<void> | void;
+export type DestroyWorldDaemon = (
+  target: string,
+  context: DestroyContext,
+) => Promise<DestroyOutcome | void> | DestroyOutcome | void;
 
 export interface ActionExecutorOptions {
   readonly config: Config;
@@ -238,17 +252,21 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         events: [],
       };
     }
-    if (options.destroyWorldDaemon !== undefined) {
-      await options.destroyWorldDaemon(action.target, {
-        ns,
-        observation: context.observation,
-        now: context.now,
-      });
-    } else {
-      await ns.hack(action.target);
+    const hook = options.destroyWorldDaemon ?? destroyWorldDaemon;
+    const outcome = await hook(action.target, {
+      ns,
+      observation: context.observation,
+      now: context.now,
+    });
+    if (outcome !== undefined && !outcome.destroyed) {
+      return {
+        result: result(action.type, false, outcome.reason, `worlddaemon: ${outcome.reason}`),
+        ledger: engaged,
+        events: [],
+      };
     }
     const destroyed = recordMilestone(engaged, "world_daemon_destroyed", context.now);
-    const completed = markBitnodeComplete(destroyed, DEFAULT_BITNODE, context.now);
+    const completed = completeBitnode(destroyed, context.now);
     const persisted = persistLedger(ns, completed);
     return {
       result: persisted
@@ -336,6 +354,21 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       }
       case "hackWorldDaemon":
         return destroy(action, context);
+      case "upgradeCapacity": {
+        // Both purchase paths re-derive balance, cost and count from the game
+        // and refuse through the single budget function; a refusal is normal.
+        const home = purchaseHomeRam(ns, options.config);
+        const cloud = purchaseNextCloudServer(ns, options.config);
+        return {
+          result: result(
+            action.type,
+            true,
+            `home RAM ${home.ok ? "upgraded" : "unchanged"}; cloud server ${cloud.ok ? "bought" : "unchanged"}`,
+          ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
       case "idle":
         return {
           result: result(action.type, true, action.reason),
