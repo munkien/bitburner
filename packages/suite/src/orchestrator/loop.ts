@@ -107,6 +107,13 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     now: context.now,
   });
   const warnings = [...decision.warnings, ...execution.warnings];
+  if (!observation.singularityAvailable) {
+    const warning =
+      "singularity unavailable (Source-File 4): economy only; no augmentation routing, no Red Pill";
+    if (!warnings.includes(warning)) {
+      warnings.push(warning);
+    }
+  }
   const status = buildStatus(
     context.runId,
     context.now,

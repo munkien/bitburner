@@ -82,6 +82,12 @@ export interface Observation {
   readonly installedAugmentations: readonly string[];
   /** Installed plus purchased-but-not-yet-installed augmentations. */
   readonly ownedAugmentations: readonly string[];
+  /**
+   * False when the game refuses singularity calls (no Source-File 4, e.g. a
+   * true fresh BitNode 1). The suite then runs the economy only and says so,
+   * instead of crashing every tick.
+   */
+  readonly singularityAvailable: boolean;
 }
 
 /** Ledger entry for one augmentation. `installedAt` is null until installed. */

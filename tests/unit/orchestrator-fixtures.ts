@@ -85,6 +85,7 @@ export function makeObservation(overrides: Partial<Observation> = {}): Observati
     augmentations: [],
     installedAugmentations: [],
     ownedAugmentations: [],
+    singularityAvailable: true,
     ...overrides,
   };
 }

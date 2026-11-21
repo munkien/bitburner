@@ -132,13 +132,27 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     usedRam: homeInfo.ramUsed,
     cores: homeInfo.cpuCores,
   };
-  const factions = observeFactions(ns);
-  const installedAugmentations = [...new Set(ns.getOwnedAugmentations(false))].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  const ownedAugmentations = [...new Set(ns.getOwnedAugmentations(true))].sort((a, b) =>
-    a.localeCompare(b),
-  );
+
+  // Singularity is locked outside BitNode 4 (or without Source-File 4). A fresh
+  // BN1 run must degrade to economy-only, not throw every tick.
+  let singularityAvailable = true;
+  let factions: FactionObservation[] = [];
+  let installedAugmentations: string[] = [];
+  let ownedAugmentations: string[] = [];
+  try {
+    factions = observeFactions(ns);
+    installedAugmentations = [...new Set(ns.getOwnedAugmentations(false))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    ownedAugmentations = [...new Set(ns.getOwnedAugmentations(true))].sort((a, b) =>
+      a.localeCompare(b),
+    );
+  } catch {
+    singularityAvailable = false;
+    factions = [];
+    installedAugmentations = [];
+    ownedAugmentations = [];
+  }
 
   return deepFreeze({
     tick: options.tick ?? 0,
@@ -151,8 +165,9 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     home,
     servers: discover(ns),
     factions,
-    augmentations: observeAugmentations(factions, ns),
+    augmentations: singularityAvailable ? observeAugmentations(factions, ns) : [],
     installedAugmentations,
     ownedAugmentations,
+    singularityAvailable,
   });
 }
