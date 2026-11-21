@@ -1,5 +1,5 @@
 import type { Config } from "bitburner4-config-schema";
-import { runOrchestrator, type BatchLauncher } from "../orchestrator";
+import { runOrchestrator, type BatchLauncher } from "../orchestrator/index";
 import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs";
 import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures";
 import type { Ledger, OrchestratorEvent, Status } from "../orchestrator/types";

@@ -4,7 +4,7 @@
  *
  * Run on `home` after pushing the tree: `run main.ts`
  */
-import { runOrchestrator } from "./orchestrator";
+import { runOrchestrator } from "./orchestrator/index";
 import { DEFAULTS } from "./config/defaults";
 import type { NsPort } from "./orchestrator/ns";
 import type { Config } from "bitburner4-config-schema";
