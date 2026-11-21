@@ -1,0 +1,217 @@
+/**
+ * Capacity purchasing: home RAM upgrades and cloud servers.
+ *
+ * Every path goes through `evaluateSpend` (the single budget function) and the
+ * configured caps. A purchase that would leave the balance below the reserve,
+ * or that would exceed a configured step cap, is refused with the rule and
+ * threshold in the reason. Nothing is clamped silently.
+ */
+
+import type { Config } from "bitburner4-config-schema";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
+import type { NsPort } from "../orchestrator/ns";
+
+/** First cloud server size. Later servers double this. */
+export const FIRST_CLOUD_SIZE = 8;
+
+export type PurchaseKind = "homeRam" | "cloudServer";
+
+export interface PurchasePlan {
+  readonly kind: PurchaseKind;
+  readonly label: string;
+  readonly allowed: boolean;
+  readonly cost: number;
+  readonly balanceAfter: number;
+  readonly reason: string;
+  readonly targetRam?: number;
+  readonly hostname?: string;
+}
+
+export interface HomeRamPurchaseInput {
+  readonly balance: number;
+  readonly upgradesPurchased: number;
+  readonly cost: number;
+  readonly config: Config;
+}
+
+export interface CloudServerPurchaseInput {
+  readonly balance: number;
+  readonly purchasedCount: number;
+  readonly cost: number;
+  readonly ram: number;
+  readonly hostname?: string;
+  readonly config: Config;
+}
+
+/** Cloud server size for the next purchase: 8, 16, 32, ... GB. */
+export function nextCloudSize(purchasedCount: number): number {
+  const index = Math.max(0, Math.floor(purchasedCount));
+  return FIRST_CLOUD_SIZE * 2 ** index;
+}
+
+function refuse(
+  kind: PurchaseKind,
+  label: string,
+  cost: number,
+  balance: number,
+  reason: string,
+  extra: { targetRam?: number; hostname?: string } = {},
+): PurchasePlan {
+  return {
+    kind,
+    label,
+    allowed: false,
+    cost,
+    balanceAfter: balance,
+    reason,
+    ...extra,
+  };
+}
+
+/** Pure home-RAM plan. Checks the step cap first, then the reserve. */
+export function planHomeRamPurchase(input: HomeRamPurchaseInput): PurchasePlan {
+  const cap = input.config.spending.homeRam.cap;
+  if (input.upgradesPurchased >= cap) {
+    return refuse(
+      "homeRam",
+      "home RAM",
+      input.cost,
+      input.balance,
+      `refuse home RAM upgrade: ${input.upgradesPurchased} upgrades already at cap ${cap}`,
+    );
+  }
+  if (!Number.isFinite(input.cost) || input.cost < 0) {
+    return refuse(
+      "homeRam",
+      "home RAM",
+      input.cost,
+      input.balance,
+      `refuse home RAM upgrade: invalid cost ${String(input.cost)}`,
+    );
+  }
+  const spend = evaluateSpend({
+    label: "home RAM",
+    balance: input.balance,
+    cost: input.cost,
+    reserve: effectiveReserve(input.config),
+  });
+  return {
+    kind: "homeRam",
+    label: "home RAM",
+    allowed: spend.allowed,
+    cost: input.cost,
+    balanceAfter: spend.balanceAfter,
+    reason: `${spend.reason}; cap ${input.upgradesPurchased}/${cap}`,
+  };
+}
+
+/** Pure cloud-server plan. Checks the configured count cap first, then the reserve. */
+export function planCloudServerPurchase(input: CloudServerPurchaseInput): PurchasePlan {
+  const cap = input.config.spending.cloudServers.cap;
+  const extra = {
+    targetRam: input.ram,
+    hostname: input.hostname ?? `pserv-${input.purchasedCount}`,
+  };
+  if (input.purchasedCount >= cap) {
+    return refuse(
+      "cloudServer",
+      "cloud server",
+      input.cost,
+      input.balance,
+      `refuse cloud server: ${input.purchasedCount} servers already at cap ${cap}`,
+      extra,
+    );
+  }
+  if (!Number.isFinite(input.ram) || input.ram <= 0) {
+    return refuse(
+      "cloudServer",
+      "cloud server",
+      input.cost,
+      input.balance,
+      `refuse cloud server: invalid RAM ${String(input.ram)}`,
+      extra,
+    );
+  }
+  if (!Number.isFinite(input.cost) || input.cost < 0) {
+    return refuse(
+      "cloudServer",
+      "cloud server",
+      input.cost,
+      input.balance,
+      `refuse cloud server: invalid cost ${String(input.cost)}`,
+      extra,
+    );
+  }
+  const spend = evaluateSpend({
+    label: `cloud server ${extra.hostname}`,
+    balance: input.balance,
+    cost: input.cost,
+    reserve: effectiveReserve(input.config),
+  });
+  return {
+    kind: "cloudServer",
+    label: "cloud server",
+    allowed: spend.allowed,
+    cost: input.cost,
+    balanceAfter: spend.balanceAfter,
+    reason: `${spend.reason}; cap ${input.purchasedCount}/${cap}`,
+    ...extra,
+  };
+}
+
+export interface PurchaseOutcome {
+  readonly plan: PurchasePlan;
+  readonly ok: boolean;
+  readonly balance: number;
+}
+
+/**
+ * Execute one home-RAM upgrade. The cost, balance and upgrade count are read
+ * from the game/config before the purchase; a refusal prints the rule and
+ * threshold and touches nothing.
+ */
+export function purchaseHomeRam(
+  ns: NsPort,
+  config: Config,
+  upgradesPurchased: number,
+): PurchaseOutcome {
+  const balance = ns.getPlayer().money;
+  const cost = ns.getUpgradeHomeRamCost();
+  const plan = planHomeRamPurchase({ balance, upgradesPurchased, cost, config });
+  ns.print(
+    `[purchase] homeRam rule=cap+reserve cap=${config.spending.homeRam.cap} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance}`,
+  );
+  if (!plan.allowed) {
+    return { plan, ok: false, balance };
+  }
+  const ok = ns.upgradeHomeRam();
+  return { plan, ok, balance: ns.getPlayer().money };
+}
+
+/**
+ * Buy the next cloud server. The current count is re-derived from the game
+ * (`getPurchasedServers`), never from a remembered counter.
+ */
+export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOutcome {
+  const balance = ns.getPlayer().money;
+  const purchased = ns.getPurchasedServers();
+  const ram = nextCloudSize(purchased.length);
+  const cost = ns.getPurchasedServerCost(ram);
+  const hostname = `pserv-${purchased.length}`;
+  const plan = planCloudServerPurchase({
+    balance,
+    purchasedCount: purchased.length,
+    cost,
+    ram,
+    hostname,
+    config,
+  });
+  ns.print(
+    `[purchase] cloudServer rule=cap+reserve cap=${config.spending.cloudServers.cap} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance} ram=${ram}`,
+  );
+  if (!plan.allowed) {
+    return { plan, ok: false, balance };
+  }
+  const bought = ns.purchaseServer(hostname, ram);
+  return { plan, ok: bought !== "", balance: ns.getPlayer().money };
+}

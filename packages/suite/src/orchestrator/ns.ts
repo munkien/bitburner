@@ -35,6 +35,14 @@ export interface HackOptions {
   readonly additionalMsec?: number;
 }
 
+/** One running script, as reported by `ns.ps`. */
+export interface ProcessInfo {
+  readonly pid: number;
+  readonly filename: string;
+  readonly threads: number;
+  readonly args: readonly unknown[];
+}
+
 /** The v3.0.1 Singularity API subset (requires Source-File 4 in the real game). */
 export interface SingularityPort {
   getFactionInvitations(): string[];
@@ -58,6 +66,37 @@ export interface NsPort {
   getOwnedAugmentations(purchased?: boolean): string[];
   fileExists(path: string, host?: string): boolean;
 
+  // Hacking analyzers. `formulas` is unavailable in BN1; these are the
+  // documented cheap analyzers the economy sizes batches from.
+  hackAnalyze(host: string): number;
+  hackAnalyzeSecurity(threads: number): number;
+  growthAnalyze(host: string, multiplier: number): number;
+  growthAnalyzeSecurity(threads: number): number;
+  weakenAnalyze(threads: number): number;
+  getHackTime(host: string): number;
+  getGrowTime(host: string): number;
+  getWeakenTime(host: string): number;
+
+  // Scripts. Workers are separate, tiny scripts.
+  exec(
+    script: string,
+    host: string,
+    threads?: number | { readonly threads?: number },
+    ...args: unknown[]
+  ): number;
+  run(script: string, threads?: number | { readonly threads?: number }, ...args: unknown[]): number;
+  scp(files: string | string[], destination: string, source?: string): boolean;
+  ps(host?: string): ProcessInfo[];
+  getScriptRam(script: string, host?: string): number;
+  kill(pid: number): boolean;
+
+  // Purchased capacity.
+  getUpgradeHomeRamCost(): number;
+  upgradeHomeRam(): boolean;
+  getPurchasedServerCost(ram: number): number;
+  purchaseServer(hostname: string, ram: number): string;
+  getPurchasedServers(): string[];
+
   // Files. The suite writes only /data/*.json on home.
   read(path: string): string;
   write(path: string, data: string, mode?: "w" | "a"): void;
@@ -77,6 +116,8 @@ export interface NsPort {
   httpworm(host: string): boolean;
   sqlinject(host: string): boolean;
   hack(host: string, options?: HackOptions): Promise<number>;
+  grow(host: string, options?: HackOptions): Promise<number>;
+  weaken(host: string, options?: HackOptions): Promise<number>;
   sleep(ms: number): Promise<void>;
 }
 

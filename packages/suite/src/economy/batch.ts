@@ -1,0 +1,520 @@
+/**
+ * HWGW batching for the BN1 economy.
+ *
+ * BitNode-1 has no `formulas` API, so every number here is derived from the
+ * cheap analyzers: `hackAnalyze`, `hackAnalyzeSecurity`, `growthAnalyze`,
+ * `growthAnalyzeSecurity`, `weakenAnalyze` and the three timing getters.
+ *
+ * Batch maths (one hack thread group):
+ *
+ *   hack       lands first: steals `hackFraction * hackThreads` of the money
+ *   weaken1    lands next: removes the security the hack added
+ *   grow       lands next: grows `moneyMax / moneyAfterHack` back to full
+ *   weaken2    lands last: removes the security the grow added
+ *
+ * Thread counts:
+ *   hackThreads    = largest fit that meets the ratio target (else largest fit)
+ *   growThreads    = ceil(growthAnalyze(target, moneyMax / moneyAfterHack))
+ *   weaken1Threads = ceil(hackAnalyzeSecurity(hackThreads) / weakenAnalyze(1))
+ *   weaken2Threads = ceil(growthAnalyzeSecurity(growThreads) / weakenAnalyze(1))
+ *
+ * Timings: all four scripts are launched together with `additionalMsec`
+ * offsets chosen so the actions finish in the order above, separated by the
+ * configured `safetyMarginMs`. If `T` is the longest action duration, the
+ * finish times are T, T+s, T+2s, T+3s, so every delay is non-negative.
+ *
+ * The planner is pure: it receives a server snapshot, free RAM, worker RAM
+ * costs and an analyzer port. Only `createBatchLauncher` touches `ns.*`.
+ */
+
+import type { Config } from "bitburner4-config-schema";
+import type { BatchLauncher, BatchLaunchContext } from "../orchestrator/act";
+import type { NsPort } from "../orchestrator/ns";
+import type {
+  BatchLaunchRequest,
+  BatchLaunchResult,
+  Observation,
+  ServerObservation,
+} from "../orchestrator/types";
+import {
+  GROW_WORKER,
+  HACK_WORKER,
+  WEAKEN_WORKER,
+  WORKER_SCRIPTS,
+  isWorkerScript,
+} from "./workers/index";
+
+/** Maximum share of a server's money one batch is allowed to steal. */
+const STEAL_LIMIT = 0.5;
+/** One HWGW batch launches hack, weaken, grow, weaken. */
+const PROCS_PER_BATCH = 4;
+/** Keeps `Math.ceil` from turning an exact integer into integer + 1. */
+const CEIL_EPSILON = 1e-9;
+/**
+ * Preferred maximum relative gap between an assigned thread count and its
+ * analyzer prediction. The planner looks for the largest fitting batch that
+ * meets this; only if none exists does it fall back to the largest fit.
+ */
+export const RATIO_TARGET = 0.05;
+
+export interface BatchAnalyzer {
+  hackFraction(target: string): number;
+  hackSecurity(threads: number): number;
+  growthThreads(target: string, multiplier: number): number;
+  growSecurity(threads: number): number;
+  weakenAmount(threads: number): number;
+  hackDuration(target: string): number;
+  growDuration(target: string): number;
+  weakenDuration(target: string): number;
+}
+
+export interface BatchThreads {
+  readonly hack: number;
+  readonly grow: number;
+  readonly weaken1: number;
+  readonly weaken2: number;
+}
+
+export interface BatchDelays {
+  readonly hack: number;
+  readonly weaken1: number;
+  readonly grow: number;
+  readonly weaken2: number;
+}
+
+export interface BatchDurations {
+  readonly hack: number;
+  readonly grow: number;
+  readonly weaken: number;
+}
+
+export interface WorkerRam {
+  readonly hack: number;
+  readonly grow: number;
+  readonly weaken: number;
+}
+
+export interface BatchPlanInput {
+  readonly target: ServerObservation;
+  readonly freeRam: number;
+  readonly workerRam: WorkerRam;
+  readonly safetyMarginMs: number;
+  readonly analyzer: BatchAnalyzer;
+  /** Overrides the default 50% steal ceiling; used by tests and later strategies. */
+  readonly maxStealFraction?: number;
+  /** Preferred thread-ratio error; defaults to 5% (the acceptance tolerance). */
+  readonly ratioTolerance?: number;
+}
+
+export interface BatchPlan {
+  readonly target: string;
+  readonly fits: boolean;
+  readonly reason: string;
+  readonly threads: BatchThreads;
+  readonly predictedThreads: BatchThreads;
+  readonly delays: BatchDelays;
+  readonly durations: BatchDurations;
+  readonly totalRam: number;
+  readonly freeRam: number;
+  readonly hackFraction: number;
+  readonly growMultiplier: number;
+  /** Largest relative gap between an assigned thread count and its analyzer prediction. */
+  readonly threadRatioError: number;
+}
+
+const ZERO_THREADS: BatchThreads = Object.freeze({ hack: 0, grow: 0, weaken1: 0, weaken2: 0 });
+const ZERO_DELAYS: BatchDelays = Object.freeze({ hack: 0, weaken1: 0, grow: 0, weaken2: 0 });
+const ZERO_DURATIONS: BatchDurations = Object.freeze({ hack: 0, grow: 0, weaken: 0 });
+
+/** Build the analyzer port from the real or fake NS. */
+export function createBatchAnalyzer(ns: NsPort): BatchAnalyzer {
+  return {
+    hackFraction: (target) => ns.hackAnalyze(target),
+    hackSecurity: (threads) => ns.hackAnalyzeSecurity(threads),
+    growthThreads: (target, multiplier) => ns.growthAnalyze(target, multiplier),
+    growSecurity: (threads) => ns.growthAnalyzeSecurity(threads),
+    weakenAmount: (threads) => ns.weakenAnalyze(threads),
+    hackDuration: (target) => ns.getHackTime(target),
+    growDuration: (target) => ns.getGrowTime(target),
+    weakenDuration: (target) => ns.getWeakenTime(target),
+  };
+}
+
+function emptyPlan(input: BatchPlanInput, reason: string): BatchPlan {
+  return {
+    target: input.target.hostname,
+    fits: false,
+    reason,
+    threads: ZERO_THREADS,
+    predictedThreads: ZERO_THREADS,
+    delays: ZERO_DELAYS,
+    durations: ZERO_DURATIONS,
+    totalRam: 0,
+    freeRam: input.freeRam,
+    hackFraction: 0,
+    growMultiplier: 1,
+    threadRatioError: 0,
+  };
+}
+
+function ceilThreads(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return 0;
+  }
+  return Math.ceil(amount - CEIL_EPSILON);
+}
+
+function relativeError(assigned: number, predicted: number): number {
+  // A prediction below one thread cannot be assigned fractionally. The single
+  // legal action is one thread, so that is the meaningful integer target.
+  const target = Number.isFinite(predicted) && predicted >= 1 ? predicted : 1;
+  if (!Number.isFinite(predicted) || predicted <= 0) {
+    return assigned === 0 ? 0 : Math.abs(assigned - target) / target;
+  }
+  return Math.abs(assigned - target) / target;
+}
+
+function durationsFor(input: BatchPlanInput): BatchDurations {
+  return {
+    hack: input.analyzer.hackDuration(input.target.hostname),
+    grow: input.analyzer.growDuration(input.target.hostname),
+    weaken: input.analyzer.weakenDuration(input.target.hostname),
+  };
+}
+
+function planDelays(durations: BatchDurations, safetyMarginMs: number): BatchDelays {
+  const spacing = Number.isFinite(safetyMarginMs) ? Math.max(0, safetyMarginMs) : 0;
+  const longest = Math.max(durations.hack, durations.grow, durations.weaken);
+  const finishHack = longest;
+  const finishWeaken1 = longest + spacing;
+  const finishGrow = longest + spacing * 2;
+  const finishWeaken2 = longest + spacing * 3;
+  return {
+    hack: Math.max(0, finishHack - durations.hack),
+    weaken1: Math.max(0, finishWeaken1 - durations.weaken),
+    grow: Math.max(0, finishGrow - durations.grow),
+    weaken2: Math.max(0, finishWeaken2 - durations.weaken),
+  };
+}
+
+interface Sizing {
+  readonly threads: BatchThreads;
+  readonly predicted: BatchThreads;
+  readonly totalRam: number;
+  readonly hackFraction: number;
+  readonly growMultiplier: number;
+  readonly threadRatioError: number;
+}
+
+function sizeForHackThreads(input: BatchPlanInput, hackThreads: number): Sizing | undefined {
+  const { target, analyzer, workerRam } = input;
+  const perHack = analyzer.hackFraction(target.hostname);
+  const weakenPerThread = analyzer.weakenAmount(1);
+  if (!(perHack > 0) || !(weakenPerThread > 0)) {
+    return undefined;
+  }
+
+  const stolen = Math.min(1, perHack * hackThreads);
+  const remaining = 1 - stolen;
+  if (!(remaining > 0)) {
+    return undefined;
+  }
+  const moneyAfterHack = target.moneyAvailable * remaining;
+  if (!(moneyAfterHack > 0)) {
+    return undefined;
+  }
+  const growMultiplier = target.moneyMax > 0 ? Math.max(1, target.moneyMax / moneyAfterHack) : 1;
+
+  const predictedGrowRaw =
+    growMultiplier > 1 ? analyzer.growthThreads(target.hostname, growMultiplier) : 0;
+  if (!Number.isFinite(predictedGrowRaw)) {
+    return undefined;
+  }
+  const growThreads = ceilThreads(predictedGrowRaw);
+
+  const predictedWeaken1 = analyzer.hackSecurity(hackThreads) / weakenPerThread;
+  const weaken1Threads = ceilThreads(predictedWeaken1);
+  const predictedWeaken2 = analyzer.growSecurity(growThreads) / weakenPerThread;
+  const weaken2Threads = ceilThreads(predictedWeaken2);
+
+  const threads: BatchThreads = {
+    hack: hackThreads,
+    grow: growThreads,
+    weaken1: weaken1Threads,
+    weaken2: weaken2Threads,
+  };
+  const predicted: BatchThreads = {
+    hack: hackThreads,
+    grow: predictedGrowRaw,
+    weaken1: predictedWeaken1,
+    weaken2: predictedWeaken2,
+  };
+
+  const totalRam =
+    threads.hack * workerRam.hack +
+    threads.grow * workerRam.grow +
+    (threads.weaken1 + threads.weaken2) * workerRam.weaken;
+
+  const threadRatioError = Math.max(
+    relativeError(threads.hack, predicted.hack),
+    relativeError(threads.grow, predicted.grow),
+    relativeError(threads.weaken1, predicted.weaken1),
+    relativeError(threads.weaken2, predicted.weaken2),
+  );
+
+  return {
+    threads,
+    predicted,
+    totalRam,
+    hackFraction: perHack,
+    growMultiplier,
+    threadRatioError,
+  };
+}
+
+/**
+ * Pick the largest hack thread count whose full HWGW batch fits `freeRam`.
+ *
+ * The search is descending so the first fit is the largest. It is bounded by
+ * both RAM (hack threads alone) and the steal ceiling, so it always terminates
+ * and never plans a hack that would steal more than half the server.
+ */
+export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
+  const { target, analyzer, workerRam, freeRam } = input;
+  if (!(freeRam > 0)) {
+    return emptyPlan(input, `no free RAM on a host for ${target.hostname}`);
+  }
+  if (!(workerRam.hack > 0) || !(workerRam.grow > 0) || !(workerRam.weaken > 0)) {
+    return emptyPlan(input, `worker RAM costs for ${target.hostname} are missing or zero`);
+  }
+  if (!(target.moneyMax > 0)) {
+    return emptyPlan(input, `${target.hostname} has no maximum money; it cannot be farmed`);
+  }
+  if (!(target.moneyAvailable > 0)) {
+    return emptyPlan(input, `${target.hostname} holds no money; grow it before batching`);
+  }
+
+  const perHack = analyzer.hackFraction(target.hostname);
+  if (!(perHack > 0)) {
+    return emptyPlan(input, `hackAnalyze reports no stealable fraction on ${target.hostname}`);
+  }
+
+  const ceiling = input.maxStealFraction ?? STEAL_LIMIT;
+  const maxBySteal = Math.floor(Math.min(Math.max(0, ceiling), 1) / perHack);
+  const maxByRam = Math.floor(freeRam / workerRam.hack);
+  const upper = Math.max(0, Math.min(maxBySteal, maxByRam));
+  if (upper < 1) {
+    return emptyPlan(
+      input,
+      `${target.hostname} cannot fit one hack thread in ${freeRam} GB of free RAM`,
+    );
+  }
+
+  const durations = durationsFor(input);
+  const tolerance = Math.max(0, input.ratioTolerance ?? RATIO_TARGET);
+  let fallback: BatchPlan | undefined;
+  for (let hackThreads = upper; hackThreads >= 1; hackThreads -= 1) {
+    const sizing = sizeForHackThreads(input, hackThreads);
+    if (sizing === undefined) {
+      continue;
+    }
+    if (sizing.totalRam > freeRam + CEIL_EPSILON) {
+      continue;
+    }
+    const candidate: BatchPlan = {
+      target: target.hostname,
+      fits: true,
+      reason: `plan ${target.hostname}: hack=${sizing.threads.hack} grow=${sizing.threads.grow} weaken1=${sizing.threads.weaken1} weaken2=${sizing.threads.weaken2} using ${sizing.totalRam.toFixed(3)}/${freeRam} GB`,
+      threads: sizing.threads,
+      predictedThreads: sizing.predicted,
+      delays: planDelays(durations, input.safetyMarginMs),
+      durations,
+      totalRam: sizing.totalRam,
+      freeRam,
+      hackFraction: sizing.hackFraction,
+      growMultiplier: sizing.growMultiplier,
+      threadRatioError: sizing.threadRatioError,
+    };
+    if (sizing.threadRatioError <= tolerance) {
+      return candidate;
+    }
+    fallback ??= candidate;
+  }
+
+  if (fallback !== undefined) {
+    return fallback;
+  }
+
+  return emptyPlan(input, `no HWGW thread combination fits ${freeRam} GB on ${target.hostname}`);
+}
+
+export interface BatchLaunchOutcome extends BatchLaunchResult {
+  readonly plan?: BatchPlan;
+  readonly host?: string;
+}
+
+function ensureWorkerFiles(ns: NsPort, host: string): readonly string[] {
+  const missing: string[] = [];
+  for (const script of WORKER_SCRIPTS) {
+    if (ns.fileExists(script, host)) {
+      continue;
+    }
+    if (!ns.scp(script, host)) {
+      missing.push(script);
+    }
+  }
+  return missing;
+}
+
+function workerRamOn(ns: NsPort, host: string): WorkerRam | undefined {
+  const hack = ns.getScriptRam(HACK_WORKER, host);
+  const grow = ns.getScriptRam(GROW_WORKER, host);
+  const weaken = ns.getScriptRam(WEAKEN_WORKER, host);
+  if (!(hack > 0) || !(grow > 0) || !(weaken > 0)) {
+    return undefined;
+  }
+  return { hack, grow, weaken };
+}
+
+function activeBatches(ns: NsPort, observation: Observation): number {
+  let workers = 0;
+  for (const server of observation.servers) {
+    for (const process of ns.ps(server.hostname)) {
+      if (isWorkerScript(process.filename)) {
+        workers += 1;
+      }
+    }
+  }
+  return Math.ceil(workers / PROCS_PER_BATCH);
+}
+
+/** Hosts ordered by free RAM descending, then hostname (deterministic). */
+function candidateHosts(observation: Observation): readonly ServerObservation[] {
+  return [...observation.servers]
+    .filter((server) => server.hasAdminRights && server.maxRam > server.ramUsed)
+    .sort(
+      (a, b) =>
+        b.maxRam - b.ramUsed - (a.maxRam - a.ramUsed) || a.hostname.localeCompare(b.hostname),
+    );
+}
+
+/**
+ * Launch at most one HWGW batch per call. The orchestrator's tick cadence makes
+ * the sequence of batches sequential; `maxBatches` bounds how many are allowed
+ * to be in flight at once. Selecting the host and re-reading its live RAM here
+ * honours A15 (re-derive, never assume ownership).
+ */
+export function launchHwgwBatch(
+  ns: NsPort,
+  config: Config,
+  request: BatchLaunchRequest,
+  observation: Observation,
+): BatchLaunchOutcome {
+  switch (config.batching.batchType) {
+    case "hack_grow_weaken":
+      break;
+    default: {
+      const exhaustive: never = config.batching.batchType;
+      throw new Error(`unsupported batchType: ${String(exhaustive)}`);
+    }
+  }
+
+  if (activeBatches(ns, observation) >= config.batching.maxBatches) {
+    return { launched: 0 };
+  }
+
+  const target = observation.servers.find((server) => server.hostname === request.target);
+  if (target === undefined) {
+    return {
+      launched: 0,
+      warnings: [`batch: target ${request.target} is not in the observation`],
+    };
+  }
+  if (!target.hasAdminRights) {
+    return { launched: 0, warnings: [`batch: ${target.hostname} is not rooted`] };
+  }
+
+  const analyzer = createBatchAnalyzer(ns);
+  const warnings: string[] = [];
+  for (const candidate of candidateHosts(observation)) {
+    const missing = ensureWorkerFiles(ns, candidate.hostname);
+    if (missing.length > 0) {
+      warnings.push(`batch: ${candidate.hostname} is missing ${missing.join(", ")}`);
+      continue;
+    }
+    const ram = workerRamOn(ns, candidate.hostname);
+    if (ram === undefined) {
+      warnings.push(`batch: ${candidate.hostname} has no worker RAM costs`);
+      continue;
+    }
+    const live = ns.getServer(candidate.hostname);
+    const freeRam = live.maxRam - live.ramUsed;
+    if (!(freeRam > 0)) {
+      continue;
+    }
+    const plan = planHwgwBatch({
+      target,
+      freeRam,
+      workerRam: ram,
+      safetyMarginMs: config.batching.safetyMarginMs,
+      analyzer,
+      // The planner aims at the tighter of the configured tolerance and the
+      // 5% acceptance target, so a stricter config is honoured and a looser one
+      // still produces analyzer-faithful batches.
+      ratioTolerance: Math.min(config.batching.ratioTolerance, RATIO_TARGET),
+    });
+    if (!plan.fits) {
+      warnings.push(plan.reason);
+      continue;
+    }
+
+    ns.print(
+      `[economy] ${plan.reason}; safetyMarginMs=${config.batching.safetyMarginMs} maxBatches=${config.batching.maxBatches}`,
+    );
+    const launched: number[] = [];
+    const launchOne = (script: string, threads: number, delay: number): boolean => {
+      if (threads <= 0) {
+        return true;
+      }
+      const pid = ns.exec(script, candidate.hostname, threads, plan.target, delay);
+      if (pid === 0) {
+        return false;
+      }
+      launched.push(pid);
+      return true;
+    };
+    const ok =
+      launchOne(HACK_WORKER, plan.threads.hack, plan.delays.hack) &&
+      launchOne(WEAKEN_WORKER, plan.threads.weaken1, plan.delays.weaken1) &&
+      launchOne(GROW_WORKER, plan.threads.grow, plan.delays.grow) &&
+      launchOne(WEAKEN_WORKER, plan.threads.weaken2, plan.delays.weaken2);
+    if (!ok) {
+      for (const pid of launched) {
+        ns.kill(pid);
+      }
+      return {
+        launched: 0,
+        plan,
+        host: candidate.hostname,
+        warnings: [...warnings, `batch: exec refused on ${candidate.hostname}`],
+      };
+    }
+    return {
+      launched: 1,
+      plan,
+      host: candidate.hostname,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  }
+
+  return {
+    launched: 0,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
+/** The economy's `BatchLauncher` for the action executor. */
+export function createBatchLauncher(ns: NsPort, config: Config): BatchLauncher {
+  return (request: BatchLaunchRequest, context: BatchLaunchContext): BatchLaunchResult =>
+    launchHwgwBatch(ns, config, request, context.observation);
+}

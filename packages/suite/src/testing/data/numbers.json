@@ -20,6 +20,7 @@
   "growRateCap": 1.0035,
   "purchasedServerRamBase": 8,
   "purchasedServerCostPerGb": 55000,
+  "homeRamUpgradeBase": 100000,
   "pidStart": 1,
   "fileTimeStart": 1,
   "maxPurchasedServers": 25,

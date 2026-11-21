@@ -331,6 +331,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     getScriptRam: (script: string, host: string = HOME): number => ramOf(script, host),
 
     // --- purchased servers ---
+    getPurchasedServerCost: (ram: number): number => ram * N.purchasedServerCostPerGb,
     purchaseServer: (hostname: string, ram: number): string => {
       const cost = ram * N.purchasedServerCostPerGb;
       const owned = [...servers.values()].filter((s) => s.purchasedByPlayer).length;
@@ -363,6 +364,17 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getPurchasedServers: (): string[] =>
       [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
+    getUpgradeHomeRamCost: (): number => Math.round(N.homeRamUpgradeBase * server(HOME).maxRam),
+    upgradeHomeRam: (): boolean => {
+      const home = server(HOME);
+      const cost = Math.round(N.homeRamUpgradeBase * home.maxRam);
+      if (player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      home.maxRam *= N.two;
+      return true;
+    },
     deleteServer: (hostname: string): boolean => {
       const s = servers.get(hostname);
       if (!s?.purchasedByPlayer || procs.some((p) => p.host === hostname)) {
