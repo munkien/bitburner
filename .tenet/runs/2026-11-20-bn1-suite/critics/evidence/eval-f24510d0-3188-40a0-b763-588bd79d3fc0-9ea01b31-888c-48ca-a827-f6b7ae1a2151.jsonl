@@ -1,0 +1,10 @@
+{"check":"unit+integration+sim+prop","command":"npm test","exit_code":0,"output_excerpt":"Test Files 15 passed (15); Tests 137 passed (137); Duration 433ms","recorded_by":"test_critic"}
+{"check":"orchestrator unit tests","command":"npx vitest run tests/unit/orchestrator-decide.test.ts tests/unit/orchestrator-observe.test.ts tests/unit/orchestrator-act.test.ts tests/unit/orchestrator-ledger.test.ts tests/unit/orchestrator-loop-watchdog.test.ts tests/unit/orchestrator-budget.test.ts","exit_code":0,"output_excerpt":"Test Files 6 passed (6); Tests 45 passed (45); Duration 236ms","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit; no errors","recorded_by":"suite_invariants_critic"}
+{"check":"unit+integration+sim+prop","command":"npm test","exit_code":0,"output_excerpt":"Test Files  15 passed (15); Tests  137 passed (137); Duration 416ms","recorded_by":"suite_invariants_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . ; only ExperimentalWarning stripTypeScriptTypes; exit 0","recorded_by":"suite_invariants_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"Checking formatting... All matched files use Prettier code style!","recorded_by":"suite_invariants_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"code_critic"}
+{"check":"unit-integration-sim-prop","command":"npm test","exit_code":0,"output_excerpt":"Test Files  15 passed (15)\n      Tests  137 passed (137)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\n(no errors)","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}

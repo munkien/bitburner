@@ -1,0 +1,13 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit ; EXIT:0","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files 16 passed (16); Tests 164 passed (164); EXIT:0","recorded_by":"test_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (ExperimentalWarning only) ; EXIT:0","recorded_by":"test_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style! ; EXIT:0","recorded_by":"test_critic"}
+{"check":"f2 orchestrator targeted tests","command":"npx vitest run tests/unit/orchestrator-budget.test.ts tests/unit/orchestrator-observe.test.ts tests/unit/orchestrator-act.test.ts tests/unit/orchestrator-decide.test.ts tests/unit/orchestrator-loop-watchdog.test.ts","exit_code":0,"output_excerpt":"Test Files 5 passed (5); Tests 61 passed (61); EXIT:0","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"code_critic"}
+{"check":"test-suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files  16 passed (16)\n      Tests  164 passed (164)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\nLINT_EXIT=0","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output, exit 0)","recorded_by":"suite_invariants_critic"}
+{"check":"unit+integration+sim+prop","command":"npm test","exit_code":0,"output_excerpt":"Test Files  16 passed (16); Tests  164 passed (164); Duration 966ms","recorded_by":"suite_invariants_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .; only ExperimentalWarning stripTypeScriptTypes; exit 0","recorded_by":"suite_invariants_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"Checking formatting... All matched files use Prettier code style!","recorded_by":"suite_invariants_critic"}

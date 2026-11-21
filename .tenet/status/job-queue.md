@@ -1,10 +1,29 @@
 # Job Queue
 
-Updated: 2026-11-18T21:04:39.304Z
+Updated: 2026-11-21T20:06:07.764Z
 
+- [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
+- [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
+- [x] Repo skeleton and config schema (F0) — 5m 8s
 - [x] Findings report (F1) — 11m 8s
+- [-] Mock-NS harness and fake Remote API (F1) — 16m 32s !! cancelled by user
+- [-] Mock-NS harness and fake Remote API (F1) — 6m 42s !! cancelled by user
+- [x] Mock-NS harness and fake Remote API (F1) — 16s
+- [!] Harness eval fixes (F1b) — 36s !! claude exited with code 143
+- [!] Harness eval fixes (clean) (F1c) — 3s !! claude exited with code 1
+- [!] Harness eval fixes (opencode) (F1d) — 3s !! claude exited with code 1
 - [x] Remediation backlog (F2) — 15m 10s
+- [x] Orchestrator core and watchdog (F2) — 2m 20s
 - [x] Acceptance verification (F3) — 1m 0s
+- [x] Hacking economy (F3) — 2m 23s
+- [-] Augmentations and factions (F4) — 42s !! cancelled by user
+- [!] Augmentations and factions (F4) — 4s !! [claude-code:unrecognized_model] {"model":"deepseek/deepseek-flash","query_source":"sdk"}
+
+- [x] Augmentations and factions (F4) — 1m 33s
+- [-] BN1 completion chain (F5) — 18m 55s !! cancelled by user
+- [!] In-game package and push tool (F5b) — 44s !! claude exited with code 143
+- [!] Run recording and extraction (F5c) — 4s !! claude exited with code 1
+- [ ] Acceptance verification (F6)
 - [!] eval-mwm9ld3v — 322ms !! 
 ERROR
   Unrecognized flag: --dir in command opencode run
@@ -52,3 +71,59 @@ ERROR
 - [x] test_critic for b9b34f0d — 4m 42s
 - [x] evidence_citation_critic for b9b34f0d — 1m 26s
 - [x] requirement_traceability_critic for b9b34f0d — 2m 14s
+- [x] eval-mwp1kbgl — 2m 12s
+- [x] eval-mwpa9eyt — 1m 25s
+- [-] eval-mwpadr5t — 6m 24s !! cancelled by user
+- [x] eval-mwpalzm2 — 3m 30s
+- [x] code_critic for 910d931e — 16m 54s
+- [x] test_critic for 910d931e — 9m 19s
+- [!] interaction_e2e for 910d931e — 21m 27s !! opencode exited with code 1
+- [x] suite_invariants_critic for 910d931e — 8m 0s
+- [x] code_critic for 910d931e — 13m 36s
+- [x] test_critic for 910d931e — 12m 23s
+- [x] suite_invariants_critic for 910d931e — 3m 33s
+- [x] code_critic for 910d931e — 13m 15s
+- [x] test_critic for 910d931e — 5m 17s
+- [x] suite_invariants_critic for 910d931e — 3m 39s
+- [x] code_critic for 62df4034 — 10s
+- [x] test_critic for 62df4034 — 19s
+- [x] suite_invariants_critic for 62df4034 — 10s
+- [x] code_critic for 5939c085 — 31s
+- [x] test_critic for 5939c085 — 27s
+- [x] suite_invariants_critic for 5939c085 — 26s
+- [x] code_critic for 5939c085 — 20s
+- [x] test_critic for 5939c085 — 15s
+- [x] suite_invariants_critic for 5939c085 — 21s
+- [x] code_critic for d8c9481a — 13s
+- [x] test_critic for d8c9481a — 17s
+- [x] suite_invariants_critic for d8c9481a — 21s
+- [x] code_critic for 5939c085 — 7m 41s
+- [x] test_critic for 5939c085 — 4m 58s
+- [x] suite_invariants_critic for 5939c085 — 7m 44s
+- [!] code_critic for 5939c085 — 24m 59s !! opencode exited with code 1
+- [x] test_critic for 5939c085 — 2m 31s
+- [x] suite_invariants_critic for 5939c085 — 2m 1s
+- [x] code_critic for f24510d0 — 7m 46s
+- [x] test_critic for f24510d0 — 3m 3s
+- [x] suite_invariants_critic for f24510d0 — 4m 5s
+- [x] code_critic for f24510d0 — 3m 21s
+- [x] test_critic for f24510d0 — 2m 49s
+- [x] suite_invariants_critic for f24510d0 — 4m 0s
+- [x] code_critic for f24510d0 — 2m 21s
+- [x] test_critic for f24510d0 — 1m 27s
+- [x] suite_invariants_critic for f24510d0 — 2m 25s
+- [x] code_critic for 1cd81c90 — 13m 30s
+- [x] test_critic for 1cd81c90 — 4m 7s
+- [x] suite_invariants_critic for 1cd81c90 — 7m 21s
+- [x] code_critic for 1cd81c90 — 7m 40s
+- [x] test_critic for 1cd81c90 — 3m 26s
+- [x] suite_invariants_critic for 1cd81c90 — 4m 41s
+- [x] code_critic for 1cd81c90 — 4m 59s
+- [x] test_critic for 1cd81c90 — 3m 47s
+- [x] suite_invariants_critic for 1cd81c90 — 3m 52s
+- [x] code_critic for 1cd81c90 — 3m 18s
+- [x] test_critic for 1cd81c90 — 3m 41s
+- [x] suite_invariants_critic for 1cd81c90 — 2m 51s
+- [!] code_critic for 1cd81c90 — 4m 6s !! opencode exited with code 1
+- [x] test_critic for 1cd81c90 — 3m 11s
+- [!] suite_invariants_critic for 1cd81c90 — 4m 7s !! opencode exited with code 1
