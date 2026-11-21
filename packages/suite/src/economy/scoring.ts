@@ -43,12 +43,20 @@ export function moneyRatio(server: ServerObservation): number {
   return server.moneyMax > 0 ? server.moneyAvailable / server.moneyMax : 0;
 }
 
-/** A server is a target only when it can pay, is in level, and is rooted. */
+/**
+ * A server is a target only when it can pay, is in level, and is rooted.
+ * `home` and purchased servers are excluded outright: hacking them is illegal
+ * (the game throws "cannot hack home server because it is your server") and they
+ * carry no money of their own. They are RAM for workers, never income.
+ */
 export function isTargetEligible(
   server: ServerObservation,
   hackingLevel: number,
   options: ScoringOptions = {},
 ): boolean {
+  if (server.hostname === "home" || server.purchasedByPlayer) {
+    return false;
+  }
   if (server.moneyMax <= 0) {
     return false;
   }
