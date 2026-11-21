@@ -21,7 +21,10 @@ export interface FixtureServer {
 export interface FixturePlayer {
   hacking: number;
   money: number;
-  programs: string[];
+  /**
+   * v3.0.1 `getPlayer()` has no programs field; owned port openers are files on
+   * home and are queried with `fileExists`.
+   */
   multipliers: Record<string, number>;
 }
 

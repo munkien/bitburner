@@ -1,6 +1,6 @@
 import type { Config } from "bitburner4-config-schema";
 import type { NsPort } from "./ns";
-import { evaluateSpend } from "./budget";
+import { effectiveReserve, evaluateSpend } from "./budget";
 import {
   DEFAULT_BITNODE,
   persistLedger,
@@ -56,6 +56,15 @@ export interface ActionContext {
   readonly now: number;
 }
 
+/**
+ * Running balance for one `execute` call. Starts at the observed balance and
+ * is reduced by every successful purchase so a multi-purchase Decision cannot
+ * breach the reserve with the sum of its actions.
+ */
+interface SpendState {
+  balance: number;
+}
+
 export interface ExecutionResult {
   readonly ledger: Ledger;
   readonly results: readonly ActionResult[];
@@ -93,7 +102,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
   const openPorts = (target: string, observation: Observation): string[] => {
     const opened: string[] = [];
     for (const { program, key } of portPrograms) {
-      if (!observation.player.programs.includes(program)) {
+      if (!observation.player.portOpeners.includes(program)) {
         continue;
       }
       if (ns[key](target)) {
@@ -119,6 +128,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
   const purchase = (
     action: Extract<Action, { type: "purchaseAugmentation" }>,
     context: ActionContext,
+    spendState: SpendState,
   ): { result: ActionResult; ledger: Ledger; event?: OrchestratorEvent } => {
     if (
       context.ledger.augmentations.some((augmentation) => augmentation.name === action.name) ||
@@ -134,21 +144,28 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ledger: context.ledger,
       };
     }
-    if (action.price !== undefined) {
-      const spend = evaluateSpend({
-        label: action.name,
-        balance: context.observation.player.money,
-        cost: action.price,
-        reserve: options.config.augmentations.keepReserve,
-      });
-      if (!spend.allowed) {
-        return {
-          result: result(action.type, false, spend.reason, spend.reason),
-          ledger: context.ledger,
-        };
-      }
+    // The price is part of the action contract, but a malformed action must
+    // never reach the purchase call: refuse loudly instead of spending blind.
+    if (typeof action.price !== "number") {
+      const reason = `refuse ${action.name}: purchase action has no authoritative price`;
+      return {
+        result: result(action.type, false, reason, reason),
+        ledger: context.ledger,
+      };
     }
-    const bought = ns.purchaseAugmentation(action.faction, action.name);
+    const spend = evaluateSpend({
+      label: action.name,
+      balance: spendState.balance,
+      cost: action.price,
+      reserve: effectiveReserve(options.config),
+    });
+    if (!spend.allowed) {
+      return {
+        result: result(action.type, false, spend.reason, spend.reason),
+        ledger: context.ledger,
+      };
+    }
+    const bought = ns.singularity.purchaseAugmentation(action.faction, action.name);
     if (!bought) {
       return {
         result: result(
@@ -160,6 +177,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ledger: context.ledger,
       };
     }
+    spendState.balance = spend.balanceAfter;
     const ledger = recordAugmentationPurchase(
       context.ledger,
       action.name,
@@ -210,7 +228,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         events: [],
       };
     }
-    ns.installAugmentations();
+    ns.singularity.installAugmentations();
     return {
       result: result(action.type, true, `installed ${names.length} augmentation(s)`),
       ledger,
@@ -268,6 +286,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
     action: Action,
     context: ActionContext,
     phase: Decision["phase"],
+    spendState: SpendState,
   ): Promise<{
     result: ActionResult;
     ledger: Ledger;
@@ -304,7 +323,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         };
       }
       case "workForFaction": {
-        const working = ns.workForFaction(action.faction, action.workType);
+        const working = ns.singularity.workForFaction(action.faction, action.workType);
         return {
           result: working
             ? result(action.type, true, `working for ${action.faction}`)
@@ -319,7 +338,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         };
       }
       case "purchaseAugmentation": {
-        const outcome = purchase(action, context);
+        const outcome = purchase(action, context, spendState);
         return {
           result: outcome.result,
           ledger: outcome.ledger,
@@ -347,8 +366,14 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       const results: ActionResult[] = [];
       const warnings: string[] = [];
       const events: OrchestratorEvent[] = [];
+      const spendState: SpendState = { balance: context.observation.player.money };
       for (const action of decision.actions) {
-        const outcome = await executeOne(action, { ...context, ledger }, decision.phase);
+        const outcome = await executeOne(
+          action,
+          { ...context, ledger },
+          decision.phase,
+          spendState,
+        );
         ledger = outcome.ledger;
         results.push(outcome.result);
         events.push(...outcome.events);

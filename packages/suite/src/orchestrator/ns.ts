@@ -4,12 +4,14 @@
  * Both the real game `NS` and the mock harness satisfy this structurally, so
  * the same code runs in a simulated day and in the game. Adding a member here
  * is the only way to widen the orchestrator's access to the game.
+ *
+ * Bitburner v3.0.1 namespaces the faction/augmentation API under
+ * `ns.singularity.*`; there are no top-level equivalents.
  */
 
 export interface PlayerInfo {
   readonly money: number;
   readonly skills: { readonly hacking: number };
-  readonly programs: readonly string[];
 }
 
 export interface ServerInfo {
@@ -33,12 +35,8 @@ export interface HackOptions {
   readonly additionalMsec?: number;
 }
 
-export interface NsPort {
-  // Reads. Only observe.ts may call these in the decision path.
-  getPlayer(): PlayerInfo;
-  getHackingLevel(): number;
-  getServer(host: string): ServerInfo;
-  scan(host?: string): string[];
+/** The v3.0.1 Singularity API subset (requires Source-File 4 in the real game). */
+export interface SingularityPort {
   getFactionInvitations(): string[];
   getFactionRep(name: string): number;
   getFactionFavor(name: string): number;
@@ -46,7 +44,19 @@ export interface NsPort {
   getAugmentationPrice(name: string): number;
   getAugmentationRepReq(name: string): number;
   getAugmentationPrereq(name: string): string[];
+  workForFaction(name: string, type: string): boolean;
+  purchaseAugmentation(faction: string, name: string): boolean;
+  installAugmentations(callback?: string): void;
+}
+
+export interface NsPort {
+  // Reads. Only observe.ts may call these in the decision path.
+  getPlayer(): PlayerInfo;
+  getHackingLevel(): number;
+  getServer(host: string): ServerInfo;
+  scan(host?: string): string[];
   getOwnedAugmentations(purchased?: boolean): string[];
+  fileExists(path: string, host?: string): boolean;
 
   // Files. The suite writes only /data/*.json on home.
   read(path: string): string;
@@ -56,10 +66,10 @@ export interface NsPort {
   print(...args: unknown[]): void;
   tprint(...args: unknown[]): void;
 
+  // The faction/augmentation namespace (v3.0.1).
+  singularity: SingularityPort;
+
   // Writes. Only act.ts may call these.
-  workForFaction(name: string, type: string): boolean;
-  purchaseAugmentation(faction: string, name: string): boolean;
-  installAugmentations(callback?: string): void;
   nuke(host: string): boolean;
   brutessh(host: string): boolean;
   ftpcrack(host: string): boolean;

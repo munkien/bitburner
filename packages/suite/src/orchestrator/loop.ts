@@ -233,8 +233,13 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
     loadWarnings = [];
   } else {
     const loaded = loadLedger(options.ns, { now: startedAt, runId });
-    ledger = loaded.ledger;
+    ledger = withRunId(loaded.ledger, runId);
     loadWarnings = loaded.warnings;
+    // A resumed ledger keeps every augmentation and BitNode fact; only the run
+    // id changes. Persist that small mutation so a later restart sees it.
+    if (loaded.ledger.lastRunId !== runId && !persistLedger(options.ns, ledger)) {
+      loadWarnings = [...loadWarnings, "ledger: resume write failed; continuing in memory"];
+    }
   }
 
   const executor =

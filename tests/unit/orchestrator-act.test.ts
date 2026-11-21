@@ -61,7 +61,7 @@ describe("orchestrator action executor", () => {
 
     expect(result.results[0]).toMatchObject({ ok: true, action: "installAugmentations" });
     const methods = fake.calls.map((call) => call.method);
-    expect(methods).toEqual(["write", "installAugmentations"]);
+    expect(methods).toEqual(["write", "singularity.installAugmentations"]);
     const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
       augmentations: { name: string; installedAt: number | null }[];
     };
@@ -83,15 +83,19 @@ describe("orchestrator action executor", () => {
 
     expect(result.results[0]?.ok).toBe(false);
     expect(result.warnings.join(" ")).toMatch(/durable ledger write/i);
-    expect(fake.calls.some((call) => call.method === "installAugmentations")).toBe(false);
+    expect(fake.calls.some((call) => call.method === "singularity.installAugmentations")).toBe(
+      false,
+    );
     expect(fake.inspect().installedAugmentations).toEqual([]);
   });
 
   it("records a purchase in the ledger and emits an event", async () => {
-    const { fixture, fake } = setup();
+    const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);
     fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
-    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
+    });
     const ledger = createLedger("run", 0);
 
     const result = await executor.execute(
@@ -100,10 +104,17 @@ describe("orchestrator action executor", () => {
           type: "purchaseAugmentation",
           faction: "CyberSec",
           name: GEN1,
+          price: 70_000_000,
           reason: "affordable",
         },
       ]),
-      { observation: makeObservation(), ledger, now: 7_000 },
+      {
+        observation: makeObservation({
+          player: { money: 1_000_000_000, hackingLevel: 1, portOpeners: [] },
+        }),
+        ledger,
+        now: 7_000,
+      },
     );
 
     expect(result.results[0]?.ok).toBe(true);
@@ -125,7 +136,13 @@ describe("orchestrator action executor", () => {
 
     const result = await executor.execute(
       decision([
-        { type: "purchaseAugmentation", faction: "CyberSec", name: GEN1, reason: "retry" },
+        {
+          type: "purchaseAugmentation",
+          faction: "CyberSec",
+          name: GEN1,
+          price: 70_000_000,
+          reason: "retry",
+        },
       ]),
       { observation, ledger, now: 8_000 },
     );
@@ -142,7 +159,7 @@ describe("orchestrator action executor", () => {
     fake.mutate.giveProgram("BruteSSH.exe");
     const executor = createActionExecutor(fake.ns, { config: fixture.config });
     const observation = makeObservation({
-      player: { money: 1_000, hackingLevel: 54, programs: ["BruteSSH.exe"] },
+      player: { money: 1_000, hackingLevel: 54, portOpeners: ["BruteSSH.exe"] },
       servers: [
         {
           ...makeObservation().servers[0]!,
@@ -246,5 +263,132 @@ describe("orchestrator action executor", () => {
       bitnodes: Record<string, { status: string }>;
     };
     expect(onDisk.bitnodes["1"]?.status).toBe("complete");
+  });
+
+  it("works for a faction through the executor and calls the singularity namespace", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setFaction("CyberSec", { invited: true });
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+
+    const result = await executor.execute(
+      decision(
+        [
+          {
+            type: "workForFaction",
+            faction: "CyberSec",
+            workType: "hacking",
+            reason: "grind rep",
+          },
+        ],
+        "rep",
+      ),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]).toMatchObject({ ok: true, action: "workForFaction" });
+    expect(fake.calls).toContainEqual({
+      method: "singularity.workForFaction",
+      args: ["CyberSec", "hacking"],
+    });
+    await fake.clock.advance(5_000);
+    expect(fake.inspect().factions.find((f) => f.name === "CyberSec")?.rep).toBe(50);
+  });
+
+  it("carries one running balance across a multi-purchase decision", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(400_000_000);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    fake.mutate.setFaction("Daedalus", { invited: true, rep: 15_000 });
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ spending: { reserve: 100_000_000 }, augmentations: { keepReserve: 0 } }),
+    });
+
+    const result = await executor.execute(
+      decision([
+        {
+          type: "purchaseAugmentation",
+          faction: "CyberSec",
+          name: GEN1,
+          price: 70_000_000,
+          reason: "first purchase",
+        },
+        {
+          type: "purchaseAugmentation",
+          faction: "Daedalus",
+          name: "Embedded Netburner Module",
+          price: 250_000_000,
+          reason: "second purchase",
+        },
+      ]),
+      {
+        observation: makeObservation({
+          player: { money: 400_000_000, hackingLevel: 1, portOpeners: [] },
+        }),
+        ledger: createLedger("run", 0),
+        now: 1,
+      },
+    );
+
+    expect(result.results[0]).toMatchObject({ ok: true });
+    expect(result.results[1]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/below reserve/i);
+    expect(fake.inspect().purchasedAugmentations).toEqual([GEN1]);
+  });
+
+  it("refuses a purchase action that has no authoritative price", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000_000);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
+    });
+    const unpriced = {
+      type: "purchaseAugmentation",
+      faction: "CyberSec",
+      name: GEN1,
+      reason: "forgot the price",
+    } as unknown as Decision["actions"][number];
+
+    const result = await executor.execute(decision([unpriced]), {
+      observation: makeObservation({
+        player: { money: 1_000_000_000, hackingLevel: 1, portOpeners: [] },
+      }),
+      ledger: createLedger("run", 0),
+      now: 1,
+    });
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/no authoritative price/i);
+    expect(fake.inspect().purchasedAugmentations).toEqual([]);
+    expect(fake.calls.some((call) => call.method === "singularity.purchaseAugmentation")).toBe(
+      false,
+    );
+  });
+
+  it("refuses to destroy the world daemon when the ledger cannot be persisted", async () => {
+    const { fixture, fake } = setup();
+    let destroyed = false;
+    const executor = createActionExecutor(failingWrite(fake.ns), {
+      config: fixture.config,
+      destroyWorldDaemon: () => {
+        destroyed = true;
+      },
+    });
+    const ledger = createLedger("run", 0);
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation: makeObservation(), ledger, now: 12_000 },
+    );
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/durable ledger write/i);
+    expect(destroyed).toBe(false);
+    expect(fake.calls.some((call) => call.method === "hack")).toBe(false);
+    expect(result.ledger).toEqual(ledger);
+    expect(result.events).toEqual([]);
   });
 });

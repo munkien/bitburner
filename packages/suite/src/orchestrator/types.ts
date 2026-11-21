@@ -48,7 +48,12 @@ export interface AugmentationObservation {
 export interface PlayerObservation {
   readonly money: number;
   readonly hackingLevel: number;
-  readonly programs: readonly string[];
+  /**
+   * Port-opening programs actually present on home, in canonical order.
+   * Derived from `ns.fileExists` in observe.ts; never from `player.programs`
+   * (which does not exist in v3.0.1 and would overcount non-openers).
+   */
+  readonly portOpeners: readonly string[];
 }
 
 export interface HomeObservation {
@@ -139,7 +144,8 @@ export type Action =
       readonly type: "purchaseAugmentation";
       readonly faction: string;
       readonly name: string;
-      readonly price?: number;
+      /** Authoritative price from the observation catalogue; never optional. */
+      readonly price: number;
       readonly reason: string;
     }
   | {

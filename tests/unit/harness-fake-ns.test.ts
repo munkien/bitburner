@@ -32,6 +32,13 @@ describe("fake NS: unmocked members", () => {
     expect(() => (ns as unknown as { hacknet: unknown }).hacknet).toThrow(UnmockedNsCall);
   });
 
+  it("throws UnmockedNsCall for an unknown member of the singularity namespace", () => {
+    const { ns } = setup();
+    expect(
+      () => (ns.singularity as unknown as Record<string, unknown>)["getFactionFavorToDonate"],
+    ).toThrow(UnmockedNsCall);
+  });
+
   it("can be awaited and diffed without tripping the guard", async () => {
     const { ns } = setup();
     await expect(Promise.resolve(ns)).resolves.toBe(ns);
@@ -158,8 +165,8 @@ describe("fake NS: implemented behaviour", () => {
   it("records call order before executing, for ledger-first assertions", () => {
     const { ns, calls } = setup();
     ns.write("/data/ledger.json", "{}");
-    ns.installAugmentations();
-    expect(calls.map((c) => c.method)).toEqual(["write", "installAugmentations"]);
+    ns.singularity.installAugmentations();
+    expect(calls.map((c) => c.method)).toEqual(["write", "singularity.installAugmentations"]);
   });
 
   it("purchases an augmentation only with invite, rep, money and prereqs; install resets", () => {
@@ -167,27 +174,27 @@ describe("fake NS: implemented behaviour", () => {
     const gen1 = "Cranial Signal Processors - Gen I";
     const gen2 = "Cranial Signal Processors - Gen II";
     mutate.setMoney(1e9);
-    expect(ns.purchaseAugmentation("CyberSec", gen1)).toBe(false); // not invited
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(false); // not invited
     mutate.setFaction("CyberSec", { invited: true, rep: 20000 });
-    expect(ns.purchaseAugmentation("CyberSec", gen2)).toBe(false); // prereq missing
-    expect(ns.purchaseAugmentation("CyberSec", gen1)).toBe(true);
-    expect(ns.purchaseAugmentation("CyberSec", gen1)).toBe(false); // already owned
-    expect(ns.purchaseAugmentation("CyberSec", gen2)).toBe(true);
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen2)).toBe(false); // prereq missing
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(true);
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(false); // already owned
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen2)).toBe(true);
     expect(ns.getPlayer().money).toBe(1e9 - 70_000_000 - 125_000_000);
-    ns.installAugmentations();
+    ns.singularity.installAugmentations();
     const after = inspect();
     expect(after.installedAugmentations).toEqual([gen1, gen2]);
     expect(after.purchasedAugmentations).toEqual([]);
     expect(after.money).toBe(1000);
-    expect(ns.getFactionRep("CyberSec")).toBe(0);
+    expect(ns.singularity.getFactionRep("CyberSec")).toBe(0);
   });
 
   it("accrues faction rep on the clock while working", async () => {
     const { ns, clock, mutate } = setup();
-    expect(ns.workForFaction("CyberSec", "hacking")).toBe(false);
+    expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(false);
     mutate.setFaction("CyberSec", { invited: true });
-    expect(ns.workForFaction("CyberSec", "hacking")).toBe(true);
+    expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(true);
     await clock.advance(5000);
-    expect(ns.getFactionRep("CyberSec")).toBe(50);
+    expect(ns.singularity.getFactionRep("CyberSec")).toBe(50);
   });
 });

@@ -80,7 +80,6 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const player = {
     money: startMoney,
     hacking: startHacking,
-    programs: [...fixture.player.programs],
     multipliers: { ...fixture.player.multipliers },
   };
 
@@ -221,7 +220,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   };
 
   const openPort = (program: string, host: string): boolean => {
-    if (!player.programs.includes(program)) {
+    // Programs are files on home in v3.0.1; the fake models them there so
+    // `fileExists` and observe.ts see exactly what the game would report.
+    if (!hasFile(HOME, program)) {
       return false;
     }
     server(host).openPorts.add(program);
@@ -264,7 +265,6 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       money: player.money,
       skills: { hacking: player.hacking },
       hacking: player.hacking,
-      programs: [...player.programs],
       mults: { ...player.multipliers },
     }),
 
@@ -444,13 +444,17 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     sleep: (ms: number): Promise<void> => delay(ms),
     asleep: (ms: number): Promise<void> => delay(ms),
 
-    // --- factions and augmentations ---
+    // --- augmentations (installed/purchased state; the rest is singularity) ---
+    getOwnedAugmentations: (purchased: boolean = false): string[] =>
+      purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs],
+  };
+
+  // v3.0.1 namespaces the faction/augmentation API under ns.singularity.*.
+  const singularity = {
     getFactionInvitations: (): string[] =>
       [...factionState.values()].filter((f) => f.invited).map((f) => f.name),
     getFactionRep: (name: string): number => faction(name).rep,
     getFactionFavor: (name: string): number => faction(name).favor,
-    getOwnedAugmentations: (purchased: boolean = false): string[] =>
-      purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs],
     workForFaction: (name: string, type: string): boolean => {
       if (!faction(name).invited) {
         return false;
@@ -513,7 +517,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       player.money = amount;
     },
     giveProgram: (program: string): void => {
-      player.programs.push(program);
+      fs.seed(program, `// ${program}`);
     },
     setFaction: (
       name: string,
@@ -544,10 +548,14 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     factions: [...factionState.values()].map((f) => ({ ...f })),
   });
 
-  return { methods, mutate, inspect, clock, fs, calls };
+  return { methods, singularity, mutate, inspect, clock, fs, calls };
 }
 
-export type FakeNs = ReturnType<typeof createMethods>["methods"];
+export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
+
+export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
+  singularity: FakeSingularity;
+};
 
 export interface FakeNsHandle {
   /** NS-shaped proxy. Any member not implemented throws UnmockedNsCall on access. */
@@ -568,13 +576,50 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
   const calls: CallRecord[] = [];
   const parts = createMethods(options, calls);
   const methods: Record<string, unknown> = parts.methods;
+  const namespaces: Record<string, Record<string, unknown>> = {
+    singularity: parts.singularity as unknown as Record<string, unknown>,
+  };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));
   };
+
+  const wrapNamespace = (prefix: string, members: Record<string, unknown>): object =>
+    new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          if (typeof prop === "symbol" || INTROSPECTION.has(prop)) {
+            return undefined;
+          }
+          const member = Object.hasOwn(members, prop)
+            ? members[prop]
+            : reject(`${prefix}.${String(prop)}`);
+          return (...args: unknown[]): unknown => {
+            calls.push({ method: `${prefix}.${String(prop)}`, args });
+            return Reflect.apply(member as (...a: unknown[]) => unknown, undefined, args);
+          };
+        },
+        has: (_target, prop) => typeof prop === "string" && Object.hasOwn(members, prop),
+        set: (_target, prop) => reject(`${prefix}.${String(prop)}`),
+        deleteProperty: (_target, prop) => reject(`${prefix}.${String(prop)}`),
+      },
+    );
+
+  const namespaceProxies = new Map<string, object>();
+
   const ns = new Proxy({} as FakeNs, {
     get(_target, prop) {
       if (typeof prop === "symbol" || INTROSPECTION.has(prop)) {
         return undefined;
+      }
+      if (Object.hasOwn(namespaces, prop)) {
+        const existing = namespaceProxies.get(prop);
+        if (existing !== undefined) {
+          return existing;
+        }
+        const created = wrapNamespace(prop, namespaces[prop] as Record<string, unknown>);
+        namespaceProxies.set(prop, created);
+        return created;
       }
       const member = Object.hasOwn(methods, prop) ? methods[prop] : reject(prop);
       return (...args: unknown[]): unknown => {
@@ -582,7 +627,8 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
         return Reflect.apply(member as (...a: unknown[]) => unknown, undefined, args);
       };
     },
-    has: (_target, prop) => typeof prop === "string" && Object.hasOwn(methods, prop),
+    has: (_target, prop) =>
+      typeof prop === "string" && (Object.hasOwn(methods, prop) || Object.hasOwn(namespaces, prop)),
     set: (_target, prop) => reject(prop),
     deleteProperty: (_target, prop) => reject(prop),
   });

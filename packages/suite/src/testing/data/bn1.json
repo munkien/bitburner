@@ -15,7 +15,6 @@
   "player": {
     "hacking": 1,
     "money": 1000,
-    "programs": [],
     "multipliers": {
       "hacking": 1,
       "hackingMoney": 1,

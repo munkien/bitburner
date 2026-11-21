@@ -88,7 +88,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("enters rep when the next augmentation's reputation is unmet", () => {
     const observation = makeObservation({
-      player: { money: 1_000_000_000, hackingLevel: 10, programs: [] },
+      player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
       factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1] })],
       augmentations: [
         makeAugmentation({
@@ -111,7 +111,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("enters augments and buys when rep and reserve allow it", () => {
     const observation = makeObservation({
-      player: { money: 1_000_000_000, hackingLevel: 10, programs: [] },
+      player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
       factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
       augmentations: [
         makeAugmentation({
@@ -124,6 +124,7 @@ describe("orchestrator decide: phase postconditions", () => {
     });
     const config = makeConfig({
       factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+      spending: { reserve: 0 },
       augmentations: { priority: [GEN1], keepReserve: 0 },
     });
     const decision = decide(observation, config, createLedger("run", 0));
@@ -138,7 +139,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("stays in money while the augmentation is unaffordable", () => {
     const observation = makeObservation({
-      player: { money: 1_000, hackingLevel: 10, programs: [] },
+      player: { money: 1_000, hackingLevel: 10, portOpeners: [] },
       factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
       augmentations: [
         makeAugmentation({
@@ -201,13 +202,17 @@ describe("orchestrator decide: phase postconditions", () => {
         }),
       ],
     });
-    const config = makeConfig({ augmentations: { priority: [RED_PILL], keepReserve: 0 } });
+    const config = makeConfig({
+      spending: { reserve: 0 },
+      augmentations: { priority: [RED_PILL], keepReserve: 0 },
+    });
     const decision = decide(observation, config, createLedger("run", 0));
     expect(decision.phase).toBe("redpill");
     expect(decision.actions[0]).toMatchObject({
       type: "purchaseAugmentation",
       faction: DAEDALUS,
       name: RED_PILL,
+      price: 0,
     });
   });
 
@@ -232,7 +237,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("enters worlddaemon after The Red Pill is installed and hacks the daemon", () => {
     const observation = makeObservation({
-      player: { money: 0, hackingLevel: 3_000, programs: [] },
+      player: { money: 0, hackingLevel: 3_000, portOpeners: [] },
       servers: [
         makeServer({
           hostname: WORLD_DAEMON,
@@ -251,7 +256,7 @@ describe("orchestrator decide: phase postconditions", () => {
 
   it("parks in worlddaemon while the hacking floor is unmet", () => {
     const observation = makeObservation({
-      player: { money: 1, hackingLevel: 2_999, programs: [] },
+      player: { money: 1, hackingLevel: 2_999, portOpeners: [] },
       servers: [
         makeServer({
           hostname: WORLD_DAEMON,
@@ -290,5 +295,109 @@ describe("orchestrator decide: phase postconditions", () => {
     expect(decision.parked).toBe(true);
     expect(decision.actions[0]).toMatchObject({ type: "idle" });
     expect(decision.warnings.join(" ")).toMatch(/no money target/i);
+  });
+});
+
+describe("orchestrator decide: time independence", () => {
+  it("returns the same decision for identical state at different now/tick values", () => {
+    const base = {
+      servers: [
+        makeServer({
+          hostname: "n00dles",
+          moneyAvailable: 1_750_000,
+          moneyMax: 1_750_000,
+        }),
+      ],
+    };
+    const early = makeObservation({ ...base, now: 1, tick: 0 });
+    const late = makeObservation({ ...base, now: 99_999_999, tick: 4_242 });
+    const config = makeConfig();
+    const ledger = createLedger("run", 0);
+
+    expect(decide(late, config, ledger)).toEqual(decide(early, config, ledger));
+  });
+});
+
+describe("orchestrator decide: port openers and parking", () => {
+  it("counts only the observed port openers when deciding whether a server is rootable", () => {
+    const portGated = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+    });
+    const withoutOpener = decide(
+      makeObservation({
+        servers: [portGated],
+        player: { money: 0, hackingLevel: 1, portOpeners: [] },
+      }),
+      makeConfig(),
+      createLedger("run", 0),
+    );
+    expect(withoutOpener.actions[0]).toMatchObject({ type: "idle" });
+    expect(withoutOpener.parked).toBe(true);
+
+    const withOpener = decide(
+      makeObservation({
+        servers: [portGated],
+        player: { money: 0, hackingLevel: 1, portOpeners: ["BruteSSH.exe"] },
+      }),
+      makeConfig(),
+      createLedger("run", 0),
+    );
+    expect(withOpener.phase).toBe("money");
+    expect(withOpener.actions[0]).toMatchObject({ type: "rootServer", target: "CSEC" });
+  });
+
+  it("parks in redpill with an idle action when Daedalus offers no Red Pill", () => {
+    const observation = makeObservation({
+      factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [] })],
+    });
+    const decision = decide(observation, makeConfig(), createLedger("run", 0));
+
+    expect(decision.phase).toBe("redpill");
+    expect(decision.parked).toBe(true);
+    expect(decision.actions[0]).toMatchObject({ type: "idle" });
+    expect(decision.warnings.join(" ")).toMatch(/no observed Red Pill|refusing to guess/i);
+  });
+
+  it("enforces the larger of spending.reserve and keepReserve on augmentation purchases", () => {
+    const observation = makeObservation({
+      player: { money: 100_000_000, hackingLevel: 10, portOpeners: [] },
+      factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+      ],
+    });
+    const base = {
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    };
+
+    // spending.reserve 50m is higher than keepReserve 0, so 70m from 100m is refused.
+    const spendingFloor = decide(
+      observation,
+      makeConfig({ ...base, spending: { reserve: 50_000_000 } }),
+      createLedger("run", 0),
+    );
+    expect(spendingFloor.phase).toBe("money");
+    expect(spendingFloor.nextGoal).toContain("afford");
+
+    // keepReserve 50m is higher than spending.reserve 0, so it refuses too.
+    const augmentationFloor = decide(
+      observation,
+      makeConfig({
+        ...base,
+        spending: { reserve: 0 },
+        augmentations: { priority: [GEN1], keepReserve: 50_000_000 },
+      }),
+      createLedger("run", 0),
+    );
+    expect(augmentationFloor.phase).toBe("money");
+    expect(augmentationFloor.nextGoal).toContain("afford");
   });
 });

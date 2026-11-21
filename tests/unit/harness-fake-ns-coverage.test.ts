@@ -25,16 +25,46 @@ describe("fake NS: implemented method coverage", () => {
       "hackAnalyzeSecurity",
       "growthAnalyzeSecurity",
       "weakenAnalyze",
-      "getFactionFavor",
-      "getAugmentationsFromFaction",
-      "getAugmentationRepReq",
-      "getAugmentationPrice",
-      "getAugmentationPrereq",
+      "getOwnedAugmentations",
+      "fileExists",
       "getScriptRam",
       "run",
     ];
     for (const method of required) {
       expect(typeof (ns as unknown as Record<string, unknown>)[method], method).toBe("function");
+    }
+    const singularity = [
+      "getFactionInvitations",
+      "getFactionRep",
+      "getFactionFavor",
+      "workForFaction",
+      "getAugmentationsFromFaction",
+      "getAugmentationRepReq",
+      "getAugmentationPrice",
+      "getAugmentationPrereq",
+      "purchaseAugmentation",
+      "installAugmentations",
+    ];
+    for (const method of singularity) {
+      expect(
+        typeof (ns.singularity as unknown as Record<string, unknown>)[method],
+        `singularity.${method}`,
+      ).toBe("function");
+    }
+    const topLevelGone = [
+      "getFactionRep",
+      "getFactionFavor",
+      "getFactionInvitations",
+      "getAugmentationsFromFaction",
+      "getAugmentationRepReq",
+      "getAugmentationPrice",
+      "getAugmentationPrereq",
+      "purchaseAugmentation",
+      "installAugmentations",
+      "workForFaction",
+    ];
+    for (const method of topLevelGone) {
+      expect(method in ns, `${method} must not be top-level`).toBe(false);
     }
   });
 
@@ -123,17 +153,17 @@ describe("fake NS: implemented method coverage", () => {
 
   it("reports faction favor and the augmentation catalogue exactly", () => {
     const { ns, mutate } = setup();
-    expect(ns.getFactionFavor("CyberSec")).toBe(0);
+    expect(ns.singularity.getFactionFavor("CyberSec")).toBe(0);
     mutate.setFaction("CyberSec", { favor: 25 });
-    expect(ns.getFactionFavor("CyberSec")).toBe(25);
+    expect(ns.singularity.getFactionFavor("CyberSec")).toBe(25);
 
-    expect(ns.getAugmentationsFromFaction("CyberSec")).toEqual([GEN1, GEN2]);
-    expect(ns.getAugmentationRepReq(GEN2)).toBe(18_750);
-    expect(ns.getAugmentationRepReq("The Red Pill")).toBe(2_500_000);
-    expect(ns.getAugmentationPrice(GEN2)).toBe(125_000_000);
-    expect(ns.getAugmentationPrice("The Red Pill")).toBe(0);
-    expect(ns.getAugmentationPrereq(GEN2)).toEqual([GEN1]);
-    expect(ns.getAugmentationPrereq(GEN1)).toEqual([]);
+    expect(ns.singularity.getAugmentationsFromFaction("CyberSec")).toEqual([GEN1, GEN2]);
+    expect(ns.singularity.getAugmentationRepReq(GEN2)).toBe(18_750);
+    expect(ns.singularity.getAugmentationRepReq("The Red Pill")).toBe(2_500_000);
+    expect(ns.singularity.getAugmentationPrice(GEN2)).toBe(125_000_000);
+    expect(ns.singularity.getAugmentationPrice("The Red Pill")).toBe(0);
+    expect(ns.singularity.getAugmentationPrereq(GEN2)).toEqual([GEN1]);
+    expect(ns.singularity.getAugmentationPrereq(GEN1)).toEqual([]);
   });
 
   it("getScriptRam and run use the RAM table and start a process", () => {

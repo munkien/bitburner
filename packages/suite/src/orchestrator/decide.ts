@@ -1,5 +1,5 @@
 import type { Config } from "bitburner4-config-schema";
-import { evaluateSpend } from "./budget";
+import { effectiveReserve, evaluateSpend } from "./budget";
 import { currentCyclePurchases, isBitnodeComplete, isInstalled } from "./ledger";
 import type {
   Action,
@@ -188,7 +188,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
       (server) =>
         !server.hasAdminRights &&
         obs.player.hackingLevel >= server.requiredHackingSkill &&
-        server.numOpenPortsRequired <= obs.player.programs.length,
+        server.numOpenPortsRequired <= obs.player.portOpeners.length,
     )
     .sort(
       (a, b) =>
@@ -315,7 +315,7 @@ function progressionDecision(view: View): Decision {
       label: name,
       balance: obs.player.money,
       cost: augmentation.price,
-      reserve: config.augmentations.keepReserve,
+      reserve: effectiveReserve(config),
     });
     if (spend.allowed) {
       return decision(
@@ -390,7 +390,7 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
     label: RED_PILL,
     balance: obs.player.money,
     cost: redPill.price,
-    reserve: view.config.augmentations.keepReserve,
+    reserve: effectiveReserve(view.config),
   });
   if (!spend.allowed) {
     return farmingDecision(view, "redpill", `afford The Red Pill at ${redPill.price}`);

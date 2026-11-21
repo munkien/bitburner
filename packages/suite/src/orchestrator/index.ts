@@ -1,7 +1,7 @@
 export { observe } from "./observe";
 export type { ObserveOptions } from "./observe";
 export { decide } from "./decide";
-export { evaluateSpend } from "./budget";
+export { effectiveReserve, evaluateSpend } from "./budget";
 export type { SpendRequest, SpendDecision } from "./budget";
 export {
   LEDGER_PATH,

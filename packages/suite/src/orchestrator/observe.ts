@@ -65,13 +65,28 @@ function discover(ns: NsPort): ServerObservation[] {
   return servers.sort((a, b) => a.hostname.localeCompare(b.hostname));
 }
 
+/** The five v3.0.1 port-opening programs, in canonical order. */
+const PORT_OPENERS = [
+  "BruteSSH.exe",
+  "FTPCrack.exe",
+  "relaySMTP.exe",
+  "HTTPWorm.exe",
+  "SQLInject.exe",
+] as const;
+
+function observePortOpeners(ns: NsPort): string[] {
+  return PORT_OPENERS.filter((program) => ns.fileExists(program));
+}
+
 function observeFactions(ns: NsPort): FactionObservation[] {
-  const invited = [...new Set(ns.getFactionInvitations())].sort((a, b) => a.localeCompare(b));
+  const invited = [...new Set(ns.singularity.getFactionInvitations())].sort((a, b) =>
+    a.localeCompare(b),
+  );
   return invited.map((name) => ({
     name,
-    rep: ns.getFactionRep(name),
-    favor: ns.getFactionFavor(name),
-    augmentations: [...new Set(ns.getAugmentationsFromFaction(name))].sort((a, b) =>
+    rep: ns.singularity.getFactionRep(name),
+    favor: ns.singularity.getFactionFavor(name),
+    augmentations: [...new Set(ns.singularity.getAugmentationsFromFaction(name))].sort((a, b) =>
       a.localeCompare(b),
     ),
   }));
@@ -93,9 +108,9 @@ function observeAugmentations(factions: readonly FactionObservation[], ns: NsPor
   for (const name of [...names].sort((a, b) => a.localeCompare(b))) {
     augmentations.push({
       name,
-      price: ns.getAugmentationPrice(name),
-      repRequirement: ns.getAugmentationRepReq(name),
-      prerequisites: [...ns.getAugmentationPrereq(name)],
+      price: ns.singularity.getAugmentationPrice(name),
+      repRequirement: ns.singularity.getAugmentationRepReq(name),
+      prerequisites: [...ns.singularity.getAugmentationPrereq(name)],
       factions: factions
         .filter((faction) => faction.augmentations.includes(name))
         .map((faction) => faction.name),
@@ -131,7 +146,7 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     player: {
       money: player.money,
       hackingLevel: ns.getHackingLevel(),
-      programs: [...player.programs].sort((a, b) => a.localeCompare(b)),
+      portOpeners: observePortOpeners(ns),
     },
     home,
     servers: discover(ns),

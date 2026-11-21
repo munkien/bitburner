@@ -65,7 +65,7 @@ export function makeObservation(overrides: Partial<Observation> = {}): Observati
   return {
     tick: 0,
     now: 1_000,
-    player: { money: 1_000, hackingLevel: 1, programs: [] },
+    player: { money: 1_000, hackingLevel: 1, portOpeners: [] },
     home: { hostname: "home", maxRam: 4, usedRam: 0, cores: 1 },
     servers: [
       makeServer({

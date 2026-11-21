@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
 import {
+  LEDGER_PATH,
   STATUS_PATH,
   createLedger,
   persistLedger,
+  recordAugmentationInstall,
+  recordMilestone,
 } from "../../packages/suite/src/orchestrator/ledger";
 import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/loop";
 import { createWatchdog } from "../../packages/suite/src/orchestrator/watchdog";
@@ -104,6 +107,57 @@ describe("orchestrator loop", () => {
     );
   });
 
+  it("writes the complete status shape from spec section 5.2", async () => {
+    const { fixture, fake } = setup();
+    const targets: string[] = [];
+    const executor = createActionExecutor(fake.ns, {
+      config: fixture.config,
+      batchLauncher: batchLauncher(targets),
+    });
+
+    const first = await runTick({
+      ns: fake.ns,
+      config: fixture.config,
+      ledger: createLedger("run-status", 0),
+      runId: "run-status",
+      tick: 0,
+      now: 1_000,
+      executor,
+    });
+
+    fake.mutate.setMoney(3_000);
+    await runTick({
+      ns: fake.ns,
+      config: fixture.config,
+      ledger: first.ledger,
+      runId: "run-status",
+      tick: 1,
+      now: 2_000,
+      executor,
+      previous: { money: 1_000, at: 1_000, phase: first.decision.phase },
+    });
+
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(status).toMatchObject({
+      updatedAt: 2_000,
+      runId: "run-status",
+      phase: "money",
+      target: "foodnstuff",
+      hackingLevel: 1,
+      money: 3_000,
+      incomePerSec: 2_000,
+    });
+    expect(typeof status.nextGoal).toBe("string");
+    expect(status.nextGoal).toEqual(expect.any(String));
+    expect(status.thresholds).toEqual(
+      expect.objectContaining({ reserve: fixture.config.spending.reserve }),
+    );
+    expect(Array.isArray(status.warnings)).toBe(true);
+    expect((status.warnings as unknown[]).every((warning) => typeof warning === "string")).toBe(
+      true,
+    );
+  });
+
   it("restarts after a crash, then writes a failed status when the budget is exhausted", async () => {
     const { fixture, fake } = setup();
     const crashFixture = loadBn1Fixture("crashLoop");
@@ -181,5 +235,36 @@ describe("orchestrator loop", () => {
     expect(result.ledger.lastRunId).toBe("new-run");
     expect(result.ledger.milestones).toEqual([]);
     expect(result.ledger.bitnodes["1"].startedAt).toBe(1);
+  });
+
+  it("loads an existing ledger from the home filesystem and preserves its history", async () => {
+    const { fixture, fake } = setup();
+    const stored = recordMilestone(
+      recordAugmentationInstall(createLedger("old-run", 111), ["Gen I"], 222),
+      "daedalus_invited",
+      333,
+    );
+    expect(persistLedger(fake.ns, stored)).toBe(true);
+    expect(fake.fs.read(LEDGER_PATH)).not.toBe("");
+
+    const result = await runOrchestrator({
+      ns: fake.ns,
+      config: fixture.config,
+      runId: "new-run",
+      now: () => 5_000,
+      maxTicks: 1,
+      batchLauncher: batchLauncher([]),
+    });
+
+    expect(result.ledger.lastRunId).toBe("new-run");
+    expect(result.ledger.augmentations).toEqual(stored.augmentations);
+    expect(result.ledger.milestones).toEqual(stored.milestones);
+    expect(result.ledger.bitnodes["1"]).toEqual(stored.bitnodes["1"]);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      lastRunId: string;
+      augmentations: unknown[];
+    };
+    expect(onDisk.lastRunId).toBe("new-run");
+    expect(onDisk.augmentations).toEqual(stored.augmentations);
   });
 });

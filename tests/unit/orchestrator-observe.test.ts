@@ -9,14 +9,15 @@ const READ_METHODS = new Set([
   "getServer",
   "scan",
   "getHackingLevel",
-  "getFactionInvitations",
-  "getFactionRep",
-  "getFactionFavor",
-  "getAugmentationsFromFaction",
-  "getAugmentationPrice",
-  "getAugmentationRepReq",
-  "getAugmentationPrereq",
   "getOwnedAugmentations",
+  "fileExists",
+  "singularity.getFactionInvitations",
+  "singularity.getFactionRep",
+  "singularity.getFactionFavor",
+  "singularity.getAugmentationsFromFaction",
+  "singularity.getAugmentationPrice",
+  "singularity.getAugmentationRepReq",
+  "singularity.getAugmentationPrereq",
 ]);
 
 function setup() {
@@ -30,7 +31,11 @@ describe("orchestrator observe", () => {
 
     expect(observation.now).toBe(1_234);
     expect(observation.tick).toBe(3);
-    expect(observation.player).toMatchObject({ money: 1_000, hackingLevel: 1, programs: [] });
+    expect(observation.player).toMatchObject({
+      money: 1_000,
+      hackingLevel: 1,
+      portOpeners: [],
+    });
     expect(observation.home).toMatchObject({ maxRam: 4, cores: 1 });
     expect(observation.servers.map((server) => server.hostname)).toEqual(
       expect.arrayContaining(["home", "n00dles", "foodnstuff", "CSEC"]),
@@ -82,15 +87,33 @@ describe("orchestrator observe", () => {
     const { ns, mutate } = setup();
     mutate.setMoney(1_000_000_000);
     mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
-    expect(ns.purchaseAugmentation("CyberSec", GEN1)).toBe(true);
+    expect(ns.singularity.purchaseAugmentation("CyberSec", GEN1)).toBe(true);
 
     const purchased = observe(ns);
     expect(purchased.ownedAugmentations).toEqual([GEN1]);
     expect(purchased.installedAugmentations).toEqual([]);
 
-    ns.installAugmentations();
+    ns.singularity.installAugmentations();
     const installed = observe(ns);
     expect(installed.ownedAugmentations).toEqual([GEN1]);
     expect(installed.installedAugmentations).toEqual([GEN1]);
+  });
+
+  it("derives port openers from files on home and ignores non-opener programs", () => {
+    const { ns, mutate } = setup();
+    mutate.giveProgram("BruteSSH.exe");
+    mutate.giveProgram("Formulas.exe");
+
+    const observation = observe(ns);
+
+    expect(ns.fileExists("BruteSSH.exe")).toBe(true);
+    expect(ns.fileExists("FTPCrack.exe")).toBe(false);
+    expect(observation.player.portOpeners).toEqual(["BruteSSH.exe"]);
+  });
+
+  it("gets the player payload without a programs field", () => {
+    const { ns } = setup();
+    const player = ns.getPlayer() as unknown as Record<string, unknown>;
+    expect(player).not.toHaveProperty("programs");
   });
 });

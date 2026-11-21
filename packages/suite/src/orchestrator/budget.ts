@@ -4,6 +4,8 @@
  * Caps are supplied by the caller from the validated config (C1, Iron Law 5).
  */
 
+import type { Config } from "bitburner4-config-schema";
+
 export interface SpendRequest {
   readonly label: string;
   readonly balance: number;
@@ -15,6 +17,15 @@ export interface SpendDecision {
   readonly allowed: boolean;
   readonly balanceAfter: number;
   readonly reason: string;
+}
+
+/**
+ * The reserve every purchase must respect. The augmentation-specific
+ * `keepReserve` can raise the floor but never lower the general spending
+ * reserve, so both are enforced on every purchase path.
+ */
+export function effectiveReserve(config: Pick<Config, "spending" | "augmentations">): number {
+  return Math.max(config.spending.reserve, config.augmentations.keepReserve);
 }
 
 export function evaluateSpend(request: SpendRequest): SpendDecision {
