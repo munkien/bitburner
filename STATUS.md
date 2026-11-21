@@ -6,26 +6,26 @@ Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-21
 
 ## Where the truth lives
 
-| Question | Look at |
-|---|---|
-| Milestone plan and sequencing | `.tenet/runs/2026-11-20-bn1-suite/roadmap.md` |
-| What this run promises | `.../spec.md` (scope, success criteria, out-of-scope) |
-| How the jobs are split | `.../decomposition.md` |
-| Why a decision was made | `.../journal/` (one file per eval round and incident) |
-| Platform findings (v3 API, protocol) | `.../research/` |
-| Tenet's own view | `.tenet/status/status.md`, `.tenet/status/job-queue.md` |
-| Code history | `git log --oneline` |
-| Gates | `npm run typecheck && npm test && npm run test:acceptance` |
+| Question                             | Look at                                                    |
+| ------------------------------------ | ---------------------------------------------------------- |
+| Milestone plan and sequencing        | `.tenet/runs/2026-11-20-bn1-suite/roadmap.md`              |
+| What this run promises               | `.../spec.md` (scope, success criteria, out-of-scope)      |
+| How the jobs are split               | `.../decomposition.md`                                     |
+| Why a decision was made              | `.../journal/` (one file per eval round and incident)      |
+| Platform findings (v3 API, protocol) | `.../research/`                                            |
+| Tenet's own view                     | `.tenet/status/status.md`, `.tenet/status/job-queue.md`    |
+| Code history                         | `git log --oneline`                                        |
+| Gates                                | `npm run typecheck && npm test && npm run test:acceptance` |
 
 ## Milestones
 
-| # | Milestone | State |
-|---|---|---|
-| 1 | BN1 headless suite (economy, aug routing, completion) | **In progress** — runs in-game, still hitting v3 API drift |
-| 2 | **Stock market (A9)** — next focus | Not started; scope and API list in the roadmap |
-| 2.5 | Bridge + file sync | **Partially built** — server, mirror, watcher, supervisor done; command channel and local API not |
-| 3 | React UI | Not started |
-| 4+ | Hacknet, contracts, gang, corps, sleeves, Bladeburner, BN2–12 | Not started |
+| #   | Milestone                                                     | State                                                                                             |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1   | BN1 headless suite (economy, aug routing, completion)         | **In progress** — runs in-game, still hitting v3 API drift                                        |
+| 2   | **Stock market (A9)** — next focus                            | Not started; scope and API list in the roadmap                                                    |
+| 2.5 | Bridge + file sync                                            | **Partially built** — server, mirror, watcher, supervisor done; command channel and local API not |
+| 3   | React UI                                                      | Not started                                                                                       |
+| 4+  | Hacknet, contracts, gang, corps, sleeves, Bladeburner, BN2–12 | Not started                                                                                       |
 
 ## What works today
 
@@ -40,13 +40,13 @@ Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-21
 
 ## Known gaps
 
-| Gap | Impact |
-|---|---|
-| **SF4 lock** — fresh BN1 has no singularity: no faction rep, no aug purchases, no home-RAM upgrades, no Red Pill | The suite degrades to economy-only on a first BN1. Unattended completion needs a post-SF4 run. |
-| v3 API drift (cloud, home RAM, stock, workers) | Each relocation shows up as a runtime error in-game; the fake now mirrors v3 namespaces so typecheck catches most. |
-| Run recorder (F5c) | Designed, not built. Until then `status.json` is the only in-game view. |
-| Acceptance suite | Covers orchestration/safety, not a fresh-save completion. Completion proof is a real recorded run. |
-| Doctrine backlog (14 items) | Not applied; `.tenet/runs/2026-11-18-doctrine-review/backlog.md` |
+| Gap                                                                                                              | Impact                                                                                                             |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **SF4 lock** — fresh BN1 has no singularity: no faction rep, no aug purchases, no home-RAM upgrades, no Red Pill | The suite degrades to economy-only on a first BN1. Unattended completion needs a post-SF4 run.                     |
+| v3 API drift (cloud, home RAM, stock, workers)                                                                   | Each relocation shows up as a runtime error in-game; the fake now mirrors v3 namespaces so typecheck catches most. |
+| Run recorder (F5c)                                                                                               | Designed, not built. Until then `status.json` is the only in-game view.                                            |
+| Acceptance suite                                                                                                 | Covers orchestration/safety, not a fresh-save completion. Completion proof is a real recorded run.                 |
+| Doctrine backlog (14 items)                                                                                      | Not applied; `.tenet/runs/2026-11-18-doctrine-review/backlog.md`                                                   |
 
 ## Last verified gates
 
