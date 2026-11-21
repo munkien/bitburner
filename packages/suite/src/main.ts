@@ -4,7 +4,7 @@
  *
  * Run on `home` after pushing the tree: `run main.ts`
  */
-import { runOrchestrator } from "./orchestrator/index.ts";
+import { createRecorder, createRunId, runOrchestrator } from "./orchestrator/index.ts";
 import type { RunOrchestratorOptions } from "./orchestrator/index.ts";
 import { createBatchLauncher } from "./economy/batch.ts";
 import { DEFAULTS } from "./config/defaults.ts";
@@ -52,9 +52,18 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
  * "runBatches has no batch launcher".
  */
 export function runtimeOptions(ns: NsPort, config: Config): RunOrchestratorOptions {
+  const startedAt = Date.now();
+  const runId = createRunId(startedAt);
+  const recorder = createRecorder(ns, {
+    runId,
+    maxLines: config.logging.maxLines,
+    now: () => Date.now(),
+  });
   return {
     ns,
     config,
+    runId,
+    recorder,
     batchLauncher: createBatchLauncher(ns, config),
     tickDelayMs: 1_000,
   };

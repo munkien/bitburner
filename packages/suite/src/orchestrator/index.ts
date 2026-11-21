@@ -28,6 +28,22 @@ export {
 export type { LedgerLoadOptions, LedgerLoadResult } from "./ledger.ts";
 export { createWatchdog } from "./watchdog.ts";
 export type { Watchdog, WatchdogSnapshot, CrashDecision } from "./watchdog.ts";
+export {
+  RUNS_DIR,
+  CURRENT_RECORD_PATH,
+  RECORD_CAP_EVENT,
+  createRecorder,
+  summaryPath,
+} from "./recorder.ts";
+export type {
+  Recorder,
+  RecorderEntry,
+  RecorderIo,
+  RecorderOptions,
+  RunSummary,
+  RunSummaryInput,
+  ThresholdValue,
+} from "./recorder.ts";
 export { createActionExecutor } from "./act.ts";
 export type {
   ActionExecutor,

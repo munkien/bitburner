@@ -49,6 +49,7 @@ const configArb = fc.record({
   logging: fc.record({
     level: fc.constantFrom("debug", "info", "warn", "error"),
     tprintDecisions: fc.boolean(),
+    maxLines: fc.integer({ min: 100, max: 20000 }),
   }),
 });
 

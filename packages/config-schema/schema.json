@@ -144,10 +144,15 @@
     "logging": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["level", "tprintDecisions"],
+      "required": ["level", "tprintDecisions", "maxLines"],
       "properties": {
         "level": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
-        "tprintDecisions": { "type": "boolean" }
+        "tprintDecisions": { "type": "boolean" },
+        "maxLines": {
+          "type": "integer",
+          "minimum": 100,
+          "description": "Maximum number of lines written to /data/runs/current.ndjson before recording stops"
+        }
       }
     }
   }

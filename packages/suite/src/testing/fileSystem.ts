@@ -1,7 +1,10 @@
 import { N } from "./numbers.ts";
 
-/** The only paths the suite may write: JSON files directly under /data. */
-const WRITABLE = /^\/data\/[^/]+\.json$/;
+/**
+ * Paths the suite may write: JSON files directly under /data, plus run record
+ * files under /data/runs (the only subdirectory the suite owns).
+ */
+const WRITABLE = /^\/data\/(?:runs\/[^/]+\.(?:ndjson|json)|[^/]+\.json)$/;
 
 export class ForbiddenWriteError extends Error {
   readonly path: string;
@@ -24,7 +27,10 @@ export class ForbiddenDeletionError extends Error {
 export interface HomeFileSystem {
   /** Reads a file; a missing file reads as the empty string, as `ns.read` does. */
   read(path: string): string;
-  /** Writes (mode "w") or appends (mode "a"). Throws ForbiddenWriteError outside /data/*.json. */
+  /**
+   * Writes (mode "w") or appends (mode "a"). Throws ForbiddenWriteError outside
+   * /data/*.json and /data/runs/*.
+   */
   write(path: string, data: string, mode?: "w" | "a"): void;
   /** Always throws ForbiddenDeletionError and records the attempt. */
   rm(path: string): never;

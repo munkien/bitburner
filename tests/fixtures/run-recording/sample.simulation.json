@@ -1,0 +1,10 @@
+{
+  "runId": "sim-sample",
+  "ticks": [
+    { "tick": 0, "phase": "money", "money": 1000 },
+    { "tick": 1, "phase": "money", "money": 1100 },
+    { "tick": 2, "phase": "money", "money": 1300 },
+    { "tick": 3, "phase": "rep", "money": 1300 },
+    { "tick": 4, "phase": "rep", "money": 1400 }
+  ]
+}

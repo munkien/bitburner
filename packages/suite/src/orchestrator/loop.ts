@@ -4,9 +4,19 @@ import { observe } from "./observe.ts";
 import { decide } from "./decide.ts";
 import type { ActionExecutor, BatchLauncher, DestroyWorldDaemon } from "./act.ts";
 import { createActionExecutor } from "./act.ts";
-import { LEDGER_PATH, STATUS_PATH, loadLedger, persistLedger, withRunId } from "./ledger.ts";
+import {
+  DEFAULT_BITNODE,
+  LEDGER_PATH,
+  STATUS_PATH,
+  hasMilestone,
+  loadLedger,
+  persistLedger,
+  withRunId,
+} from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
+import type { Recorder, RecorderEntry, RunSummaryInput } from "./recorder.ts";
 import type {
+  Action,
   Decision,
   Ledger,
   Observation,
@@ -177,6 +187,8 @@ export interface RunOrchestratorOptions {
   readonly shouldCrash?: (tick: number) => boolean;
   readonly stopWhen?: (state: { readonly ledger: Ledger; readonly status: Status }) => boolean;
   readonly onEvent?: (event: OrchestratorEvent) => void;
+  /** Optional append-only run record. Absent means no run files are written. */
+  readonly recorder?: Recorder;
 }
 
 export interface OrchestratorRun {
@@ -191,6 +203,86 @@ export interface OrchestratorRun {
 /** Make a new run id without relying on crypto or module-level state. */
 export function createRunId(now: number): string {
   return `run-${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Coarse decision/action labels for the run record. The record wants a stable
+ * vocabulary (`batch`/`exec`), not the prose reason used for tprint output.
+ */
+const DECISION_LABELS: Readonly<
+  Record<Action["type"], { readonly decision: string; readonly action: string }>
+> = {
+  rootServer: { decision: "root", action: "nuke" },
+  runBatches: { decision: "batch", action: "exec" },
+  workForFaction: { decision: "work", action: "work" },
+  purchaseAugmentation: { decision: "purchase", action: "buy" },
+  installAugmentations: { decision: "install", action: "install" },
+  hackWorldDaemon: { decision: "destroy", action: "hack" },
+  upgradeCapacity: { decision: "upgrade", action: "buy" },
+  idle: { decision: "idle", action: "none" },
+};
+
+function describeDecision(decision: Decision): {
+  readonly decision: string;
+  readonly action: string;
+} {
+  const first = decision.actions[0];
+  if (first === undefined) {
+    return { decision: decision.parked ? "parked" : "idle", action: "none" };
+  }
+  return DECISION_LABELS[first.type];
+}
+
+function firstOutcome(decision: Decision, results: readonly { readonly ok: boolean }[]): string {
+  if (decision.actions.length === 0) {
+    return "none";
+  }
+  return results[0]?.ok === true ? "ok" : "refused";
+}
+
+function eventOutcome(event: OrchestratorEvent): string {
+  switch (event.type) {
+    case "phaseChanged":
+      return `${event.from}->${event.to}`;
+    case "augmentationPurchased":
+      return event.name;
+    case "augmentationInstalled":
+      return event.names.join(",");
+    case "worldDaemonDestroyed":
+      return event.target;
+    case "bitnodeCompleted":
+      return event.bitnode;
+    case "watchdogRestart":
+      return `restarts=${event.restarts}`;
+    case "watchdogStopped":
+      return `crashes=${event.crashes}`;
+    case "exception":
+      return event.message;
+  }
+}
+
+/** Recording is advisory: a throwing recorder must never abort a tick. */
+function recordSafely(recorder: Recorder | undefined, entry: RecorderEntry): void {
+  if (recorder === undefined) {
+    return;
+  }
+  try {
+    recorder.record(entry);
+  } catch {
+    // Recording never gates a decision; the run continues without it.
+  }
+}
+
+/** Summary writes are advisory for the same reason as `recordSafely`. */
+function writeSummarySafely(recorder: Recorder | undefined, summary: RunSummaryInput): void {
+  if (recorder === undefined) {
+    return;
+  }
+  try {
+    recorder.writeSummary(summary);
+  } catch {
+    // Recording never gates a decision; the run continues without it.
+  }
 }
 
 function initialStatus(
@@ -225,10 +317,6 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   const startedAt = now();
   const runId = options.runId ?? createRunId(startedAt);
   const events: OrchestratorEvent[] = [];
-  const emit = (event: OrchestratorEvent): void => {
-    events.push(event);
-    options.onEvent?.(event);
-  };
 
   let ledger: Ledger;
   let loadWarnings: readonly string[];
@@ -264,9 +352,62 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
 
   let status = initialStatus(options.config, runId, startedAt, loadWarnings);
   writeStatus(options.ns, status);
+  const recorder = options.recorder;
   let previous: PreviousTick | undefined;
   let tick = 0;
+  let peakIncomePerSec = 0;
+  let snapshot = {
+    money: status.money,
+    hacking: status.hackingLevel,
+    homeRam: 0,
+    phase: status.phase,
+    target: status.target,
+  };
   let stoppedBecause: OrchestratorRun["stoppedBecause"] = "maxTicks";
+
+  const buildSummary = (endedAt: number, completedTicks: number): RunSummaryInput => ({
+    startedAt,
+    endedAt,
+    bitnode: DEFAULT_BITNODE,
+    phaseReached: status.phase,
+    augmentationsInstalled: ledger.augmentations
+      .filter((augmentation) => augmentation.installedAt !== null)
+      .map((augmentation) => augmentation.name),
+    daedalusInvited: hasMilestone(ledger, "daedalus_invited"),
+    peakIncomePerSec,
+    crashes: watchdog.snapshot().totalCrashes,
+    ticks: completedTicks,
+  });
+
+  const recordEvent = (event: OrchestratorEvent): void => {
+    if (recorder === undefined) {
+      return;
+    }
+    const phase = event.type === "phaseChanged" ? event.to : snapshot.phase;
+    const target = event.type === "worldDaemonDestroyed" ? event.target : snapshot.target;
+    recordSafely(recorder, {
+      tick,
+      phase,
+      decision: event.type,
+      action: event.type,
+      outcome: eventOutcome(event),
+      money: snapshot.money,
+      hacking: snapshot.hacking,
+      homeRam: snapshot.homeRam,
+      event: event.type,
+      ...(target.length > 0 ? { target } : {}),
+      ...(event.type === "exception" ? { error: event.message } : {}),
+      ...(event.type === "augmentationInstalled" ? { names: event.names } : {}),
+    });
+  };
+
+  const emit = (event: OrchestratorEvent): void => {
+    events.push(event);
+    options.onEvent?.(event);
+    recordEvent(event);
+  };
+
+  writeSummarySafely(recorder, buildSummary(startedAt, tick));
 
   while (options.maxTicks === undefined || tick < options.maxTicks) {
     try {
@@ -287,8 +428,33 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
       });
       ledger = result.ledger;
       status = { ...result.status, runState: "running" };
+      peakIncomePerSec = Math.max(peakIncomePerSec, status.incomePerSec);
+      snapshot = {
+        money: result.observation.player.money,
+        hacking: result.observation.player.hackingLevel,
+        homeRam: result.observation.home.maxRam,
+        phase: result.decision.phase,
+        target: result.decision.target ?? "",
+      };
+      const labels = describeDecision(result.decision);
+      recordSafely(recorder, {
+        tick,
+        phase: result.decision.phase,
+        decision: labels.decision,
+        action: labels.action,
+        outcome: firstOutcome(result.decision, result.results),
+        money: snapshot.money,
+        hacking: snapshot.hacking,
+        homeRam: snapshot.homeRam,
+        ...(snapshot.target.length > 0 ? { target: snapshot.target } : {}),
+        rule: labels.decision,
+        threshold: result.decision.thresholds,
+      });
       for (const event of result.events) {
         emit(event);
+        if (event.type === "phaseChanged" || event.type === "augmentationInstalled") {
+          writeSummarySafely(recorder, buildSummary(now(), tick + 1));
+        }
       }
       previous = {
         money: result.observation.player.money,
@@ -346,6 +512,8 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
       break;
     }
   }
+
+  writeSummarySafely(recorder, buildSummary(now(), tick));
 
   return {
     ledger,

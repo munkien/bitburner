@@ -1,0 +1,8 @@
+{"t":0,"tick":0,"phase":"money","decision":"batch","action":"exec","outcome":"ok","money":1000,"hacking":1,"homeRam":8,"target":"n00dles","rule":"batch","threshold":{"minMoneyRatio":0.5}}
+{"t":1000,"tick":1,"phase":"money","decision":"batch","action":"exec","outcome":"ok","money":1100,"hacking":1,"homeRam":8,"target":"n00dles","rule":"batch","threshold":{"minMoneyRatio":0.5}}
+{"t":2000,"tick":2,"phase":"money","decision":"purchase","action":"buy","outcome":"ok","money":1250,"hacking":1,"homeRam":8,"rule":"purchase","threshold":{"reserve":1000000000000}}
+{"t":3000,"tick":3,"phase":"rep","decision":"work","action":"work","outcome":"ok","money":1300,"hacking":2,"homeRam":8,"target":"Daedalus","rule":"work","threshold":{"repTarget":10000000}}
+{"t":3000,"tick":3,"phase":"rep","decision":"phaseChanged","action":"phaseChanged","outcome":"money->rep","money":1300,"hacking":2,"homeRam":8,"event":"phaseChanged"}
+{"t":4000,"tick":4,"phase":"rep","decision":"install","action":"install","outcome":"ok","money":1400,"hacking":2,"homeRam":8,"rule":"install","threshold":{"keepReserve":500000000000}}
+{"t":4000,"tick":4,"phase":"rep","decision":"augmentationInstalled","action":"augmentationInstalled","outcome":"Buffer Overflow,Deep Dive","money":1400,"hacking":2,"homeRam":8,"event":"augmentationInstalled","names":["Buffer Overflow","Deep Dive"]}
+{"t":4000,"tick":4,"phase":"rep","decision":"exception","action":"exception","outcome":"simulated crash","money":1400,"hacking":2,"homeRam":8,"event":"exception","error":"simulated crash"}

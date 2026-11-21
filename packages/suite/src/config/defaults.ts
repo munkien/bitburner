@@ -53,5 +53,6 @@ export const DEFAULTS: Config = {
   logging: {
     level: "info",
     tprintDecisions: true,
+    maxLines: 20_000,
   },
 };
