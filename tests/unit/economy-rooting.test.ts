@@ -418,6 +418,130 @@ describe("economy rooting", () => {
     expect(fake.inspect().money).toBe(100);
   });
 
+  it("parks a 2-port owned-and-open target when the TOR fee exceeds the live budget", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const balance = 1_000_000;
+    const reserve = 900_000;
+    fake.mutate.setMoney(balance);
+    fake.mutate.giveProgram(BRUTE);
+    // BruteSSH's port is already open on CSEC, so owning it and the open port
+    // are the same distinct port; the live count is still one short of two.
+    fake.ns.brutessh("CSEC");
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 2,
+      openPortCount: 1,
+    });
+    const plan = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [BRUTE],
+      budget: balance - reserve,
+      reserve,
+    });
+    expect(plan.rootable).toBe(true);
+    expect(plan.portPlan.budget).toBe(100_000);
+    const before = fake.calls.length;
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    // The 200k TOR fee cannot fit the 100k budget: park before any game write.
+    expect(result.spent).toBe(0);
+    expect(result.purchased).toEqual([]);
+    expect(result.opened).toEqual([]);
+    expect(result.nuked).toBe(false);
+    const methods = fake.calls.slice(before).map((call) => call.method);
+    for (const method of [
+      "singularity.purchaseTor",
+      "singularity.purchaseProgram",
+      "brutessh",
+      "ftpcrack",
+      "relaysmtp",
+      "httpworm",
+      "sqlinject",
+      "nuke",
+    ]) {
+      expect(methods).not.toContain(method);
+    }
+    expect(fake.inspect().money).toBe(balance);
+    expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
+  });
+
+  it("refuses a stale plan's program purchase through the live-money check", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const balance = 1_300_000;
+    const reserve = 900_000;
+    fake.mutate.setMoney(balance);
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 2,
+      openPortCount: 0,
+    });
+    // A decision made while money was higher: the plan still carries a 2M
+    // budget, but only 1.3M exists at execution time.
+    const plan = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [],
+      budget: 2_000_000,
+      reserve,
+    });
+    expect(plan.portPlan.budget).toBe(2_000_000);
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    // TOR (200k) keeps the reserve at 1.1M, but BruteSSH (500k) would breach
+    // the 900k floor, so the per-program spend check must refuse it.
+    expect(result.warning).toMatch(/refuse CSEC BruteSSH\.exe/);
+    expect(result.purchased).toEqual([]);
+    expect(result.spent).toBe(200_000);
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).not.toContain("singularity.purchaseProgram");
+    expect(fake.inspect().money).toBe(1_100_000);
+    expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
+  });
+
+  it("parks on a stale TOR budget below the access fee regardless of live money", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const balance = 2_000_000;
+    const reserve = 900_000;
+    fake.mutate.setMoney(balance);
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    // The plan was feasible at 500k; a stale decision-time budget of 100k is
+    // below the 200k TOR fee even though live money could cover it.
+    const feasible = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [],
+      budget: 500_000,
+      reserve,
+    });
+    expect(feasible.rootable).toBe(true);
+    const plan = { ...feasible, portPlan: { ...feasible.portPlan, budget: 100_000 } };
+    const before = fake.calls.length;
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    expect(result.spent).toBe(0);
+    expect(result.purchased).toEqual([]);
+    expect(result.nuked).toBe(false);
+    const methods = fake.calls.slice(before).map((call) => call.method);
+    expect(methods).not.toContain("singularity.purchaseTor");
+    expect(methods).not.toContain("singularity.purchaseProgram");
+    expect(fake.inspect().money).toBe(balance);
+    expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
+  });
+
   it("derives the port budget from the configured reserve", () => {
     const config = makeConfig({
       spending: { reserve: 1_000_000 },

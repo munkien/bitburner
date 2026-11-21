@@ -6,14 +6,18 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 import { makeServer } from "../unit/orchestrator-fixtures";
 
 describe("economy rooting properties", () => {
-  it("never spends past the plan budget or below the configured reserve", () => {
+  it("never spends past a fresh or stale plan budget or below the configured reserve", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 2_000_000_000 }),
         fc.integer({ min: 0, max: 2_000_000_000 }),
-        (reserve, extra) => {
-          const balance = reserve + extra;
-          const budget = balance - reserve;
+        fc.integer({ min: 0, max: 2_000_000_000 }),
+        (reserve, headroom, staleOvershoot) => {
+          const balance = reserve + headroom;
+          // A decision-time budget may be larger than the live headroom when
+          // the balance has fallen since the plan was made. `staleOvershoot`
+          // of zero models a fresh budget; anything greater models a stale one.
+          const budget = headroom + staleOvershoot;
           const fixture = loadBn1Fixture("fresh");
           const fake = createFakeNs({ fixture, scriptRam: {} });
           fake.mutate.setMoney(balance);
@@ -38,6 +42,9 @@ describe("economy rooting properties", () => {
           // reserve floor survives even a stale or over-generous plan.
           expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
           expect(fake.inspect().money).toBeLessThanOrEqual(balance);
+          if (staleOvershoot > 0) {
+            expect(plan.portPlan.budget).toBeGreaterThan(balance - reserve);
+          }
         },
       ),
       { numRuns: 1000 },

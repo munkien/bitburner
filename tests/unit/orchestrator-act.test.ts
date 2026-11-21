@@ -308,6 +308,69 @@ describe("orchestrator action executor", () => {
     expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(false);
   });
 
+  it("uses the larger of spending.reserve and augmentations.keepReserve when rooting", async () => {
+    const config = makeConfig({
+      spending: { reserve: 0 },
+      augmentations: { keepReserve: 900_000 },
+    });
+    const target = {
+      ...makeObservation().servers[0]!,
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    };
+    const rootDecision = decision(
+      [{ type: "rootServer", target: "CSEC", reason: "one port" }],
+      "money",
+    );
+
+    // Decision-time money 1M -> effective budget 100k: no acquisition plan,
+    // even though the live balance (1.2M) could cover TOR. A bare
+    // spending.reserve would compute a 1M budget and reach purchaseTor.
+    const stale = setup();
+    stale.fake.mutate.setMoney(1_200_000);
+    const staleExecutor = createActionExecutor(stale.fake.ns, { config });
+    const staleObservation = makeObservation({
+      player: { money: 1_000_000, hackingLevel: 1, portOpeners: [] },
+      servers: [target],
+    });
+    const staleResult = await staleExecutor.execute(rootDecision, {
+      observation: staleObservation,
+      ledger: createLedger("run", 0),
+      now: 1,
+    });
+
+    expect(staleResult.results[0]?.ok).toBe(false);
+    expect(actionCalls(stale.fake)).toEqual([]);
+    expect(stale.fake.inspect().money).toBe(1_200_000);
+
+    // Decision-time money 2M -> effective budget 1.1M: the plan reaches TOR,
+    // but the live 900k floor refuses the program purchase. A bare
+    // spending.reserve would let the program, opener and nuke through and
+    // drain the balance to 500k.
+    const live = setup();
+    live.fake.mutate.setMoney(1_200_000);
+    const liveExecutor = createActionExecutor(live.fake.ns, { config });
+    const liveObservation = makeObservation({
+      player: { money: 2_000_000, hackingLevel: 1, portOpeners: [] },
+      servers: [target],
+    });
+    const liveResult = await liveExecutor.execute(rootDecision, {
+      observation: liveObservation,
+      ledger: createLedger("run", 0),
+      now: 1,
+    });
+
+    expect(liveResult.results[0]?.ok).toBe(false);
+    expect(actionCalls(live.fake)).toEqual(["singularity.purchaseTor"]);
+    expect(live.fake.inspect().money).toBe(1_000_000);
+    expect(live.fake.inspect().money).toBeGreaterThanOrEqual(900_000);
+    expect(live.fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(
+      false,
+    );
+  });
+
   it("refuses a purchase that would breach the configured reserve", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);

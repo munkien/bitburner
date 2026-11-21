@@ -518,6 +518,41 @@ describe("orchestrator decide: port openers and parking", () => {
     expect(root?.type === "rootServer" ? root.reason : "").not.toMatch(/root CSEC: root CSEC/);
   });
 
+  it("uses the larger of spending.reserve and augmentations.keepReserve for rooting", () => {
+    const portGated = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    const money = 1_000_000;
+    const observation = makeObservation({
+      servers: [portGated],
+      player: { money, hackingLevel: 1, portOpeners: [] },
+    });
+
+    // spending.reserve is zero, but keepReserve (900k) dominates: the
+    // reserve-derived budget is 100k, below BruteSSH's 500k, so packing the
+    // decision must park instead of emitting a root it cannot afford.
+    const keepReserveGated = decide(
+      observation,
+      makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 900_000 } }),
+      createLedger("run", 0),
+    );
+    expect(keepReserveGated.parked).toBe(true);
+    expect(keepReserveGated.actions.map((action) => action.type)).not.toContain("rootServer");
+
+    // Same money and spending.reserve with a smaller keepReserve: the same
+    // target is now affordable inside the reserve-derived budget.
+    const funded = decide(
+      observation,
+      makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
+      createLedger("run", 0),
+    );
+    expect(funded.parked).toBe(false);
+    expect(funded.actions[0]).toMatchObject({ type: "rootServer", target: "CSEC" });
+  });
+
   it("parks in redpill with an idle action when Daedalus offers no Red Pill", () => {
     const observation = makeObservation({
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [] })],
