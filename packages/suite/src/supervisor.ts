@@ -12,7 +12,7 @@ import type { NsPort } from "./orchestrator/ns.ts";
 
 export const RESTART_REQUEST_PATH = "/data/restart.request.json";
 export const RESTART_ACK_PATH = "/data/restart.ack.json";
-export const ENTRYPOINT = "main.js";
+export const ENTRYPOINT = "main.ts";
 
 export interface SupervisorNs extends Pick<
   NsPort,

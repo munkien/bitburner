@@ -6,9 +6,9 @@
  * action and nothing else, which is what keeps the per-thread RAM affordable.
  */
 
-export const HACK_WORKER = "economy/workers/hack.js";
-export const GROW_WORKER = "economy/workers/grow.js";
-export const WEAKEN_WORKER = "economy/workers/weaken.js";
+export const HACK_WORKER = "economy/workers/hack.ts";
+export const GROW_WORKER = "economy/workers/grow.ts";
+export const WEAKEN_WORKER = "economy/workers/weaken.ts";
 
 export const WORKER_SCRIPTS = Object.freeze([HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]);
 

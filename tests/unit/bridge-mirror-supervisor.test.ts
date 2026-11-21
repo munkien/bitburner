@@ -27,7 +27,7 @@ afterEach(() => {
 describe("bridge tree", () => {
   it("maps the assembled upload directory to game paths", () => {
     const dir = uploadDir({
-      "main.js": "console.log('main');\n",
+      "main.ts": "console.log('main');\n",
       "economy/workers/hack.js": "console.log('hack');\n",
       "data/config.json": "{}\n",
       "RUN.md": "# instructions\n",
@@ -38,26 +38,26 @@ describe("bridge tree", () => {
     expect([...tree.keys()].sort()).toEqual([
       "/data/config.json",
       "/economy/workers/hack.js",
-      "/main.js",
+      "/main.ts",
     ]);
-    expect(tree.get("/main.js")?.bytes).toBeGreaterThan(0);
+    expect(tree.get("/main.ts")?.bytes).toBeGreaterThan(0);
   });
 
   it("diffs changes and never proposes deletion", () => {
-    const dir = uploadDir({ "main.js": "one\n" });
+    const dir = uploadDir({ "main.ts": "one\n" });
     const first = readTree(dir);
-    writeFileSync(path.join(dir, "main.js"), "two\n");
-    writeFileSync(path.join(dir, "supervisor.js"), "new\n");
+    writeFileSync(path.join(dir, "main.ts"), "two\n");
+    writeFileSync(path.join(dir, "supervisor.ts"), "new\n");
     const second = readTree(dir);
     const diff = diffTrees(first, second);
 
-    expect(diff.changed.map((file) => file.gamePath)).toEqual(["/main.js"]);
-    expect(diff.added.map((file) => file.gamePath)).toEqual(["/supervisor.js"]);
+    expect(diff.changed.map((file) => file.gamePath)).toEqual(["/main.ts"]);
+    expect(diff.added.map((file) => file.gamePath)).toEqual(["/supervisor.ts"]);
     expect(diff.removed).toEqual([]);
   });
 
   it("reports removals without applying them", () => {
-    const dir = uploadDir({ "main.js": "one\n", "extra.js": "x\n" });
+    const dir = uploadDir({ "main.ts": "one\n", "extra.js": "x\n" });
     const first = readTree(dir);
     rmSync(path.join(dir, "extra.js"));
     const second = readTree(dir);
@@ -66,7 +66,7 @@ describe("bridge tree", () => {
   });
 
   it("hashes the pushed set stably", () => {
-    const dir = uploadDir({ "main.js": "one\n" });
+    const dir = uploadDir({ "main.ts": "one\n" });
     const a = treeHash(readTree(dir));
     const b = treeHash(readTree(dir));
 
@@ -75,9 +75,9 @@ describe("bridge tree", () => {
   });
 
   it("produces a different hash when content changes", () => {
-    const dir = uploadDir({ "main.js": "one\n" });
+    const dir = uploadDir({ "main.ts": "one\n" });
     const before = treeHash(readTree(dir));
-    writeFileSync(path.join(dir, "main.js"), "two\n");
+    writeFileSync(path.join(dir, "main.ts"), "two\n");
 
     expect(treeHash(readTree(dir))).not.toBe(before);
   });
@@ -114,7 +114,7 @@ function fakeSupervisor(): {
 }
 
 describe("supervisor", () => {
-  const request = JSON.stringify({ runId: "run-1", hash: "abc", files: ["/main.js"] });
+  const request = JSON.stringify({ runId: "run-1", hash: "abc", files: ["/main.ts"] });
 
   it("does nothing without a restart request", () => {
     const { ns, execs } = fakeSupervisor();
@@ -128,12 +128,12 @@ describe("supervisor", () => {
     files.set("/data/restart.request.json", request);
 
     expect(supervisorTick(ns, 10)).toBe(true);
-    expect(killed).toEqual(["main.js"]);
-    expect(execs).toEqual(["main.js"]);
+    expect(killed).toEqual(["main.ts"]);
+    expect(execs).toEqual(["main.ts"]);
     expect(files.get("/data/restart.ack.json")).toContain('"hash": "abc"');
 
     expect(supervisorTick(ns, 20)).toBe(false);
-    expect(execs).toEqual(["main.js"]);
+    expect(execs).toEqual(["main.ts"]);
   });
 
   it("restarts again when the hash changes", () => {
@@ -142,11 +142,11 @@ describe("supervisor", () => {
     supervisorTick(ns, 10);
     files.set(
       "/data/restart.request.json",
-      JSON.stringify({ runId: "run-2", hash: "def", files: ["/main.js"] }),
+      JSON.stringify({ runId: "run-2", hash: "def", files: ["/main.ts"] }),
     );
 
     expect(supervisorTick(ns, 20)).toBe(true);
-    expect(execs).toEqual(["main.js", "main.js"]);
+    expect(execs).toEqual(["main.ts", "main.ts"]);
   });
 
   it("does not acknowledge a failed exec", () => {
