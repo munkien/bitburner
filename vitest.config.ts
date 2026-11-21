@@ -31,6 +31,13 @@ export default defineConfig({
           environment: "node",
         },
       },
+      {
+        test: {
+          name: "bridge",
+          include: ["packages/bridge/tests/**/*.test.ts"],
+          environment: "node",
+        },
+      },
     ],
   },
 });
