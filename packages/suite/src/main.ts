@@ -5,6 +5,8 @@
  * Run on `home` after pushing the tree: `run main.ts`
  */
 import { runOrchestrator } from "./orchestrator/index.ts";
+import type { RunOrchestratorOptions } from "./orchestrator/index.ts";
+import { createBatchLauncher } from "./economy/batch.ts";
 import { DEFAULTS } from "./config/defaults.ts";
 import type { NsPort } from "./orchestrator/ns.ts";
 import type { Config } from "./config/types.ts";
@@ -44,6 +46,20 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
   return { config: merged, warnings };
 }
 
+/**
+ * Everything the loop needs, wired once. Exported so a test can prove the
+ * economy launcher is present: without it the first `runBatches` action throws
+ * "runBatches has no batch launcher".
+ */
+export function runtimeOptions(ns: NsPort, config: Config): RunOrchestratorOptions {
+  return {
+    ns,
+    config,
+    batchLauncher: createBatchLauncher(ns, config),
+    tickDelayMs: 1_000,
+  };
+}
+
 export async function main(ns: NsPort): Promise<void> {
   ns.tprint(`[suite] starting BN1 run`);
 
@@ -63,11 +79,7 @@ export async function main(ns: NsPort): Promise<void> {
     ns.tprint(`[suite] ${warning}`);
   }
 
-  const run = await runOrchestrator({
-    ns,
-    config,
-    tickDelayMs: 1_000,
-  });
+  const run = await runOrchestrator(runtimeOptions(ns, config));
 
   ns.tprint(`[suite] stopped: ${run.stoppedBecause} after ${run.ticks} ticks`);
   if (run.status.warnings.length > 0) {
