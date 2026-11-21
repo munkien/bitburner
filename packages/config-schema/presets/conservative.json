@@ -1,0 +1,23 @@
+{
+  "spending": {
+    "homeRam": { "cap": 2 },
+    "cloudServers": { "cap": 1 },
+    "augmentations": { "cap": 3 },
+    "reserve": 2000000000000
+  },
+  "targeting": {
+    "minMoneyRatio": 0.6,
+    "maxSecurityRatio": 0.8,
+    "scoreWeights": { "money": 1.0, "security": 0.9 }
+  },
+  "batching": {
+    "safetyMarginMs": 8000,
+    "maxBatches": 3
+  },
+  "augmentations": {
+    "keepReserve": 2000000000000
+  },
+  "logging": {
+    "level": "warn"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": false,
+    "declaration": false,
+    "noEmit": true
+  },
+  "include": [
+    "tests/unit/**/*",
+    "tests/sim/**/*",
+    "tests/prop/**/*",
+    "vitest.config.ts",
+    "vitest.acceptance.config.ts",
+    "packages/config-schema/src/**/*",
+    "packages/config-schema/tests/**/*",
+    "packages/suite/src/**/*",
+    "packages/suite/tests/**/*"
+  ]
+}

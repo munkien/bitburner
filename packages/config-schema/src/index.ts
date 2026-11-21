@@ -1,0 +1,21 @@
+export { applyPreset, PRESET_NAMES } from "./presets";
+export { validateConfig, ConfigError } from "./validate";
+export { deepMerge } from "./merge";
+export { DEFAULTS } from "./defaults";
+export type {
+  AugmentationCaps,
+  AugmentationPriority,
+  Batching,
+  BatchType,
+  CloudServersCap,
+  Config,
+  FactionPriorities,
+  HomeRamCap,
+  Logging,
+  LogLevel,
+  PresetName,
+  ScoreWeights,
+  Spending,
+  Targeting,
+  Watchdog,
+} from "./types";

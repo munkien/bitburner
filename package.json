@@ -1,0 +1,34 @@
+{
+  "name": "bitburner4",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.22.3"
+  },
+  "workspaces": [
+    "packages/*",
+    "tools"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b --noEmit",
+    "test": "vitest run --project unit --project sim --project prop",
+    "test:props": "vitest run --project prop",
+    "test:sim": "vitest run --project sim",
+    "test:acceptance": "vitest run --config vitest.acceptance.config.ts",
+    "lint": "eslint .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "ajv": "8.20.0",
+    "eslint": "10.15.0",
+    "fast-check": "4.10.3",
+    "prettier": "3.10.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "typescript-eslint": "8.73.0",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

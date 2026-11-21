@@ -1,0 +1,50 @@
+import type { Config } from "./types";
+
+/**
+ * Baseline configuration: the values behind the "balanced" preset. Presets
+ * overlay their partial values over this object via `applyPreset`.
+ */
+export const DEFAULTS: Config = {
+  preset: "balanced",
+  spending: {
+    homeRam: { cap: 5 },
+    cloudServers: { cap: 3 },
+    augmentations: { cap: 6 },
+    reserve: 1000000000000,
+  },
+  targeting: {
+    minMoneyRatio: 0.5,
+    maxSecurityRatio: 0.7,
+    scoreWeights: { money: 1.5, security: 0.8 },
+  },
+  batching: {
+    batchType: "hack_grow_weaken",
+    safetyMarginMs: 5000,
+    maxBatches: 5,
+    ratioTolerance: 0.25,
+  },
+  factions: {
+    priority: ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
+    repTargets: {
+      Daedalus: 10000000,
+      Aevum: 8000000,
+      Chongqing: 5000000,
+      "Sector-03": 3000000,
+      "Bachman Industries": 2000000,
+      ECorp: 1000000,
+    },
+  },
+  augmentations: {
+    priority: ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
+    keepReserve: 500000000000,
+  },
+  watchdog: {
+    crashWindowMs: 300000,
+    maxCrashes: 3,
+    restartDelayMs: 2000,
+  },
+  logging: {
+    level: "info",
+    tprintDecisions: true,
+  },
+};
