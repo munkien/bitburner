@@ -1,6 +1,11 @@
 import { createClock, type Clock } from "./clock.ts";
 import { createFileSystem, type HomeFileSystem } from "./fileSystem.ts";
 import type { Bn1Fixture } from "./fixtures.ts";
+import {
+  calculateExp,
+  calculateHackingExpGain,
+  calculateSkill,
+} from "./gameRules.ts";
 import { N } from "./numbers.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
@@ -26,6 +31,14 @@ export interface CallRecord {
   args: unknown[];
 }
 
+/** A real spend, captured with the balance the game reported immediately after. */
+export interface PurchaseRecord {
+  method: string;
+  what: string;
+  cost: number;
+  balanceAfter: number;
+}
+
 export interface FakeNsOptions {
   fixture: Bn1Fixture;
   /** Script args exposed as ns.args (defaults to empty). */
@@ -45,6 +58,8 @@ interface ServerState {
   growth: number;
   minSecurity: number;
   security: number;
+  /** v3.0.1 starting security: the `baseDifficulty` used for hacking XP. */
+  baseDifficulty: number;
   requiredHackingLevel: number;
   numOpenPortsRequired: number;
   openPorts: Set<string>;
@@ -82,6 +97,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const player = {
     money: startMoney,
     hacking: startHacking,
+    expHacking: calculateExp(startHacking, fixture.player.multipliers["hacking"] ?? N.one),
     multipliers: { ...fixture.player.multipliers },
   };
 
@@ -96,6 +112,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     growth: N.zero,
     minSecurity: N.one,
     security: N.one,
+    baseDifficulty: N.one,
     requiredHackingLevel: N.one,
     numOpenPortsRequired: N.zero,
     maxRam: fixture.home.maxRam,
@@ -107,6 +124,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   for (const s of fixture.servers) {
     addServer({
       ...s,
+      baseDifficulty: s.baseSecurity,
       neighbors: [...s.neighbors],
       hasAdminRights: false,
       purchasedByPlayer: false,
@@ -116,12 +134,59 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const procs: FakeProcess[] = [];
   let nextPid = N.pidStart;
   const logs: string[] = [];
+  const logLine = (line: string): void => {
+    logs.push(line);
+    if (logs.length > N.maxLogLines) {
+      logs.splice(N.zero, logs.length - N.maxLogLines);
+    }
+  };
   const purchasedAugs: string[] = [];
   const installedAugs: string[] = [];
   const factionState = new Map(fixture.factions.map((f) => [f.name, { ...f }]));
   let working: { faction: string; type: string } | undefined;
   let workTimer: number | undefined;
   let torOwned = false;
+  const purchases: PurchaseRecord[] = [];
+
+  /**
+   * v3.0.1 grants the invitation as soon as the player meets the faction's
+   * condition. The mock evaluates the fixture gate every observation; the
+   * suite only ever sees the resulting invitation list.
+   */
+  const refreshInvites = (): void => {
+    for (const state of factionState.values()) {
+      if (state.invited || state.invite === undefined) {
+        continue;
+      }
+      const gate = state.invite;
+      if (gate.hackingLevel !== undefined && player.hacking < gate.hackingLevel) {
+        continue;
+      }
+      if (gate.money !== undefined && player.money < gate.money) {
+        continue;
+      }
+      if (
+        gate.installedAugmentations !== undefined &&
+        installedAugs.length < gate.installedAugmentations
+      ) {
+        continue;
+      }
+      state.invited = true;
+    }
+  };
+
+  const gainHackingExp = (amount: number): void => {
+    player.expHacking += amount;
+    player.hacking = calculateSkill(
+      player.expHacking,
+      player.multipliers["hacking"] ?? N.one,
+    );
+    refreshInvites();
+  };
+
+  const recordPurchase = (method: string, what: string, cost: number): void => {
+    purchases.push({ method, what, cost, balanceAfter: player.money });
+  };
 
   const server = (host: string): ServerState => {
     const found = servers.get(host);
@@ -199,7 +264,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       if (!working) {
         return;
       }
-      faction(working.faction).rep += N.workRepPerTick * player.multipliers["repGain"]!;
+      // v3.0.1 faction work scales with the player's hacking skill; at level 1
+      // the base rate applies, and high-level work earns proportionally more.
+      const skillScale = Math.max(N.one, player.hacking / N.workRepSkillDivisor);
+      faction(working.faction).rep +=
+        N.workRepPerTick * skillScale * (player.multipliers["repGain"] ?? N.one);
       startWorkTimer();
     });
   };
@@ -270,6 +339,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       money: player.money,
       skills: { hacking: player.hacking },
       hacking: player.hacking,
+      exp: { hacking: player.expHacking },
       mults: { ...player.multipliers },
     }),
 
@@ -356,6 +426,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         growth: N.zero,
         minSecurity: N.one,
         security: N.one,
+        baseDifficulty: N.one,
         requiredHackingLevel: N.one,
         numOpenPortsRequired: N.zero,
         maxRam: ram,
@@ -365,6 +436,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         purchasedByPlayer: true,
       });
       server(HOME).neighbors.push(hostname);
+      recordPurchase("cloud.purchaseServer", hostname, cost);
       return hostname;
     },
     getPurchasedServers: (): string[] =>
@@ -385,10 +457,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       assertHackable(host);
       await delay(hackTime(host) + extra(opts));
       const s = server(host);
-      const stolen = Math.min(s.money, s.money * hackPercent(host) * workerThreads(opts));
+      const threads = workerThreads(opts);
+      const stolen = Math.min(s.money, s.money * hackPercent(host) * threads);
       s.money -= stolen;
       player.money += stolen;
-      s.security += N.hackSecurityPerThread * workerThreads(opts);
+      s.security += N.hackSecurityPerThread * threads;
+      gainHackingExp(
+        calculateHackingExpGain(s.baseDifficulty, player.multipliers["hackingExp"] ?? N.one) *
+          threads,
+      );
       return stolen;
     },
     grow: async (host: string, opts?: WorkOptions): Promise<number> => {
@@ -402,14 +479,23 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         (before + threads) * growRate(host) ** (threads * growExponent(host)),
       );
       s.security += N.growSecurityPerThread * threads;
+      gainHackingExp(
+        calculateHackingExpGain(s.baseDifficulty, player.multipliers["hackingExp"] ?? N.one) *
+          threads,
+      );
       return s.money / Math.max(before, N.one);
     },
     weaken: async (host: string, opts?: WorkOptions): Promise<number> => {
       assertHackable(host);
       await delay(hackTime(host) * N.weakenTimeFactor + extra(opts));
       const s = server(host);
-      const reduced = Math.min(s.security - s.minSecurity, N.weakenPerThread * workerThreads(opts));
+      const threads = workerThreads(opts);
+      const reduced = Math.min(s.security - s.minSecurity, N.weakenPerThread * threads);
       s.security -= reduced;
+      gainHackingExp(
+        calculateHackingExpGain(s.baseDifficulty, player.multipliers["hackingExp"] ?? N.one) *
+          threads,
+      );
       return reduced;
     },
     getHackTime: (host: string): number => hackTime(host),
@@ -442,10 +528,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
     // --- output and time ---
     tprint: (...args: unknown[]): void => {
-      logs.push(args.map(String).join(" "));
+      logLine(args.map(String).join(" "));
     },
     print: (...args: unknown[]): void => {
-      logs.push(args.map(String).join(" "));
+      logLine(args.map(String).join(" "));
     },
     sleep: (ms: number): Promise<void> => delay(ms),
     asleep: (ms: number): Promise<void> => delay(ms),
@@ -468,6 +554,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       player.money -= cost;
       home.maxRam *= N.two;
+      recordPurchase("singularity.upgradeHomeRam", "home RAM", cost);
       return true;
     },
 
@@ -481,6 +568,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       player.money -= N.darkwebAccessFee;
       torOwned = true;
+      recordPurchase("singularity.purchaseTor", "TOR router", N.darkwebAccessFee);
       return true;
     },
     purchaseProgram: (program: string): boolean => {
@@ -492,10 +580,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       player.money -= price;
       fs.seed(program, `// ${program}`);
+      recordPurchase("singularity.purchaseProgram", program, price);
       return true;
     },
-    getFactionInvitations: (): string[] =>
-      [...factionState.values()].filter((f) => f.invited).map((f) => f.name),
+    getFactionInvitations: (): string[] => {
+      refreshInvites();
+      return [...factionState.values()].filter((f) => f.invited).map((f) => f.name);
+    },
     getFactionRep: (name: string): number => faction(name).rep,
     getFactionFavor: (name: string): number => faction(name).favor,
     workForFaction: (name: string, type: string): boolean => {
@@ -529,14 +620,36 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       player.money -= aug.price;
       purchasedAugs.push(name);
+      recordPurchase("singularity.purchaseAugmentation", name, aug.price);
       return true;
     },
     installAugmentations: (callback?: string): void => {
-      installedAugs.push(...purchasedAugs.splice(N.zero));
+      const installed = purchasedAugs.splice(N.zero);
+      installedAugs.push(...installed);
+      // v3.0.1 `reapplyAllAugmentations`: installed multipliers are permanent
+      // until the next BitNode, so apply them as the aug joins the body.
+      for (const name of installed) {
+        const aug = fixture.augmentations.find((candidate) => candidate.name === name);
+        if (aug === undefined) {
+          continue;
+        }
+        player.multipliers["hacking"] =
+          (player.multipliers["hacking"] ?? N.one) * (aug.hacking ?? N.one);
+        player.multipliers["hackingExp"] =
+          (player.multipliers["hackingExp"] ?? N.one) * (aug.hackingExp ?? N.one);
+      }
       player.money = startMoney;
-      player.hacking = startHacking;
+      player.expHacking = calculateExp(startHacking, player.multipliers["hacking"] ?? N.one);
+      player.hacking = calculateSkill(
+        player.expHacking,
+        player.multipliers["hacking"] ?? N.one,
+      );
       procs.splice(N.zero);
       working = undefined;
+      if (workTimer !== undefined) {
+        clock.cancel(workTimer);
+        workTimer = undefined;
+      }
       for (const f of factionState.values()) {
         f.rep = N.zero;
       }
@@ -546,6 +659,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         }
       }
       server(HOME).neighbors = [...fixture.home.neighbors];
+      refreshInvites();
       if (callback !== undefined) {
         launch(callback, HOME, N.one, []);
       }
@@ -554,10 +668,16 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const mutate = {
     setHacking: (level: number): void => {
-      player.hacking = level;
+      player.expHacking = calculateExp(level, player.multipliers["hacking"] ?? N.one);
+      player.hacking = calculateSkill(
+        player.expHacking,
+        player.multipliers["hacking"] ?? N.one,
+      );
+      refreshInvites();
     },
     setMoney: (amount: number): void => {
       player.money = amount;
+      refreshInvites();
     },
     giveProgram: (program: string): void => {
       fs.seed(program, `// ${program}`);
@@ -573,15 +693,83 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     /** Seed augmentations as already installed (for Daedalus-gate fixtures). */
     setInstalled: (names: readonly string[]): void => {
-      installedAugs.push(...names);
+      for (const name of names) {
+        installedAugs.push(name);
+        const aug = fixture.augmentations.find((candidate) => candidate.name === name);
+        if (aug === undefined) {
+          continue;
+        }
+        player.multipliers["hacking"] =
+          (player.multipliers["hacking"] ?? N.one) * (aug.hacking ?? N.one);
+        player.multipliers["hackingExp"] =
+          (player.multipliers["hackingExp"] ?? N.one) * (aug.hackingExp ?? N.one);
+      }
+      refreshInvites();
+    },
+    /** Stop the recurring work timer without touching faction reputation. */
+    stopWork: (): void => {
+      working = undefined;
+      if (workTimer !== undefined) {
+        clock.cancel(workTimer);
+        workTimer = undefined;
+      }
+    },
+    /**
+     * One deterministic HWGW batch against `host`. This is the mock game's
+     * action loop: hack steals, grow refills, two weakens restore security, and
+     * every action awards v3.0.1 hacking experience. No clock delay is applied;
+     * the caller advances the clock by the returned duration.
+     */
+    runBatch: (
+      host: string,
+      breakdown: { hack: number; grow: number; weaken: number },
+    ): { stolen: number; expGained: number; durationMs: number } => {
+      const s = assertHackable(host);
+      const hackThreads = Math.max(N.zero, Math.floor(breakdown.hack));
+      const growThreads = Math.max(N.zero, Math.floor(breakdown.grow));
+      const weakenThreads = Math.max(N.zero, Math.floor(breakdown.weaken));
+      const expMult = player.multipliers["hackingExp"] ?? N.one;
+      const expPerThread = calculateHackingExpGain(s.baseDifficulty, expMult);
+
+      // hack -> weaken -> grow -> weaken; the net money/security change is
+      // order independent for a single batch.
+      const stolen = Math.min(s.money, s.money * hackPercent(host) * hackThreads);
+      s.money -= stolen;
+      player.money += stolen;
+      s.security += N.hackSecurityPerThread * hackThreads;
+
+      const before = s.money;
+      s.money = Math.min(
+        s.maxMoney,
+        (before + growThreads) * growRate(host) ** (growThreads * growExponent(host)),
+      );
+      s.security += N.growSecurityPerThread * growThreads;
+
+      const weakenAmount = N.weakenPerThread * weakenThreads * N.two;
+      s.security = Math.max(s.minSecurity, s.security - weakenAmount);
+
+      const actionThreads = hackThreads + growThreads + weakenThreads * N.two;
+      const expGained = expPerThread * actionThreads;
+      gainHackingExp(expGained);
+      return { stolen, expGained, durationMs: hackTime(host) * N.weakenTimeFactor };
+    },
+    /** Convenience wrapper: one thread count for every action in the batch. */
+    runHwgwBatch: (
+      host: string,
+      requestedThreads: number,
+    ): { stolen: number; expGained: number; durationMs: number } => {
+      const threads = Math.max(N.one, Math.floor(requestedThreads));
+      return mutate.runBatch(host, { hack: threads, grow: threads, weaken: threads });
     },
   };
 
   const inspect = () => ({
     money: player.money,
     hacking: player.hacking,
+    expHacking: player.expHacking,
     procs: procs.map((p) => ({ ...p, args: [...p.args] })),
     logs: [...logs],
+    purchases: purchases.map((purchase) => ({ ...purchase })),
     purchasedAugmentations: [...purchasedAugs],
     installedAugmentations: [...installedAugs],
     servers: [...servers.values()].map((s) => ({

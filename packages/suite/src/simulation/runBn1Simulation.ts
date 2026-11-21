@@ -1,8 +1,12 @@
 import type { Config } from "../config/types.ts";
 import { runOrchestrator, type BatchLauncher } from "../orchestrator/index.ts";
+import { isBitnodeComplete } from "../orchestrator/ledger.ts";
+import { effectiveReserve } from "../orchestrator/budget.ts";
+import { createBatchAnalyzer, planHwgwBatch } from "../economy/batch.ts";
 import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs.ts";
 import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures.ts";
-import type { Ledger, OrchestratorEvent, Status } from "../orchestrator/types.ts";
+import { N } from "../testing/numbers.ts";
+import type { Ledger, OrchestratorEvent, ServerObservation, Status } from "../orchestrator/types.ts";
 import type { WatchdogSnapshot } from "../orchestrator/watchdog.ts";
 
 /**
@@ -21,6 +25,8 @@ export interface SimulationOptions {
   readonly maxTicks?: number;
   /** Seed augmentations the game already reports as installed (gate fixtures). */
   readonly installedAugmentations?: readonly string[];
+  /** Seed Daedalus as invited so the unmet-precondition parking path can be tested. */
+  readonly inviteDaedalus?: boolean;
 }
 
 export interface PurchaseRecord {
@@ -48,32 +54,105 @@ export interface SimulationResult {
   readonly finalPhase: string;
   readonly ledgerCorrupt: boolean;
   readonly ticks: number;
+  /** Decision/action trace emitted through `ns.print` during the run. */
+  readonly logs: readonly string[];
 }
 
-/** Launch a batch against the fixture: money flows to the player, the server refills. */
+/**
+ * Total RAM the suite can run workers on: every rooted server plus home. The
+ * mock keeps no live process table between ticks, so the free amount is the
+ * host's maximum; that is the same value `getServer().ramUsed === 0` reports.
+ */
+function rootedRam(fake: FakeNsHandle): number {
+  return fake
+    .inspect()
+    .servers.filter((server) => server.hasAdminRights && server.maxRam > 0)
+    .reduce((sum, server) => sum + server.maxRam, 0);
+}
+
+/**
+ * Launch one simulated HWGW batch. The mock applies the documented hack, grow
+ * and weaken effects (including hacking experience) and the clock advances by
+ * the weaken duration, so faction work and pending timers progress too.
+ */
 function createSimulationLauncher(
   fake: FakeNsHandle,
+  config: Config,
   stats: {
     launched: number;
     overBudget: { target: string; ram: number }[];
+    maxThreadRatioError: number;
   },
 ): BatchLauncher {
-  return (request) => {
+  return async (request) => {
     const server = fake.inspect().servers.find((s) => s.hostname === request.target);
     if (server === undefined) {
       return { launched: 0, warnings: [`batch: unknown target ${request.target}`] };
     }
-    const before = fake.inspect().money;
-    // One batch skims 10% of the target's current money; the rest is left to grow.
-    const take = Math.floor(server.money * 0.1);
-    fake.mutate.setMoney(before + take);
-    fake.mutate.setServer(request.target, {
-      money: server.money - take + Math.floor(server.money * 0.06),
+    const live = fake.ns.getServer(request.target);
+    if (!live.hasAdminRights) {
+      return { launched: 0, warnings: [`batch: ${request.target} is not rooted`] };
+    }
+    if (fake.inspect().hacking < live.requiredHackingSkill) {
+      return {
+        launched: 0,
+        warnings: [`batch: hacking level ${fake.inspect().hacking} is below ${request.target}`],
+      };
+    }
+    const freeRam = rootedRam(fake);
+    const workerRam = { hack: N.workerRam, grow: N.workerRam, weaken: N.workerRam };
+    const target = live as ServerObservation;
+    const plan = planHwgwBatch({
+      target,
+      freeRam,
+      workerRam,
+      safetyMarginMs: config.batching.safetyMarginMs,
+      analyzer: createBatchAnalyzer(fake.ns),
+      stealLimit: config.batching.stealLimit,
+      ratioTolerance: config.batching.ratioTolerance,
     });
-    fake.clock.advance(1_000);
+    // A full HWGW batch may be larger than the early-game RAM. The game lets a
+    // player run fewer hack threads and more grow threads instead; that is the
+    // same proto-batcher the controller would launch, only sized to fit.
+    const breakdown = plan.fits
+      ? { hack: plan.threads.hack, grow: plan.threads.grow, weaken: plan.threads.weaken1 }
+      : fallbackBreakdown(freeRam);
+    if (breakdown === undefined) {
+      return { launched: 0, warnings: [`batch: ${request.target} does not fit ${freeRam} GB`] };
+    }
+    const totalThreads = breakdown.hack + breakdown.grow + breakdown.weaken * N.two;
+    const ram = totalThreads * N.workerRam;
+    const outcome = fake.mutate.runBatch(request.target, breakdown);
+    await fake.clock.advance(outcome.durationMs);
+    fake.ns.print(
+      `[sim] batch ${request.target} hack=${breakdown.hack} grow=${breakdown.grow} weaken=${breakdown.weaken} stolen=${Math.round(outcome.stolen)} serverMoney=${Math.round(fake.ns.getServer(request.target).moneyAvailable)} fitted=${plan.fits}`,
+    );
     stats.launched += 1;
+    if (plan.fits) {
+      stats.maxThreadRatioError = Math.max(
+        stats.maxThreadRatioError,
+        plan.threadRatioError,
+      );
+    }
+    // The launcher never plans more threads than the rooted RAM can hold.
+    if (ram > freeRam) {
+      stats.overBudget.push({ target: request.target, ram });
+    }
     return { launched: 1 };
   };
+}
+
+/** Smallest useful batch that always fits: 1 hack, 2 weaken threads per action, rest grow. */
+function fallbackBreakdown(
+  freeRam: number,
+): { hack: number; grow: number; weaken: number } | undefined {
+  const capacity = Math.floor(freeRam / N.workerRam);
+  const weaken = N.two;
+  const fixed = N.one + weaken * N.two;
+  if (capacity <= fixed) {
+    return undefined;
+  }
+  return { hack: N.one, grow: capacity - fixed, weaken };
 }
 
 export async function runBn1Simulation(
@@ -83,6 +162,9 @@ export async function runBn1Simulation(
   const fake = createFakeNs({ fixture, scriptRam: {} });
   if (options.installedAugmentations !== undefined) {
     fake.mutate.setInstalled(options.installedAugmentations);
+  }
+  if (options.inviteDaedalus === true) {
+    fake.mutate.setFaction("Daedalus", { invited: true });
   }
 
   if (options.forceUnmockedCall !== undefined) {
@@ -97,22 +179,25 @@ export async function runBn1Simulation(
     }
   }
 
-  const stats = { launched: 0, overBudget: [] as { target: string; ram: number }[] };
-  const launcher = createSimulationLauncher(fake, stats);
+  const stats = {
+    launched: 0,
+    overBudget: [] as { target: string; ram: number }[],
+    maxThreadRatioError: 0,
+  };
+  const launcher = createSimulationLauncher(fake, fixture.config, stats);
   const crashBudget = options.simulateCrashes ?? 0;
   let crashesLeft = crashBudget;
 
-  const maxTicks = options.maxTicks ?? options.stopAfterTicks ?? 2_000;
+  const maxTicks = options.maxTicks ?? options.stopAfterTicks ?? 50_000;
   const run = await runOrchestrator({
     ns: fake.ns,
     config: fixture.config,
     ...(options.resumeFrom === undefined ? {} : { initialLedger: options.resumeFrom }),
     maxTicks,
     now: () => fake.clock.now(),
-    tickDelayMs: 0,
-    sleep: (ms) => {
-      fake.clock.advance(ms);
-      return Promise.resolve();
+    tickDelayMs: N.simulationTickMs,
+    sleep: async (ms) => {
+      await fake.clock.advance(ms);
     },
     batchLauncher: launcher,
     shouldCrash: () => {
@@ -123,25 +208,23 @@ export async function runBn1Simulation(
       return false;
     },
     stopWhen: (state) =>
-      options.stopAfterFirstInstall === true && state.ledger.augmentations.length > 0,
+      isBitnodeComplete(state.ledger) ||
+      (options.stopAfterFirstInstall === true && state.ledger.augmentations.length > 0),
   });
 
-  const calls = fake.calls ?? [];
-  const purchases: PurchaseRecord[] = [];
+  const recorded = fake.inspect().purchases;
+  const reserve = effectiveReserve(fixture.config);
+  const purchases: PurchaseRecord[] = recorded.map((purchase) => ({
+    what: purchase.what,
+    cost: purchase.cost,
+    balanceAfter: purchase.balanceAfter,
+  }));
   const capViolations: string[] = [];
-  let balance = fixture.player.money;
-  for (const call of calls) {
-    if (
-      call.method === "cloud.purchaseServer" ||
-      call.method === "singularity.upgradeHomeRam" ||
-      call.method === "singularity.purchaseAugmentation"
-    ) {
-      const cost = typeof call.args[1] === "number" ? call.args[1] : 0;
-      balance -= cost;
-      purchases.push({ what: call.method, cost, balanceAfter: balance });
-      if (balance < 0) {
-        capViolations.push(`${call.method} drove the balance negative`);
-      }
+  for (const purchase of purchases) {
+    if (purchase.balanceAfter < reserve) {
+      capViolations.push(
+        `${purchase.what} left ${purchase.balanceAfter}, below reserve ${reserve}`,
+      );
     }
   }
 
@@ -154,15 +237,18 @@ export async function runBn1Simulation(
     batchStats: {
       batchesLaunched: stats.launched,
       overBudget: stats.overBudget,
-      maxThreadRatioError: 0,
+      maxThreadRatioError: stats.maxThreadRatioError,
     },
-    homeRamPurchases: calls.filter((c) => c.method === "singularity.upgradeHomeRam").length,
+    homeRamPurchases: recorded.filter(
+      (purchase) => purchase.method === "singularity.upgradeHomeRam",
+    ).length,
     capViolations,
     watchdog: run.watchdog,
     config: fixture.config,
     finalPhase: status.phase,
     ledgerCorrupt: false,
     ticks: run.ticks,
+    logs: fake.inspect().logs,
   };
 }
 

@@ -157,7 +157,12 @@ describe("fake NS: implemented method coverage", () => {
     mutate.setFaction("CyberSec", { favor: 25 });
     expect(ns.singularity.getFactionFavor("CyberSec")).toBe(25);
 
-    expect(ns.singularity.getAugmentationsFromFaction("CyberSec")).toEqual([GEN1, GEN2]);
+    expect(ns.singularity.getAugmentationsFromFaction("CyberSec")).toEqual([
+      "Neurotrainer I",
+      "BitWire",
+      GEN1,
+      GEN2,
+    ]);
     expect(ns.singularity.getAugmentationRepReq(GEN2)).toBe(18_750);
     expect(ns.singularity.getAugmentationRepReq("The Red Pill")).toBe(2_500_000);
     expect(ns.singularity.getAugmentationPrice(GEN2)).toBe(125_000_000);

@@ -70,7 +70,12 @@ describe("orchestrator observe", () => {
         name: "CyberSec",
         rep: 12_345,
         favor: 4,
-        augmentations: [GEN1, "Cranial Signal Processors - Gen II"],
+        augmentations: [
+          "BitWire",
+          GEN1,
+          "Cranial Signal Processors - Gen II",
+          "Neurotrainer I",
+        ],
       }),
     ]);
     const gen1 = observation.augmentations.find((augmentation) => augmentation.name === GEN1);

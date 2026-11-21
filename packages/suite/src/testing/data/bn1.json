@@ -22,7 +22,8 @@
       "hackingMoney": 1,
       "hackingGrow": 1,
       "hackingSpeed": 1,
-      "repGain": 1
+      "repGain": 1,
+      "hackingExp": 1
     }
   },
   "home": {
@@ -51,7 +52,9 @@
       "numOpenPortsRequired": 0,
       "maxRam": 4,
       "hackTime": 49265,
-      "neighbors": ["home"]
+      "neighbors": [
+        "home"
+      ]
     },
     {
       "hostname": "foodnstuff",
@@ -65,7 +68,9 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 51471,
-      "neighbors": ["home"]
+      "neighbors": [
+        "home"
+      ]
     },
     {
       "hostname": "sigma-cosmetics",
@@ -79,7 +84,10 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 61275,
-      "neighbors": ["home", "nectar-net"]
+      "neighbors": [
+        "home",
+        "nectar-net"
+      ]
     },
     {
       "hostname": "joesguns",
@@ -93,7 +101,11 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 85784,
-      "neighbors": ["home", "CSEC"]
+      "neighbors": [
+        "home",
+        "CSEC",
+        "omega-net"
+      ]
     },
     {
       "hostname": "hong-fang-tea",
@@ -107,7 +119,9 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 159314,
-      "neighbors": ["home"]
+      "neighbors": [
+        "home"
+      ]
     },
     {
       "hostname": "harakiri-sushi",
@@ -121,7 +135,9 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 196078,
-      "neighbors": ["home"]
+      "neighbors": [
+        "home"
+      ]
     },
     {
       "hostname": "nectar-net",
@@ -135,7 +151,9 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 147059,
-      "neighbors": ["sigma-cosmetics"]
+      "neighbors": [
+        "sigma-cosmetics"
+      ]
     },
     {
       "hostname": "CSEC",
@@ -149,47 +167,656 @@
       "numOpenPortsRequired": 1,
       "maxRam": 8,
       "hackTime": 62255,
-      "neighbors": ["joesguns"]
+      "neighbors": [
+        "joesguns"
+      ]
+    },
+    {
+      "hostname": "omega-net",
+      "maxMoney": 1625000000,
+      "money": 65000000,
+      "growth": 35,
+      "minSecurity": 10,
+      "security": 30,
+      "baseSecurity": 30,
+      "requiredHackingLevel": 200,
+      "numOpenPortsRequired": 2,
+      "maxRam": 32,
+      "hackTime": 1519608,
+      "neighbors": [
+        "joesguns",
+        "the-hub"
+      ]
+    },
+    {
+      "hostname": "the-hub",
+      "maxMoney": 4375000000,
+      "money": 175000000,
+      "growth": 50,
+      "minSecurity": 13,
+      "security": 40,
+      "baseSecurity": 40,
+      "requiredHackingLevel": 300,
+      "numOpenPortsRequired": 2,
+      "maxRam": 16,
+      "hackTime": 2990196,
+      "neighbors": [
+        "omega-net",
+        "rothman-uni"
+      ]
+    },
+    {
+      "hostname": "rothman-uni",
+      "maxMoney": 5312500000,
+      "money": 212500000,
+      "growth": 40,
+      "minSecurity": 17,
+      "security": 50,
+      "baseSecurity": 50,
+      "requiredHackingLevel": 400,
+      "numOpenPortsRequired": 3,
+      "maxRam": 32,
+      "hackTime": 4950980,
+      "neighbors": [
+        "the-hub",
+        "aevum-police"
+      ]
+    },
+    {
+      "hostname": "aevum-police",
+      "maxMoney": 7500000000,
+      "money": 300000000,
+      "growth": 40,
+      "minSecurity": 25,
+      "security": 75,
+      "baseSecurity": 75,
+      "requiredHackingLevel": 425,
+      "numOpenPortsRequired": 4,
+      "maxRam": 32,
+      "hackTime": 7861520,
+      "neighbors": [
+        "rothman-uni",
+        "alpha-ent"
+      ]
+    },
+    {
+      "hostname": "alpha-ent",
+      "maxMoney": 16875000000,
+      "money": 675000000,
+      "growth": 55,
+      "minSecurity": 20,
+      "security": 60,
+      "baseSecurity": 60,
+      "requiredHackingLevel": 550,
+      "numOpenPortsRequired": 4,
+      "maxRam": 32,
+      "hackTime": 8137255,
+      "neighbors": [
+        "aevum-police",
+        "syscore"
+      ]
+    },
+    {
+      "hostname": "syscore",
+      "maxMoney": 12500000000,
+      "money": 500000000,
+      "growth": 65,
+      "minSecurity": 23,
+      "security": 70,
+      "baseSecurity": 70,
+      "requiredHackingLevel": 600,
+      "numOpenPortsRequired": 4,
+      "maxRam": 16,
+      "hackTime": 10343137,
+      "neighbors": [
+        "alpha-ent",
+        "lexo-corp"
+      ]
+    },
+    {
+      "hostname": "lexo-corp",
+      "maxMoney": 18750000000,
+      "money": 750000000,
+      "growth": 60,
+      "minSecurity": 23,
+      "security": 70,
+      "baseSecurity": 70,
+      "requiredHackingLevel": 700,
+      "numOpenPortsRequired": 4,
+      "maxRam": 32,
+      "hackTime": 12058824,
+      "neighbors": [
+        "syscore",
+        "galactic-cyber"
+      ]
+    },
+    {
+      "hostname": "galactic-cyber",
+      "maxMoney": 20000000000,
+      "money": 800000000,
+      "growth": 80,
+      "minSecurity": 20,
+      "security": 60,
+      "baseSecurity": 60,
+      "requiredHackingLevel": 850,
+      "numOpenPortsRequired": 5,
+      "maxRam": 32,
+      "hackTime": 12549020,
+      "neighbors": [
+        "lexo-corp",
+        "univ-energy"
+      ]
+    },
+    {
+      "hostname": "univ-energy",
+      "maxMoney": 28750000000,
+      "money": 1150000000,
+      "growth": 85,
+      "minSecurity": 28,
+      "security": 85,
+      "baseSecurity": 85,
+      "requiredHackingLevel": 850,
+      "numOpenPortsRequired": 4,
+      "maxRam": 32,
+      "hackTime": 17757353,
+      "neighbors": [
+        "galactic-cyber",
+        "4sigma"
+      ]
+    },
+    {
+      "hostname": "4sigma",
+      "maxMoney": 500000000000,
+      "money": 20000000000,
+      "growth": 87,
+      "minSecurity": 22,
+      "security": 65,
+      "baseSecurity": 65,
+      "requiredHackingLevel": 1075,
+      "numOpenPortsRequired": 5,
+      "maxRam": 32,
+      "hackTime": 17175245,
+      "neighbors": [
+        "univ-energy",
+        "omnitek"
+      ]
+    },
+    {
+      "hostname": "omnitek",
+      "maxMoney": 437500000000,
+      "money": 17500000000,
+      "growth": 97,
+      "minSecurity": 32,
+      "security": 95,
+      "baseSecurity": 95,
+      "requiredHackingLevel": 1000,
+      "numOpenPortsRequired": 5,
+      "maxRam": 64,
+      "hackTime": 23333333,
+      "neighbors": [
+        "4sigma",
+        "aevum-ecorp"
+      ]
+    },
+    {
+      "hostname": "aevum-ecorp",
+      "maxMoney": 1250000000000,
+      "money": 50000000000,
+      "growth": 99,
+      "minSecurity": 33,
+      "security": 99,
+      "baseSecurity": 99,
+      "requiredHackingLevel": 1225,
+      "numOpenPortsRequired": 5,
+      "maxRam": 64,
+      "hackTime": 29773284,
+      "neighbors": [
+        "omnitek",
+        "w0r1d_d43m0n"
+      ]
+    },
+    {
+      "hostname": "w0r1d_d43m0n",
+      "maxMoney": 0,
+      "money": 0,
+      "growth": 1,
+      "minSecurity": 1,
+      "security": 1,
+      "baseSecurity": 1,
+      "requiredHackingLevel": 3000,
+      "numOpenPortsRequired": 5,
+      "maxRam": 4,
+      "hackTime": 784314,
+      "neighbors": [
+        "aevum-ecorp"
+      ]
     }
   ],
   "factions": [
+    {
+      "name": "BitRunners",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "Enhanced Myelin Sheathing",
+        "Neural Accelerator",
+        "Cranial Signal Processors - Gen V",
+        "Artificial Bio-neural Network Implant",
+        "BitRunners Neurolink"
+      ],
+      "invite": {
+        "hackingLevel": 505
+      }
+    },
+    {
+      "name": "Clarke Incorporated",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "Neuronal Densification",
+        "nextSENS Gene Modification",
+        "FocusWire"
+      ],
+      "invite": {
+        "hackingLevel": 500
+      }
+    },
     {
       "name": "CyberSec",
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": ["Cranial Signal Processors - Gen I", "Cranial Signal Processors - Gen II"]
+      "augmentations": [
+        "Neurotrainer I",
+        "BitWire",
+        "Cranial Signal Processors - Gen I",
+        "Cranial Signal Processors - Gen II"
+      ],
+      "invite": {
+        "hackingLevel": 50
+      }
+    },
+    {
+      "name": "ECorp",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "Embedded Netburner Module",
+        "Embedded Netburner Module Core Implant",
+        "PC Direct-Neural Interface",
+        "Embedded Netburner Module Core V2 Upgrade",
+        "Embedded Netburner Module Core V3 Upgrade"
+      ],
+      "invite": {
+        "hackingLevel": 500
+      }
+    },
+    {
+      "name": "Fulcrum Secret Technologies",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "PC Direct-Neural Interface Optimization Submodule",
+        "PC Direct-Neural Interface NeuroNet Injector"
+      ],
+      "invite": {
+        "hackingLevel": 1100
+      }
+    },
+    {
+      "name": "NWO",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "Xanipher",
+        "Neurotrainer III"
+      ],
+      "invite": {
+        "hackingLevel": 500
+      }
+    },
+    {
+      "name": "NiteSec",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "Artificial Synaptic Potentiation",
+        "Neurotrainer II",
+        "CRTX42-AA Gene Modification",
+        "Neural-Retention Enhancement",
+        "Cranial Signal Processors - Gen III"
+      ],
+      "invite": {
+        "hackingLevel": 200
+      }
+    },
+    {
+      "name": "OmniTek Incorporated",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "OmniTek InfoLoad"
+      ],
+      "invite": {
+        "hackingLevel": 500
+      }
+    },
+    {
+      "name": "The Black Hand",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "The Black Hand",
+        "Neuralstimulator"
+      ],
+      "invite": {
+        "hackingLevel": 340
+      }
     },
     {
       "name": "Aevum",
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": ["Embedded Netburner Module"]
+      "augmentations": [],
+      "invite": {
+        "money": 40000000
+      }
     },
     {
       "name": "Daedalus",
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": ["Embedded Netburner Module", "The Red Pill"]
+      "augmentations": [
+        "The Red Pill"
+      ],
+      "invite": {
+        "installedAugmentations": 30,
+        "money": 100000000000,
+        "hackingLevel": 2500
+      }
+    },
+    {
+      "name": "The Covenant",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": [
+        "SPTN-97 Gene Modification"
+      ],
+      "invite": {
+        "hackingLevel": 600
+      }
     }
   ],
   "augmentations": [
     {
+      "name": "Neurotrainer I",
+      "price": 4000000,
+      "repReq": 1000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.1
+    },
+    {
+      "name": "BitWire",
+      "price": 10000000,
+      "repReq": 3750,
+      "prereqs": [],
+      "hacking": 1.05,
+      "hackingExp": 1
+    },
+    {
       "name": "Cranial Signal Processors - Gen I",
       "price": 70000000,
       "repReq": 10000,
-      "prereqs": []
+      "prereqs": [],
+      "hacking": 1.05,
+      "hackingExp": 1
     },
     {
       "name": "Cranial Signal Processors - Gen II",
       "price": 125000000,
       "repReq": 18750,
-      "prereqs": ["Cranial Signal Processors - Gen I"]
+      "prereqs": [
+        "Cranial Signal Processors - Gen I"
+      ],
+      "hacking": 1.07,
+      "hackingExp": 1
     },
-    { "name": "Embedded Netburner Module", "price": 250000000, "repReq": 15000, "prereqs": [] },
-    { "name": "The Red Pill", "price": 0, "repReq": 2500000, "prereqs": [] }
+    {
+      "name": "Artificial Synaptic Potentiation",
+      "price": 80000000,
+      "repReq": 6250,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.05
+    },
+    {
+      "name": "Neurotrainer II",
+      "price": 45000000,
+      "repReq": 10000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.15
+    },
+    {
+      "name": "CRTX42-AA Gene Modification",
+      "price": 225000000,
+      "repReq": 45000,
+      "prereqs": [],
+      "hacking": 1.08,
+      "hackingExp": 1.15
+    },
+    {
+      "name": "Neural-Retention Enhancement",
+      "price": 250000000,
+      "repReq": 20000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.25
+    },
+    {
+      "name": "Cranial Signal Processors - Gen III",
+      "price": 550000000,
+      "repReq": 50000,
+      "prereqs": [
+        "Cranial Signal Processors - Gen II"
+      ],
+      "hacking": 1.09,
+      "hackingExp": 1
+    },
+    {
+      "name": "The Black Hand",
+      "price": 550000000,
+      "repReq": 100000,
+      "prereqs": [],
+      "hacking": 1.1,
+      "hackingExp": 1
+    },
+    {
+      "name": "Enhanced Myelin Sheathing",
+      "price": 1375000000,
+      "repReq": 100000,
+      "prereqs": [],
+      "hacking": 1.08,
+      "hackingExp": 1.1
+    },
+    {
+      "name": "Neuronal Densification",
+      "price": 1375000000,
+      "repReq": 187500,
+      "prereqs": [],
+      "hacking": 1.15,
+      "hackingExp": 1.1
+    },
+    {
+      "name": "Neural Accelerator",
+      "price": 1750000000,
+      "repReq": 200000,
+      "prereqs": [],
+      "hacking": 1.1,
+      "hackingExp": 1.15
+    },
+    {
+      "name": "nextSENS Gene Modification",
+      "price": 1925000000,
+      "repReq": 437500,
+      "prereqs": [],
+      "hacking": 1.2,
+      "hackingExp": 1
+    },
+    {
+      "name": "Cranial Signal Processors - Gen V",
+      "price": 2250000000,
+      "repReq": 250000,
+      "prereqs": [
+        "Cranial Signal Processors - Gen III"
+      ],
+      "hacking": 1.3,
+      "hackingExp": 1
+    },
+    {
+      "name": "Embedded Netburner Module",
+      "price": 250000000,
+      "repReq": 15000,
+      "prereqs": [],
+      "hacking": 1.08,
+      "hackingExp": 1
+    },
+    {
+      "name": "Embedded Netburner Module Core Implant",
+      "price": 2500000000,
+      "repReq": 175000,
+      "prereqs": [],
+      "hacking": 1.07,
+      "hackingExp": 1.07
+    },
+    {
+      "name": "OmniTek InfoLoad",
+      "price": 2875000000,
+      "repReq": 625000,
+      "prereqs": [],
+      "hacking": 1.2,
+      "hackingExp": 1.25
+    },
+    {
+      "name": "Artificial Bio-neural Network Implant",
+      "price": 3000000000,
+      "repReq": 275000,
+      "prereqs": [],
+      "hacking": 1.12,
+      "hackingExp": 1
+    },
+    {
+      "name": "PC Direct-Neural Interface",
+      "price": 3750000000,
+      "repReq": 375000,
+      "prereqs": [],
+      "hacking": 1.08,
+      "hackingExp": 1
+    },
+    {
+      "name": "Xanipher",
+      "price": 4250000000,
+      "repReq": 875000,
+      "prereqs": [],
+      "hacking": 1.2,
+      "hackingExp": 1.15
+    },
+    {
+      "name": "BitRunners Neurolink",
+      "price": 4375000000,
+      "repReq": 875000,
+      "prereqs": [],
+      "hacking": 1.15,
+      "hackingExp": 1.2
+    },
+    {
+      "name": "PC Direct-Neural Interface Optimization Submodule",
+      "price": 4500000000,
+      "repReq": 500000,
+      "prereqs": [],
+      "hacking": 1.1,
+      "hackingExp": 1
+    },
+    {
+      "name": "Embedded Netburner Module Core V2 Upgrade",
+      "price": 4500000000,
+      "repReq": 1000000,
+      "prereqs": [
+        "Embedded Netburner Module Core Implant"
+      ],
+      "hacking": 1.08,
+      "hackingExp": 1.15
+    },
+    {
+      "name": "SPTN-97 Gene Modification",
+      "price": 4875000000,
+      "repReq": 1250000,
+      "prereqs": [],
+      "hacking": 1.15,
+      "hackingExp": 1
+    },
+    {
+      "name": "Embedded Netburner Module Core V3 Upgrade",
+      "price": 7500000000,
+      "repReq": 1750000,
+      "prereqs": [
+        "Embedded Netburner Module Core V2 Upgrade"
+      ],
+      "hacking": 1.1,
+      "hackingExp": 1.25
+    },
+    {
+      "name": "PC Direct-Neural Interface NeuroNet Injector",
+      "price": 7500000000,
+      "repReq": 1500000,
+      "prereqs": [],
+      "hacking": 1.1,
+      "hackingExp": 1
+    },
+    {
+      "name": "FocusWire",
+      "price": 900000000,
+      "repReq": 75000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.05
+    },
+    {
+      "name": "Neuralstimulator",
+      "price": 3000000000,
+      "repReq": 50000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.12
+    },
+    {
+      "name": "Neurotrainer III",
+      "price": 130000000,
+      "repReq": 25000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1.2
+    },
+    {
+      "name": "The Red Pill",
+      "price": 0,
+      "repReq": 2500000,
+      "prereqs": [],
+      "hacking": 1,
+      "hackingExp": 1
+    }
   ],
   "unresolved": [
     {
@@ -213,11 +840,109 @@
       "field": "CSEC money and growth",
       "pinned": "money 0, maxMoney 0, growth 1",
       "reason": "servers.ts declares CSEC moneyAvailable 0 and serverGrowth 0. maxMoney is therefore 25*0 = 0, and initForeignServers skips the falsy 0 growth so Server.ts defaults it to 1. These are source values, not placeholders."
+    },
+    {
+      "field": "mid-game server set",
+      "pinned": "omega-net through aevum-ecorp",
+      "reason": "Representative mid-points of the v3.0.1 servers.ts ranges, added so the economy can actually reach the Daedalus money gate. Every value obeys the fixture derivation (maxMoney = 25x starting money, security = starting difficulty, minSecurity = round(security/3), hackTime from Hacking.ts at level 1)."
+    },
+    {
+      "field": "faction invitation gates",
+      "pinned": "CyberSec 50, NiteSec 200, The Black Hand 340, ECorp/Clarke/NWO/OmniTek 500, BitRunners 505, The Covenant 600, Fulcrum 1100 hacking; Aevum $40m; Daedalus 30 augs + $100b + level 2500",
+      "reason": "The simulation models the hacking/money/augmentation part of v3.0.1 invitation conditions. Backdoor requirements are represented by their hacking-level proxy because the milestone does not model backdooring; Daedalus keeps the full documented gate (30 augmentations, $100b, level 2500)."
+    },
+    {
+      "field": "augmentation multipliers",
+      "pinned": "top 30 buyable v3.0.1 hacking augmentations",
+      "reason": "Names, moneyCost, repCost and hacking/hacking_exp multipliers come from src/Augmentation/Augmentations.ts. Faction membership is preserved for the seller used by the fixture; BigD's Big Brain and The B1ade of Solomonoff are excluded because they have no normal faction seller."
     }
   ],
   "kinds": {
     "fresh": {},
-    "fuzzedBalance": { "money": 7654321 },
-    "crashLoop": { "watchdog": { "crashWindowMs": 60000, "maxCrashes": 2, "restartDelayMs": 500 } }
+    "fuzzedBalance": {
+      "money": 7654321
+    },
+    "crashLoop": {
+      "watchdog": {
+        "crashWindowMs": 60000,
+        "maxCrashes": 2,
+        "restartDelayMs": 500
+      }
+    }
+  },
+  "config": {
+    "spending": {
+      "homeRam": {
+        "cap": 5,
+        "baseRam": 4
+      },
+      "cloudServers": {
+        "cap": 3
+      },
+      "augmentations": {
+        "cap": 6
+      },
+      "reserve": 1000000
+    },
+    "factions": {
+      "priority": [
+        "Daedalus",
+        "Aevum",
+        "CyberSec",
+        "NiteSec",
+        "The Black Hand",
+        "Clarke Incorporated",
+        "ECorp",
+        "NWO",
+        "OmniTek Incorporated",
+        "BitRunners",
+        "Fulcrum Secret Technologies",
+        "The Covenant"
+      ],
+      "repTargets": {
+        "Daedalus": 0,
+        "Aevum": 0,
+        "Chongqing": 0,
+        "Sector-03": 0,
+        "Bachman Industries": 0,
+        "ECorp": 0
+      }
+    },
+    "augmentations": {
+      "priority": [
+        "Neurotrainer I",
+        "BitWire",
+        "Cranial Signal Processors - Gen I",
+        "Cranial Signal Processors - Gen II",
+        "Artificial Synaptic Potentiation",
+        "Neurotrainer II",
+        "CRTX42-AA Gene Modification",
+        "Neural-Retention Enhancement",
+        "Cranial Signal Processors - Gen III",
+        "The Black Hand",
+        "Embedded Netburner Module",
+        "FocusWire",
+        "Neurotrainer III",
+        "Neuralstimulator",
+        "Enhanced Myelin Sheathing",
+        "Neuronal Densification",
+        "Neural Accelerator",
+        "nextSENS Gene Modification",
+        "Cranial Signal Processors - Gen V",
+        "OmniTek InfoLoad",
+        "Artificial Bio-neural Network Implant",
+        "Embedded Netburner Module Core Implant",
+        "PC Direct-Neural Interface",
+        "Xanipher",
+        "BitRunners Neurolink",
+        "PC Direct-Neural Interface Optimization Submodule",
+        "Embedded Netburner Module Core V2 Upgrade",
+        "SPTN-97 Gene Modification",
+        "Embedded Netburner Module Core V3 Upgrade",
+        "PC Direct-Neural Interface NeuroNet Injector",
+        "The Red Pill"
+      ],
+      "keepReserve": 1000000
+    }
   }
 }

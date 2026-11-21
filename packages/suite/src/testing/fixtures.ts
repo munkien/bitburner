@@ -1,4 +1,4 @@
-import { DEFAULTS } from "bitburner4-config-schema";
+import { DEFAULTS, deepMerge } from "bitburner4-config-schema";
 import type { Config } from "../config/types.ts";
 import bn1 from "./data/bn1.json";
 
@@ -42,6 +42,15 @@ export interface FixtureFaction {
   favor: number;
   invited: boolean;
   augmentations: string[];
+  /**
+   * v3.0.1 invitation gate, reduced to the fields BN1 uses. The mock game
+   * re-evaluates it every observation; the suite only ever sees the invitation.
+   */
+  invite?: {
+    hackingLevel?: number;
+    money?: number;
+    installedAugmentations?: number;
+  };
 }
 
 export interface FixtureAugmentation {
@@ -49,6 +58,10 @@ export interface FixtureAugmentation {
   price: number;
   repReq: number;
   prereqs: string[];
+  /** v3.0.1 `hacking` multiplier granted when installed. */
+  hacking?: number;
+  /** v3.0.1 `hacking_exp` multiplier granted when installed. */
+  hackingExp?: number;
 }
 
 /** Provenance for every pinned BN1 value: repository, tag, files and formulas. */
@@ -97,9 +110,13 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
   const overlay = KINDS[kind];
   const base = structuredClone(bn1);
   const defaults = structuredClone(DEFAULTS);
+  // The BN1 profile is a complete, validated config: DEFAULTS overlaid with the
+  // fixture's BN1-safe values (a reserve the early economy can actually meet,
+  // and the full augmentation priority the completion chain needs).
+  const profile = deepMerge(defaults, base.config);
   const config: Config = overlay.watchdog
-    ? { ...defaults, watchdog: { ...defaults.watchdog, ...overlay.watchdog } }
-    : defaults;
+    ? deepMerge(profile, { watchdog: overlay.watchdog })
+    : profile;
   const player: FixturePlayer = base.player;
   if (overlay.money !== undefined) {
     player.money = overlay.money;
