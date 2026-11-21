@@ -2,24 +2,18 @@
 /**
  * Assemble a folder you can upload into Bitburner v3.0.1.
  *
- * Dependency-free on purpose: this runs before `npm install` might have been run,
- * and it must never rewrite the suite. It copies TypeScript as-is because v3 runs
- * .ts natively; bundling would hide which file failed to parse in-game.
+ * Why bundling: the in-game loader resolves imports by name on the game's own
+ * filesystem, needs explicit extensions, and cannot resolve directories or
+ * package names. Three separate "module not found" rounds proved that. Bundling
+ * removes runtime imports entirely: each entrypoint becomes one file to load.
  *
  * Usage:
  *   node tools/push.mjs [--out ./game-upload] [--dry-run]
  */
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const suiteSrc = path.join(root, "packages", "suite", "src");
@@ -33,127 +27,72 @@ const valueOf = (flag, fallback) => {
 const outDir = path.resolve(root, valueOf("--out", "game-upload"));
 const dryRun = args.includes("--dry-run");
 
-/** Recursively list files with a given extension under `dir`. */
-function listFiles(dir, extension, out = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      listFiles(full, extension, out);
-    } else if (entry.name.endsWith(extension)) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
-/** Reject the tree if any runtime import escapes the suite (the game cannot resolve it). */
-function checkImports(files) {
-  const problems = [];
-  // The game resolves EVERY specifier, including `import type`, so type-only
-  // imports are checked too. A workspace package name is not resolvable in-game.
-  const spec = /^import\s+[^;]*?from\s+["']([^"']+)["']/gm;
-  for (const file of files) {
-    const source = readFileSync(file, "utf8");
-    for (const match of source.matchAll(spec)) {
-      const target = match[1];
-      if (target === undefined) continue;
-      const isRelative = target.startsWith("./") || target.startsWith("../");
-      if (!isRelative) {
-        problems.push(`${path.relative(root, file)} imports "${target}" (not a relative path)`);
-        continue;
-      }
-      // The in-game loader resolves files, not directories, and needs the explicit
-      // extension: "./observe" does not exist, "./observe.ts" does.
-      const resolved = path.resolve(path.dirname(file), target);
-      if (!target.endsWith(".ts") && !target.endsWith(".json")) {
-        problems.push(
-          `${path.relative(root, file)} imports "${target}" without an extension (write "${target}.ts")`,
-        );
-        continue;
-      }
-      if (existsSync(resolved) && statSync(resolved).isFile()) {
-        continue;
-      }
-      if (existsSync(resolved) && statSync(resolved).isDirectory()) {
-        problems.push(
-          `${path.relative(root, file)} imports directory "${target}" (write "${target}/index.ts")`,
-        );
-        continue;
-      }
-      problems.push(
-        `${path.relative(root, file)} imports "${target}" which does not resolve to a file`,
-      );
-    }
-  }
-  return problems;
-}
-
-if (!existsSync(suiteSrc)) {
-  console.error(`push: missing ${path.relative(root, suiteSrc)}`);
-  process.exit(1);
-}
-
-const files = listFiles(suiteSrc, ".ts")
-  .filter((file) => {
-    const relative = path.relative(suiteSrc, file);
-    return (
-      !relative.startsWith(`testing${path.sep}`) && !relative.startsWith(`simulation${path.sep}`)
-    );
-  })
-  .sort();
-if (files.length === 0) {
-  console.error("push: no .ts files found in the suite");
-  process.exit(1);
-}
-
-const problems = checkImports(files);
-if (problems.length > 0) {
-  console.error("push: the suite is not game-portable:");
-  for (const problem of problems) console.error(`  - ${problem}`);
-  process.exit(1);
-}
+/** Entrypoints the game runs directly: the suite, the supervisor, and the HWGW workers. */
+const ENTRYPOINTS = [
+  { source: "main.ts", gamePath: "main.js" },
+  { source: "supervisor.ts", gamePath: "supervisor.js" },
+  { source: "economy/workers/hack.ts", gamePath: "economy/workers/hack.js" },
+  { source: "economy/workers/grow.ts", gamePath: "economy/workers/grow.js" },
+  { source: "economy/workers/weaken.ts", gamePath: "economy/workers/weaken.js" },
+];
 
 if (!existsSync(configFile)) {
   console.error("push: missing config.json at the repo root");
   process.exit(1);
 }
 
-const manifest = [];
-let totalBytes = 0;
-for (const file of files) {
-  const relative = path.relative(suiteSrc, file);
-  manifest.push(relative);
-  totalBytes += statSync(file).size;
+const outputs = [];
+for (const entry of ENTRYPOINTS) {
+  const sourcePath = path.join(suiteSrc, entry.source);
+  if (!existsSync(sourcePath)) {
+    console.error(`push: missing entrypoint ${path.relative(root, sourcePath)}`);
+    process.exit(1);
+  }
+  const result = await build({
+    entryPoints: [sourcePath],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    legalComments: "none",
+    logLevel: "silent",
+  });
+  const text = result.outputFiles[0]?.text ?? "";
+  if (/^\s*import\s/m.test(text)) {
+    console.error(`push: ${entry.gamePath} still contains module syntax after bundling`);
+    process.exit(1);
+  }
+  outputs.push({ gamePath: entry.gamePath, text, bytes: Buffer.byteLength(text) });
 }
 
-const configBytes = statSync(configFile).size;
+const configText = readFileSync(configFile, "utf8");
+const totalBytes =
+  outputs.reduce((sum, file) => sum + file.bytes, 0) + Buffer.byteLength(configText);
 
 if (!dryRun) {
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
-  for (const file of files) {
-    const relative = path.relative(suiteSrc, file);
-    const destination = path.join(outDir, relative);
+  const { writeFileSync } = await import("node:fs");
+  for (const file of outputs) {
+    const destination = path.join(outDir, file.gamePath);
     mkdirSync(path.dirname(destination), { recursive: true });
-    cpSync(file, destination);
+    writeFileSync(destination, file.text);
   }
   mkdirSync(path.join(outDir, "data"), { recursive: true });
-  cpSync(configFile, path.join(outDir, "data", "config.json"));
+  writeFileSync(path.join(outDir, "data", "config.json"), configText);
   cpSync(path.join(root, "docs", "install.md"), path.join(outDir, "RUN.md"));
 }
 
-console.log(
-  `push: ${files.length} suite files (${totalBytes} bytes) + config.json (${configBytes} bytes)`,
-);
-for (const relative of manifest) {
-  console.log(`  ${relative}`);
+for (const file of outputs) {
+  console.log(`  ${file.gamePath} (${file.bytes} bytes)`);
 }
-console.log(`  data/config.json`);
+console.log(`  data/config.json (${Buffer.byteLength(configText)} bytes)`);
 console.log(
   dryRun
-    ? `push: dry run, nothing written (would write to ${path.relative(root, outDir)})`
-    : `push: wrote ${path.relative(root, outDir)} - upload its contents to home, then run main.ts`,
+    ? `push: dry run - ${outputs.length} bundles, ${totalBytes} bytes (would write ${path.relative(root, outDir)})`
+    : `push: wrote ${path.relative(root, outDir)} - ${outputs.length} bundles, ${totalBytes} bytes`,
 );
 console.log(
-  "push: RAM reminder - the orchestrator imports the whole decision stack; expect ~20-40 GB free on home for 1 thread.",
+  "push: RAM reminder - main.js bundles the whole decision stack; expect ~40-60 GB free on home for one thread.",
 );

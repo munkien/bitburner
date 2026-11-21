@@ -1,17 +1,17 @@
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { hasGameExtension } from "./protocol";
 
 /**
- * What gets pushed: the suite source the game runs, plus the operator's config.
+ * The bridge pushes the *bundled* tree, not the TypeScript sources.
  *
- * Test-only code (`testing/`, `simulation/`) is excluded — it imports `ws` and
- * node built-ins that the in-game loader cannot resolve. A file that would fail
- * in-game is caught here, before the push, not after a reload.
+ * The in-game loader resolves imports itself and cannot resolve directories,
+ * package names, or extensionless paths. `tools/push.mjs` produces one file per
+ * entrypoint with zero runtime imports; reading that output is the only shape
+ * guaranteed to load.
  */
 export interface TreeFile {
-  /** Path inside the game, e.g. `/orchestrator/loop.ts`. */
+  /** Path inside the game, e.g. `/main.js`. */
   readonly gamePath: string;
   /** Absolute path on this machine. */
   readonly localPath: string;
@@ -19,44 +19,29 @@ export interface TreeFile {
   readonly bytes: number;
 }
 
-const EXCLUDED_DIRS = new Set(["testing", "simulation"]);
+const IGNORED = new Set(["RUN.md"]);
 
-export interface BuildTreeOptions {
-  readonly suiteSrc: string;
-  readonly configFile: string;
-}
-
-export function buildTree(options: BuildTreeOptions): Map<string, TreeFile> {
+/** Read an assembled upload directory into a game-path map. */
+export function readTree(outDir: string): Map<string, TreeFile> {
   const tree = new Map<string, TreeFile>();
-  addDirectory(tree, options.suiteSrc, "");
-  const configContent = readFileSync(options.configFile, "utf8");
-  tree.set("/data/config.json", {
-    gamePath: "/data/config.json",
-    localPath: options.configFile,
-    content: configContent,
-    bytes: Buffer.byteLength(configContent),
-  });
+  walk(tree, outDir, "");
   return tree;
 }
 
-function addDirectory(tree: Map<string, TreeFile>, root: string, prefix: string): void {
+function walk(tree: Map<string, TreeFile>, root: string, prefix: string): void {
   for (const entry of readdirSync(path.join(root, prefix), { withFileTypes: true })) {
     const relative = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
     if (entry.isDirectory()) {
-      if (EXCLUDED_DIRS.has(entry.name)) {
-        continue;
-      }
-      addDirectory(tree, root, relative);
+      walk(tree, root, relative);
       continue;
     }
-    if (!entry.name.endsWith(".ts")) {
+    if (IGNORED.has(entry.name)) {
       continue;
     }
     const localPath = path.join(root, relative);
     const content = readFileSync(localPath, "utf8");
-    const gamePath = `/${relative}`;
-    tree.set(gamePath, {
-      gamePath,
+    tree.set(`/${relative}`, {
+      gamePath: `/${relative}`,
       localPath,
       content,
       bytes: statSync(localPath).size,
@@ -106,9 +91,4 @@ export function treeHash(tree: ReadonlyMap<string, TreeFile>): string {
     hash.update("\0");
   }
   return hash.digest("hex").slice(0, 16);
-}
-
-/** Guard: everything leaving the bridge must be a path the game accepts. */
-export function unpushablePaths(tree: ReadonlyMap<string, TreeFile>): string[] {
-  return [...tree.keys()].filter((gamePath) => !hasGameExtension(gamePath));
 }

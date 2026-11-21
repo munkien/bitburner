@@ -1,27 +1,31 @@
 import { watch, type FSWatcher } from "node:fs";
 import type { BridgeServer } from "./server";
-import { buildTree, diffTrees, treeHash, type TreeFile } from "./mirror";
+import { diffTrees, readTree, treeHash, type TreeFile } from "./mirror";
 import { createRunId } from "./restart";
 
 /**
  * Repo → game mirror with a restart handshake.
  *
- * The bridge cannot execute anything (the Remote API has no exec), so after a
- * push it writes `/data/restart.request.json`. The in-game supervisor notices the
- * new hash, kills the running suite and re-runs `main.ts`.
+ * `prepare` rebuilds the upload directory (bundling via tools/push.mjs). The
+ * bridge never pushes TypeScript: the game's loader resolves imports itself and
+ * cannot handle a multi-file tree reliably.
+ *
+ * The bridge cannot execute anything, so after a push it writes
+ * `/data/restart.request.json`; the in-game supervisor performs the restart.
  */
 export interface MirrorOptions {
   readonly server: BridgeServer;
-  readonly suiteSrc: string;
-  readonly configFile: string;
+  readonly outDir: string;
+  /** Directory to watch for source edits (never the output dir). */
+  readonly watchDir: string;
+  /** Rebuild the upload directory from source. Called before every push. */
+  readonly prepare: () => Promise<void> | void;
   readonly debounceMs?: number;
   readonly log?: (line: string) => void;
 }
 
 export interface Mirror {
-  /** Push every file (first connect, or after a reconnect). */
   readonly pushAll: () => Promise<{ files: number; bytes: number }>;
-  /** Re-scan, push changes, and request a restart if anything changed. */
   readonly sync: () => Promise<{ pushed: number; restart: boolean; removed: readonly string[] }>;
   readonly startWatching: () => void;
   readonly stop: () => void;
@@ -35,12 +39,13 @@ export function createMirror(options: MirrorOptions): Mirror {
   let timer: NodeJS.Timeout | undefined;
   let watcher: FSWatcher | undefined;
 
-  const rebuild = (): void => {
-    tree = buildTree({ suiteSrc: options.suiteSrc, configFile: options.configFile });
+  const refresh = async (): Promise<void> => {
+    await options.prepare();
+    tree = readTree(options.outDir);
   };
 
   const pushAll = async (): Promise<{ files: number; bytes: number }> => {
-    rebuild();
+    await refresh();
     let bytes = 0;
     for (const file of tree.values()) {
       await options.server.request("pushFile", {
@@ -60,7 +65,7 @@ export function createMirror(options: MirrorOptions): Mirror {
     removed: readonly string[];
   }> => {
     const previous = tree;
-    rebuild();
+    await refresh();
     const diff = diffTrees(previous, tree);
     const touched = [...diff.added, ...diff.changed];
     if (touched.length === 0) {
@@ -102,7 +107,7 @@ export function createMirror(options: MirrorOptions): Mirror {
     if (watcher !== undefined) {
       return;
     }
-    watcher = watch(options.suiteSrc, { recursive: true }, () => {
+    watcher = watch(options.watchDir, { recursive: true }, () => {
       if (timer !== undefined) {
         clearTimeout(timer);
       }
@@ -111,7 +116,7 @@ export function createMirror(options: MirrorOptions): Mirror {
       }, debounceMs);
     });
     watcher.on("error", (error) => log(`bridge: watch error: ${String(error)}`));
-    log(`bridge: watching ${options.suiteSrc}`);
+    log(`bridge: watching ${options.watchDir}`);
   };
 
   const stop = (): void => {

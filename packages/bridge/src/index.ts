@@ -1,18 +1,23 @@
 #!/usr/bin/env node
 /**
- * Bridge CLI: listen for the game, mirror the suite into it, restart on change.
+ * Bridge CLI: listen for the game, push the bundled suite, restart on change.
  *
  *   npm run bridge -- --port 12525
  *
  * The game must be pointed at 127.0.0.1:12525 (Options → Remote API). The bridge
  * binds loopback only (U9); nothing leaves the machine.
  */
+import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { BridgeServer } from "./server";
 import { createMirror } from "./mirror-runner";
 
+const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const outDir = path.join(root, "game-upload");
+const suiteSrc = path.join(root, "packages", "suite", "src");
 
 function flag(name: string, fallback: string): string {
   const index = process.argv.indexOf(name);
@@ -27,11 +32,17 @@ if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   process.exit(1);
 }
 
+/** Rebuild game-upload with the single shared bundler. */
+async function prepare(): Promise<void> {
+  await run("node", [path.join(root, "tools", "push.mjs"), "--out", outDir], { cwd: root });
+}
+
 const server = new BridgeServer({ port });
 const mirror = createMirror({
   server,
-  suiteSrc: path.join(root, "packages", "suite", "src"),
-  configFile: path.join(root, "config.json"),
+  outDir,
+  watchDir: suiteSrc,
+  prepare,
 });
 
 let connected = false;
@@ -42,7 +53,7 @@ server.onConnection((isConnected) => {
     console.log("bridge: game disconnected; waiting for reconnect");
     return;
   }
-  console.log("bridge: game connected; pushing the full tree");
+  console.log("bridge: game connected; bundling and pushing the full tree");
   void mirror
     .pushAll()
     .then(() => mirror.startWatching())
@@ -51,7 +62,7 @@ server.onConnection((isConnected) => {
 
 const actualPort = await server.start();
 console.log(`bridge: listening on ws://127.0.0.1:${actualPort}`);
-console.log("bridge: set Bitburner Options → Remote API → hostname 127.0.0.1, port " + actualPort);
+console.log(`bridge: in Bitburner set hostname 127.0.0.1 and port ${actualPort}`);
 
 const shutdown = async (): Promise<void> => {
   mirror.stop();
@@ -60,10 +71,3 @@ const shutdown = async (): Promise<void> => {
 };
 process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
-
-// Keep the process alive; the server holds the socket.
-setInterval(() => {
-  if (!connected) {
-    return;
-  }
-}, 60_000);
