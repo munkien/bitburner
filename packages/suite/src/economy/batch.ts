@@ -418,6 +418,16 @@ export function launchHwgwBatch(
   request: BatchLaunchRequest,
   observation: Observation,
 ): BatchLaunchOutcome {
+  // Defence in depth: even if a decision names a non-farmable server, never
+  // launch against home or a purchased server (the game refuses to hack them).
+  const targetServer = observation.servers.find((server) => server.hostname === request.target);
+  if (request.target === "home" || targetServer?.purchasedByPlayer === true) {
+    return {
+      launched: 0,
+      warnings: [`batch refused: ${request.target} is not a farmable target`],
+    };
+  }
+
   switch (config.batching.batchType) {
     case "hack_grow_weaken":
       break;

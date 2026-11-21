@@ -57,7 +57,9 @@ export function isTargetEligible(
   if (server.hostname === "home" || server.purchasedByPlayer) {
     return false;
   }
-  if (server.moneyMax <= 0) {
+  // `home` reports an infinite moneyMax in the game; any non-finite score would
+  // dominate the ranking and is meaningless as an income target.
+  if (!Number.isFinite(server.moneyMax) || server.moneyMax <= 0) {
     return false;
   }
   if (server.requiredHackingSkill > hackingLevel) {

@@ -1,5 +1,6 @@
 import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
+import { isTargetEligible } from "../economy/scoring.ts";
 import { planProgression } from "../progression/planner.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
@@ -119,12 +120,9 @@ function targetScore(server: ServerObservation, config: Config): number {
  */
 function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
   const { obs, config } = view;
-  const rooted = obs.servers.filter(
-    (server) =>
-      server.hasAdminRights &&
-      server.moneyMax > 0 &&
-      obs.player.hackingLevel >= server.requiredHackingSkill,
-  );
+  // One authority for target eligibility: home and purchased servers are never
+  // farmable, and the game throws if a batch targets home.
+  const rooted = obs.servers.filter((server) => isTargetEligible(server, obs.player.hackingLevel));
   if (rooted.length > 0) {
     const preferred = rooted.filter(
       (server) => moneyRatio(server) >= config.targeting.minMoneyRatio,
