@@ -36,7 +36,8 @@ export function priorityRank(config: Config, name: string): number {
 export function detectInvites(observation: Observation, config: Config): InviteReport {
   const byName = new Map(observation.factions.map((faction) => [faction.name, faction]));
   const invited = [...observation.factions].sort(
-    (a, b) => priorityRank(config, a.name) - priorityRank(config, b.name) || a.name.localeCompare(b.name),
+    (a, b) =>
+      priorityRank(config, a.name) - priorityRank(config, b.name) || a.name.localeCompare(b.name),
   );
   return {
     invited,

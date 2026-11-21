@@ -40,9 +40,7 @@ function failingWrite(ns: FakeNs): FakeNs {
   }) as FakeNs;
 }
 
-function cyberSecObservation(
-  overrides: NonNullable<Parameters<typeof makeObservation>[0]> = {},
-) {
+function cyberSecObservation(overrides: NonNullable<Parameters<typeof makeObservation>[0]> = {}) {
   return makeObservation({
     player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
     factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1, GEN2] })],
@@ -120,7 +118,11 @@ describe("progression augmentations: planning", () => {
       spending: { ...makeConfig().spending, reserve: 0 },
       augmentations: { priority: [GEN1], keepReserve: 0 },
     });
-    const evaluation = evaluateNextAugmentation(cyberSecObservation(), config, createLedger("run", 0));
+    const evaluation = evaluateNextAugmentation(
+      cyberSecObservation(),
+      config,
+      createLedger("run", 0),
+    );
 
     expect(evaluation).toMatchObject({
       state: "purchasable",
@@ -133,7 +135,9 @@ describe("progression augmentations: planning", () => {
   it("counts the current install cycle against the configured augmentation cap", () => {
     const observation = cyberSecObservation({ ownedAugmentations: [GEN1] });
     const ledger = createLedger("run", 0);
-    const capped = makeConfig({ spending: { ...makeConfig().spending, augmentations: { cap: 1 } } });
+    const capped = makeConfig({
+      spending: { ...makeConfig().spending, augmentations: { cap: 1 } },
+    });
     const room = makeConfig({ spending: { ...makeConfig().spending, augmentations: { cap: 2 } } });
 
     expect(capReached(observation, ledger, capped)).toBe(true);
@@ -227,9 +231,9 @@ describe("progression augmentations: install is ledger-first", () => {
     expect(second.ok).toBe(false);
     expect(second.ok === false ? second.reason : "").toMatch(/nothing to install/i);
     expect(fake.calls.length).toBe(callsBefore);
-    expect(fake.calls.filter((call) => call.method === "singularity.installAugmentations")).toHaveLength(
-      1,
-    );
+    expect(
+      fake.calls.filter((call) => call.method === "singularity.installAugmentations"),
+    ).toHaveLength(1);
   });
 
   it("installs observed pending purchases even when the action carries no names", () => {
