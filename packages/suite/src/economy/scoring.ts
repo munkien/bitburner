@@ -11,7 +11,7 @@
  * order would make decisions oscillate between ticks.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import type { ServerObservation } from "../orchestrator/types";
 
 export interface ScoringOptions {

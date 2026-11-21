@@ -6,7 +6,7 @@
  * by the action executor; this module only says which step is next and why.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
 import { isInstalled } from "../orchestrator/ledger";
 import type {

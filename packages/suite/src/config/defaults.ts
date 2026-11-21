@@ -1,4 +1,4 @@
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "./types";
 
 /**
  * In-game baseline configuration. This mirrors `packages/config-schema`'s

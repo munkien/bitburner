@@ -7,7 +7,7 @@
  * models the mandatory re-climb after an augmentation reset.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import type { Ledger, Observation, Phase } from "../orchestrator/types";
 import {
   augmentationCapReached,

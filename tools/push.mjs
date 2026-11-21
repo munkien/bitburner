@@ -49,7 +49,9 @@ function listFiles(dir, extension, out = []) {
 /** Reject the tree if any runtime import escapes the suite (the game cannot resolve it). */
 function checkImports(files) {
   const problems = [];
-  const spec = /^import\s+(?!type\b)[^;]*?from\s+["']([^"']+)["']/gm;
+  // The game resolves EVERY specifier, including `import type`, so type-only
+  // imports are checked too. A workspace package name is not resolvable in-game.
+  const spec = /^import\s+[^;]*?from\s+["']([^"']+)["']/gm;
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     for (const match of source.matchAll(spec)) {

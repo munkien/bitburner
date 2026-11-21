@@ -7,7 +7,7 @@
  * a faction with nothing left to buy.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import type {
   AugmentationObservation,
   FactionObservation,

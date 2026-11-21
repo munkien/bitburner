@@ -1,4 +1,4 @@
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 
 export interface WatchdogSnapshot {
   readonly state: "running" | "stopped";

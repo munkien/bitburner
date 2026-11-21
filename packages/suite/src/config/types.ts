@@ -1,0 +1,89 @@
+/**
+ * In-game copy of the config types.
+ *
+ * The game resolves every import specifier, including `import type`, and cannot
+ * resolve workspace package names. The suite therefore carries its own copy and
+ * a test asserts it stays structurally identical to packages/config-schema.
+ */
+
+export type PresetName = "conservative" | "balanced" | "aggressive";
+export type BatchType = "hack_grow_weaken";
+export type LogLevel = "debug" | "info" | "warn" | "error";
+
+export interface ScoreWeights {
+  readonly money: number;
+  readonly security: number;
+}
+
+export interface HomeRamCap {
+  readonly cap: number;
+  /**
+   * Home RAM at a fresh save (4 GB in the BN1 fixture). The number of RAM
+   * upgrades is re-derived from `getServerMaxRam("home") / baseRam`, never from
+   * a counter held in memory.
+   */
+  readonly baseRam: number;
+}
+
+export interface CloudServersCap {
+  readonly cap: number;
+}
+
+export interface AugmentationCaps {
+  readonly cap: number;
+}
+
+export interface Spending {
+  readonly homeRam: HomeRamCap;
+  readonly cloudServers: CloudServersCap;
+  readonly augmentations: AugmentationCaps;
+  readonly reserve: number;
+}
+
+export interface Targeting {
+  readonly minMoneyRatio: number;
+  readonly maxSecurityRatio: number;
+  readonly scoreWeights: ScoreWeights;
+}
+
+export interface Batching {
+  readonly batchType: BatchType;
+  readonly safetyMarginMs: number;
+  readonly maxBatches: number;
+  /** Maximum relative thread-count error a launchable batch may have. */
+  readonly ratioTolerance: number;
+  /** Maximum share of a server's money one batch may steal. */
+  readonly stealLimit: number;
+}
+
+export interface FactionPriorities {
+  readonly priority: readonly string[];
+  readonly repTargets: Record<string, number>;
+}
+
+export interface AugmentationPriority {
+  readonly priority: readonly string[];
+  readonly keepReserve: number;
+}
+
+export interface Watchdog {
+  readonly crashWindowMs: number;
+  readonly maxCrashes: number;
+  readonly restartDelayMs: number;
+}
+
+export interface Logging {
+  readonly level: LogLevel;
+  readonly tprintDecisions: boolean;
+}
+
+export interface Config {
+  readonly preset: PresetName;
+  readonly spending: Spending;
+  readonly targeting: Targeting;
+  readonly batching: Batching;
+  readonly factions: FactionPriorities;
+  readonly augmentations: AugmentationPriority;
+  readonly watchdog: Watchdog;
+  readonly logging: Logging;
+}

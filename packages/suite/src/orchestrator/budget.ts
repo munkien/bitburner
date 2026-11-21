@@ -4,7 +4,7 @@
  * Caps are supplied by the caller from the validated config (C1, Iron Law 5).
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 
 export interface SpendRequest {
   readonly label: string;

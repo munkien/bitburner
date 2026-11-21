@@ -4,7 +4,7 @@
  * imperative path that may call `installAugmentations`.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
 import {
   currentCyclePurchases,

@@ -1,4 +1,4 @@
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import { planRooting, portBudget } from "../economy/rooting";
 import { planProgression } from "../progression/planner";
 import { effectiveReserve } from "./budget";

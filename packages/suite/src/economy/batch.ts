@@ -27,7 +27,7 @@
  * costs and an analyzer port. Only `createBatchLauncher` touches `ns.*`.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import type { BatchLauncher, BatchLaunchContext } from "../orchestrator/act";
 import type { NsPort } from "../orchestrator/ns";
 import type {

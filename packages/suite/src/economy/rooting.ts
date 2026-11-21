@@ -11,7 +11,7 @@
  * the same). The plan is pure; `rootWithPlan` performs the game writes.
  */
 
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
 import type { NsPort } from "../orchestrator/ns";
 import type { ServerObservation } from "../orchestrator/types";

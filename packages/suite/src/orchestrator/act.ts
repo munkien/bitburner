@@ -1,4 +1,4 @@
-import type { Config } from "bitburner4-config-schema";
+import type { Config } from "../config/types";
 import type { NsPort } from "./ns";
 import { effectiveReserve, evaluateSpend } from "./budget";
 import { planRooting, portBudget, rootWithPlan } from "../economy/rooting";
