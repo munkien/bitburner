@@ -306,6 +306,15 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
     } catch (error) {
       const at = now();
       const message = error instanceof Error ? error.message : String(error);
+      // Make the crash visible in the terminal, not just in status.json. Without
+      // this the operator only sees the restart pauses and no cause.
+      options.ns.tprint(`[suite] crash ${watchdog.snapshot().totalCrashes + 1}: ${message}`);
+      if (error instanceof Error && typeof error.stack === "string") {
+        const frame = error.stack.split("\n")[1]?.trim();
+        if (frame !== undefined && frame.length > 0) {
+          options.ns.tprint(`[suite]   at ${frame}`);
+        }
+      }
       emit({ type: "exception", message, at });
       const crash = watchdog.recordCrash(at);
       if (crash.action === "restart") {
@@ -330,6 +339,9 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
       };
       writeStatus(options.ns, status);
       emit({ type: "watchdogStopped", crashes: crash.recentCrashes, at });
+      options.ns.tprint(
+        `[suite] stopping after ${crash.recentCrashes} crash(es) in ${options.config.watchdog.crashWindowMs} ms: ${crash.reason}`,
+      );
       stoppedBecause = "watchdogBudget";
       break;
     }
