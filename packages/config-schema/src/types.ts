@@ -72,7 +72,7 @@ export interface Watchdog {
 export interface Logging {
   readonly level: LogLevel;
   readonly tprintDecisions: boolean;
-  /** Maximum run-record lines before `/data/runs/current.ndjson` stops growing. */
+  /** Maximum run-record lines before `/data/runs/current.txt` stops growing. */
   readonly maxLines: number;
 }
 

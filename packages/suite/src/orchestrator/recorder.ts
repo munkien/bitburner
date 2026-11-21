@@ -1,7 +1,7 @@
 /**
  * Append-only run record for a real in-game run.
  *
- * `current.ndjson` is the dataset the operator exports from the game; the
+ * `current.txt` is the dataset the operator exports from the game; the
  * per-run summary is the small companion file. Both live on home under
  * `/data/runs/`, the only subdirectory the suite owns.
  *
@@ -17,7 +17,7 @@
 import type { Phase } from "./types.ts";
 
 export const RUNS_DIR = "/data/runs";
-export const CURRENT_RECORD_PATH = `${RUNS_DIR}/current.ndjson`;
+export const CURRENT_RECORD_PATH = `${RUNS_DIR}/current.txt`;
 export const RECORD_CAP_EVENT = "record_cap_reached";
 
 export type ThresholdValue = string | number | boolean;
@@ -25,13 +25,15 @@ export type ThresholdValue = string | number | boolean;
 /** The narrow file surface the recorder needs. Both NS and the fake support it. */
 export interface RecorderIo {
   write(path: string, data: string, mode?: "w" | "a"): void;
+  /** Optional: when present, the recorder verifies the file was actually created. */
+  fileExists?(path: string, host?: string): boolean;
   /** Optional in-game warning sink; tests may omit it. */
   tprint?(...args: unknown[]): void;
 }
 
 export interface RecorderOptions {
   readonly runId: string;
-  /** Total lines `current.ndjson` may hold for this run, including the cap marker. */
+  /** Total lines `current.txt` may hold for this run, including the cap marker. */
   readonly maxLines: number;
   readonly now: () => number;
 }
@@ -114,6 +116,13 @@ export function createRecorder(ns: RecorderIo, options: RecorderOptions): Record
   // the game's write, and no file is removed.
   try {
     ns.write(CURRENT_RECORD_PATH, "", "w");
+    // The game only accepts .txt/.json/.css text files and may reject a write
+    // without throwing; verify the file actually exists before trusting it.
+    if (ns.fileExists !== undefined && !ns.fileExists(CURRENT_RECORD_PATH, "home")) {
+      disable(
+        `record: ${CURRENT_RECORD_PATH} was not created (text files must end .txt/.json/.css); recording disabled`,
+      );
+    }
   } catch {
     disable(`record: cannot start ${CURRENT_RECORD_PATH}; recording disabled`);
   }

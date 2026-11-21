@@ -4,12 +4,12 @@ import { N } from "./numbers.ts";
  * Paths the suite may write: JSON files directly under /data, plus run record
  * files under /data/runs (the only subdirectory the suite owns).
  */
-const WRITABLE = /^\/data\/(?:runs\/[^/]+\.(?:ndjson|json)|[^/]+\.json)$/;
+const WRITABLE = /^\/data\/(?:runs\/[^/]+\.(?:txt|json)|[^/]+\.json)$/;
 
 export class ForbiddenWriteError extends Error {
   readonly path: string;
   constructor(path: string) {
-    super(`Write outside /data/*.json is forbidden: ${path}`);
+    super(`Write outside the /data allow-list is forbidden: ${path}`);
     this.name = "ForbiddenWriteError";
     this.path = path;
   }
@@ -29,7 +29,7 @@ export interface HomeFileSystem {
   read(path: string): string;
   /**
    * Writes (mode "w") or appends (mode "a"). Throws ForbiddenWriteError outside
-   * /data/*.json and /data/runs/*.
+   * /data/*.json and /data/runs/*.txt.
    */
   write(path: string, data: string, mode?: "w" | "a"): void;
   /** Always throws ForbiddenDeletionError and records the attempt. */

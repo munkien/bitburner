@@ -12,7 +12,7 @@ Requirement from the operator, 2026-11-21: every real run must leave data behind
 
 Written by the suite, on the game's home server, under `/data/runs/`:
 
-**`/data/runs/current.ndjson`** — one JSON object per line, appended each tick and on every state change:
+**`/data/runs/current.txt`** — one JSON object per line, appended each tick and on every state change:
 
 ```json
 {"t":0,"tick":0,"phase":"money","decision":"batch","target":"n00dles","rule":"score","threshold":{"minMoneyRatio":0.9},"action":"exec","outcome":"ok","money":1000,"hacking":1,"homeRam":8}
@@ -28,7 +28,7 @@ Required fields: `t` (game time ms from `Date.now()` inside the game), `tick`, `
 
 ## Constraints that shape the design
 
-- **C2 forbids deleting game files.** No ring-buffer deletion, no rotation by `ns.rm`. Retention is bounded *before* it is written: `logging.maxLines` (default 20000) caps `current.ndjson`; when the cap is hit the recorder stops appending and records a single `{"event":"record_cap_reached"}` line. The operator clears it by starting a new run, which writes to `<runId>.summary.json` and begins a fresh `current.ndjson` via a single write (an overwrite, not a delete).
+- **C2 forbids deleting game files.** No ring-buffer deletion, no rotation by `ns.rm`. Retention is bounded *before* it is written: `logging.maxLines` (default 20000) caps `current.txt`; when the cap is hit the recorder stops appending and records a single `{"event":"record_cap_reached"}` line. The operator clears it by starting a new run, which writes to `<runId>.summary.json` and begins a fresh `current.txt` via a single write (an overwrite, not a delete).
 - **No save writes, no network.** The record lives on home like any other text file.
 - **Never block the loop.** A failed write is logged once and the suite continues; recording never gates a decision.
 
@@ -36,7 +36,7 @@ Required fields: `t` (game time ms from `Date.now()` inside the game), `tick`, `
 
 | Stage | How the data leaves the game |
 |---|---|
-| Now (milestone 1) | In-game file browser → download `/data/runs/current.ndjson` and `<runId>.summary.json`. Manual, but no bridge needed. |
+| Now (milestone 1) | In-game file browser → download `/data/runs/current.txt` and `<runId>.summary.json`. Manual, but no bridge needed. |
 | Milestone 2 | The bridge pulls `/data/runs/**` with `getFile` / `getAllFiles` on connect and after each install, writing to `runs/<runId>/` in the repo (read-only copy; C5 unaffected). |
 
 `tools/ingest-run.mjs` (part of this work) takes an exported NDJSON path and produces:

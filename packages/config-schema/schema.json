@@ -151,7 +151,7 @@
         "maxLines": {
           "type": "integer",
           "minimum": 100,
-          "description": "Maximum number of lines written to /data/runs/current.ndjson before recording stops"
+          "description": "Maximum number of lines written to /data/runs/current.txt before recording stops"
         }
       }
     }
