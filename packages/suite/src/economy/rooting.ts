@@ -12,7 +12,7 @@
  */
 
 import type { Config } from "bitburner4-config-schema";
-import { effectiveReserve } from "../orchestrator/budget";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
 import type { NsPort } from "../orchestrator/ns";
 import type { ServerObservation } from "../orchestrator/types";
 
@@ -101,6 +101,12 @@ export interface RootingInput {
   readonly hackingLevel: number;
   readonly owned: readonly string[];
   readonly budget: number;
+  /**
+   * The reserve the budget was derived from. `rootWithPlan` re-checks every
+   * darkweb spend against live money and this reserve, so a stale plan can
+   * never breach the floor. Defaults to zero for pure planning-only callers.
+   */
+  readonly reserve?: number;
 }
 
 export interface RootingPlan {
@@ -122,6 +128,8 @@ export interface RootingPlan {
   /** Owned openers plus ports already open on the target (never planned buys). */
   readonly portsAvailable: number;
   readonly portPlan: PortPlan;
+  /** Reserve the execution path re-checks each spend against. */
+  readonly reserve: number;
   readonly reason: string;
 }
 
@@ -141,6 +149,7 @@ function countOwnedOpeners(owned: readonly string[]): number {
  */
 export function planRooting(input: RootingInput): RootingPlan {
   const portPlan = planPortAcquisition(input.owned, input.budget);
+  const reserve = Math.max(0, input.reserve ?? 0);
   const required = input.target.numOpenPortsRequired;
   const ownedOpeners = countOwnedOpeners(input.owned);
   // Ports already open on the target count toward the requirement. A program
@@ -155,6 +164,7 @@ export function planRooting(input: RootingInput): RootingPlan {
       portsRequired: required,
       portsAvailable: available,
       portPlan,
+      reserve,
       reason: `${input.target.hostname} already has admin rights`,
     };
   }
@@ -180,6 +190,7 @@ export function planRooting(input: RootingInput): RootingPlan {
     portsRequired: required,
     portsAvailable: available,
     portPlan,
+    reserve,
     reason,
   };
 }
@@ -285,25 +296,40 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
     Math.min(plan.portsRequired, Math.max(liveOpenPorts, ownedNames.size));
 
   if (knownPorts() < plan.portsRequired) {
-    // The TOR router is the darkweb prerequisite. If it is already owned the
-    // game returns false; that is not an error, so the purchase is attempted
-    // once and program purchases make the real failure visible. A successful
-    // purchase is charged against the same reserve-derived budget.
+    // The TOR router is the darkweb prerequisite. It is a real spend, so it is
+    // charged against the same reserve-derived budget as the programs: check
+    // it *before* calling into the game so a shortfall parks without spending.
     let remaining = Math.max(0, plan.portPlan.budget);
+    let liveMoney = ns.getPlayer().money;
+    if (remaining < DARKWEB_ACCESS_FEE) {
+      return parked(
+        ns,
+        plan,
+        opened,
+        skipped,
+        purchased,
+        spent,
+        `park ${plan.target}: TOR access fee ${DARKWEB_ACCESS_FEE} exceeds budget ${remaining}`,
+      );
+    }
+    // Re-check the spend against live money and the configured reserve; the
+    // budget is a decision-time projection, live money is the source of truth.
+    const torSpend = evaluateSpend({
+      label: `${plan.target} TOR router`,
+      balance: liveMoney,
+      cost: DARKWEB_ACCESS_FEE,
+      reserve: plan.reserve,
+    });
+    if (!torSpend.allowed) {
+      return parked(ns, plan, opened, skipped, purchased, spent, torSpend.reason);
+    }
+    // If TOR is already owned the game returns false; that is not an error, so
+    // the purchase is attempted once and program purchases make a real failure
+    // visible. A successful purchase is charged against the budget.
     if (ns.singularity.purchaseTor()) {
       remaining -= DARKWEB_ACCESS_FEE;
       spent += DARKWEB_ACCESS_FEE;
-      if (remaining < 0) {
-        return parked(
-          ns,
-          plan,
-          opened,
-          skipped,
-          purchased,
-          spent,
-          `park ${plan.target}: TOR access fee ${DARKWEB_ACCESS_FEE} exceeds budget ${plan.portPlan.budget}`,
-        );
-      }
+      liveMoney = torSpend.balanceAfter;
     }
     for (const program of PORT_PROGRAMS) {
       if (knownPorts() >= plan.portsRequired) {
@@ -323,6 +349,15 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
           `park ${plan.target}: cannot buy ${program.program} for ${program.price} within remaining budget ${remaining}`,
         );
       }
+      const spend = evaluateSpend({
+        label: `${plan.target} ${program.program}`,
+        balance: liveMoney,
+        cost: program.price,
+        reserve: plan.reserve,
+      });
+      if (!spend.allowed) {
+        return parked(ns, plan, opened, skipped, purchased, spent, spend.reason);
+      }
       const bought = ns.singularity.purchaseProgram(program.program);
       if (!bought || !ns.fileExists(program.program)) {
         return parked(
@@ -337,6 +372,7 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
       }
       remaining -= program.price;
       spent += program.price;
+      liveMoney = spend.balanceAfter;
       purchased.push(program.program);
       ownedNames.add(program.program);
     }

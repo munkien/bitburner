@@ -357,7 +357,7 @@ describe("economy proto-batcher launcher", () => {
     }
   });
 
-  it("completes one HWGW batch and restores money and security", async () => {
+  it("launches HWGW workers in finish order within the home RAM budget", async () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;
     const fake = createFakeNs({ fixture, clock: createClock(0), scriptRam: { ...WORKER_RAM } });

@@ -478,6 +478,46 @@ describe("orchestrator decide: port openers and parking", () => {
     expect(unfunded.parked).toBe(true);
   });
 
+  it("derives the rooting budget from a nonzero reserve and keeps the reason unprefixed", () => {
+    const portGated = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    const config = makeConfig({
+      spending: { reserve: 600_000 },
+      augmentations: { keepReserve: 0 },
+    });
+    // Budget 400k is below BruteSSH's 500k: do not emit an impossible root.
+    const parked = decide(
+      makeObservation({
+        servers: [portGated],
+        player: { money: 1_000_000, hackingLevel: 1, portOpeners: [] },
+      }),
+      config,
+      createLedger("run", 0),
+    );
+    expect(parked.actions[0]).toMatchObject({ type: "idle" });
+    expect(parked.parked).toBe(true);
+    expect(parked.actions.map((action) => action.type)).not.toContain("rootServer");
+
+    // Budget 600k covers BruteSSH: the decision must reach the executor.
+    const funded = decide(
+      makeObservation({
+        servers: [portGated],
+        player: { money: 1_200_000, hackingLevel: 1, portOpeners: [] },
+      }),
+      config,
+      createLedger("run", 0),
+    );
+    expect(funded.parked).toBe(false);
+    const root = funded.actions[0];
+    expect(root).toMatchObject({ type: "rootServer", target: "CSEC" });
+    expect(root?.type === "rootServer" ? root.reason : "").toMatch(/^root CSEC/);
+    expect(root?.type === "rootServer" ? root.reason : "").not.toMatch(/root CSEC: root CSEC/);
+  });
+
   it("parks in redpill with an idle action when Daedalus offers no Red Pill", () => {
     const observation = makeObservation({
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [] })],

@@ -104,6 +104,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       hackingLevel: context.observation.player.hackingLevel,
       owned: context.observation.player.portOpeners,
       budget: portBudget(options.config, context.observation.player.money),
+      reserve: effectiveReserve(options.config),
     });
     const rooting = rootWithPlan(ns, plan);
     return rooting.nuked

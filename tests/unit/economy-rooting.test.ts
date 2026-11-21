@@ -205,7 +205,13 @@ describe("economy rooting", () => {
     expect(fake.ns.fileExists(BRUTE)).toBe(true);
     const methods = fake.calls
       .map((call) => call.method)
-      .filter((method) => method !== "getServer" && method !== "fileExists" && method !== "print");
+      .filter(
+        (method) =>
+          method !== "getServer" &&
+          method !== "getPlayer" &&
+          method !== "fileExists" &&
+          method !== "print",
+      );
     expect(methods).toEqual([
       "singularity.purchaseTor",
       "singularity.purchaseProgram",
@@ -280,6 +286,112 @@ describe("economy rooting", () => {
     expect(fake.inspect().money).toBe(4_800_000);
   });
 
+  it("parks before purchaseTor when the TOR fee exceeds the reserve-derived budget", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const balance = 1_000_000;
+    const reserve = 900_000;
+    fake.mutate.setMoney(balance);
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    // The target is acquisition-feasible at 500k, but the execution budget
+    // (balance 1M - reserve 900k) is only 100k: the TOR guard must park first.
+    const feasible = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [],
+      budget: 500_000,
+      reserve,
+    });
+    expect(feasible.rootable).toBe(true);
+    const plan = { ...feasible, portPlan: { ...feasible.portPlan, budget: balance - reserve } };
+    expect(plan.portPlan.budget).toBe(100_000);
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    // The TOR fee is checked before any game write: nothing is purchased,
+    // opened or nuked, and the reserve survives untouched.
+    expect(result.spent).toBe(0);
+    expect(result.nuked).toBe(false);
+    expect(result.opened).toEqual([]);
+    expect(result.purchased).toEqual([]);
+    expect(result.warning).toMatch(/TOR access fee 200000 exceeds budget 100000/);
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).not.toContain("singularity.purchaseTor");
+    expect(methods).not.toContain("singularity.purchaseProgram");
+    expect(methods).not.toContain("brutessh");
+    expect(methods).not.toContain("nuke");
+    expect(fake.inspect().money).toBe(balance);
+    expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
+  });
+
+  it("purchases TOR when the budget covers the access fee exactly", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const balance = 1_000_000;
+    const reserve = 800_000;
+    fake.mutate.setMoney(balance);
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    // The target is acquisition-feasible at 500k; tighten the execution budget
+    // to the exact TOR fee to prove the guard is `>= fee`, not `> fee`.
+    const feasible = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [],
+      budget: 500_000,
+      reserve,
+    });
+    expect(feasible.rootable).toBe(true);
+    const plan = { ...feasible, portPlan: { ...feasible.portPlan, budget: 200_000 } };
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).toContain("singularity.purchaseTor");
+    // TOR is bought; the 500k opener no longer fits, so the target parks.
+    expect(result.spent).toBe(200_000);
+    expect(result.nuked).toBe(false);
+    expect(fake.inspect().money).toBe(800_000);
+    expect(fake.inspect().money).toBeGreaterThanOrEqual(reserve);
+  });
+
+  it("keeps rooting a 2-port owned-and-open target when the budget covers TOR", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(5_000_000);
+    fake.mutate.giveProgram(BRUTE);
+    fake.ns.brutessh("CSEC");
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 2,
+      openPortCount: 1,
+    });
+    const plan = planRooting({
+      target,
+      hackingLevel: 1,
+      owned: [BRUTE],
+      budget: 2_000_000,
+      reserve: 0,
+    });
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    expect(result.purchased).toEqual([FTP]);
+    expect(result.nuked).toBe(true);
+    expect(result.spent).toBe(1_700_000);
+    expect(result.spent).toBeLessThanOrEqual(plan.portPlan.budget);
+  });
+
   it("parks without opening or nuking when the darkweb purchase fails", () => {
     const fixture = loadBn1Fixture("fresh");
     const fake = createFakeNs({ fixture, scriptRam: {} });
@@ -298,7 +410,8 @@ describe("economy rooting", () => {
 
     expect(result.nuked).toBe(false);
     expect(result.purchased).toEqual([]);
-    expect(result.warning).toMatch(/purchase .* failed/i);
+    // The budget function refuses the TOR spend against live money, loudly.
+    expect(result.warning).toMatch(/refuse CSEC TOR router|purchase .* failed/i);
     const methods = fake.calls.map((call) => call.method);
     expect(methods).not.toContain("brutessh");
     expect(methods).not.toContain("nuke");

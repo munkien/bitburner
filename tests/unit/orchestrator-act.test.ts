@@ -277,6 +277,37 @@ describe("orchestrator action executor", () => {
     expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
   });
 
+  it("parks the root action when a nonzero reserve leaves too little budget", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000);
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ spending: { reserve: 600_000 }, augmentations: { keepReserve: 0 } }),
+    });
+    const observation = makeObservation({
+      player: { money: 1_000_000, hackingLevel: 1, portOpeners: [] },
+      servers: [
+        {
+          ...makeObservation().servers[0]!,
+          hostname: "CSEC",
+          requiredHackingSkill: 1,
+          numOpenPortsRequired: 1,
+          openPortCount: 0,
+        },
+      ],
+    });
+
+    const result = await executor.execute(
+      decision([{ type: "rootServer", target: "CSEC", reason: "one port" }], "money"),
+      { observation, ledger: createLedger("run", 0), now: 1 },
+    );
+
+    // Budget 400k < BruteSSH 500k: no darkweb, opener or nuke call happens.
+    expect(result.results[0]?.ok).toBe(false);
+    expect(actionCalls(fake)).toEqual([]);
+    expect(fake.inspect().money).toBe(1_000_000);
+    expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(false);
+  });
+
   it("refuses a purchase that would breach the configured reserve", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);

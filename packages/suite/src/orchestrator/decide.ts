@@ -196,6 +196,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
         hackingLevel: obs.player.hackingLevel,
         owned: obs.player.portOpeners,
         budget: portBudget(config, obs.player.money),
+        reserve: effectiveReserve(config),
       }),
     }))
     .filter(({ plan }) => plan.rootable)
@@ -208,7 +209,9 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
   const rootTarget = rootable[0];
   if (rootTarget !== undefined) {
     const { server, plan } = rootTarget;
-    const reason = `root ${server.hostname}: ${plan.reason}`;
+    // `plan.reason` already begins with "root <host>: ..."; emitting it
+    // directly keeps the C3 justification free of a duplicated prefix.
+    const reason = plan.reason;
     return decision(
       view,
       phase,
