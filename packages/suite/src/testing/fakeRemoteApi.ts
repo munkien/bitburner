@@ -25,9 +25,9 @@ export type RemoteMethod = (typeof METHODS)[number];
 
 export interface FileMetadata {
   filename: string;
-  atime: string;
-  btime: string;
-  mtime: string;
+  atime: number;
+  btime: number;
+  mtime: number;
 }
 
 export interface RemoteServerInfo {
@@ -62,9 +62,9 @@ export interface FakeRemoteApiOptions {
 
 interface RemoteFile {
   content: string;
-  atime: string;
-  btime: string;
-  mtime: string;
+  atime: number;
+  btime: number;
+  mtime: number;
 }
 
 interface RpcRequest {
@@ -155,7 +155,7 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
     }
     return file;
   };
-  const stamp = (): string => new Date(tick++ * N.thousand).toISOString();
+  const stamp = (): number => tick++ * N.thousand;
   const metadata = (filename: string, file: RemoteFile): FileMetadata => ({
     filename,
     atime: file.atime,
@@ -173,14 +173,17 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
       const existing = files.get(filename);
       files.set(filename, {
         content,
-        atime: now,
+        atime: existing?.atime ?? now,
         btime: existing?.btime ?? now,
         mtime: now,
       });
       return "OK";
     },
-    getFile: (params) =>
-      fileOf(stringParam(params, "server"), stringParam(params, "filename")).content,
+    getFile: (params) => {
+      const file = fileOf(stringParam(params, "server"), stringParam(params, "filename"));
+      file.atime = stamp();
+      return file.content;
+    },
     getFileMetadata(params) {
       const filename = stringParam(params, "filename");
       return metadata(filename, fileOf(stringParam(params, "server"), filename));
@@ -193,10 +196,15 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
       return "OK";
     },
     getFileNames: (params) => [...filesOf(stringParam(params, "server")).keys()].sort(),
-    getAllFiles: (params) =>
-      [...filesOf(stringParam(params, "server")).entries()]
+    getAllFiles: (params) => {
+      const files = filesOf(stringParam(params, "server"));
+      return [...files.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([filename, file]) => ({ filename, content: file.content })),
+        .map(([filename, file]) => {
+          file.atime = stamp();
+          return { filename, content: file.content };
+        });
+    },
     getAllFileMetadata: (params) =>
       [...filesOf(stringParam(params, "server")).entries()]
         .sort(([a], [b]) => a.localeCompare(b))
@@ -219,11 +227,14 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
     getAllServers: () => servers.map((s) => ({ ...s })),
   };
 
-  const invalidRequest = (id: RpcId) => ({
+  const errorReply = (id: RpcId, code: number, message: string) => ({
     jsonrpc: N.jsonRpcVersion,
     id,
-    error: { code: N.jsonRpcInvalidRequest, message: "Invalid Request" },
+    error: message,
+    code,
   });
+
+  const invalidRequest = (id: RpcId) => errorReply(id, N.jsonRpcInvalidRequest, "Invalid Request");
 
   const respond = (raw: string): unknown => {
     let body: unknown;
@@ -243,11 +254,7 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
     }
     const params = body["params"];
     if (params !== undefined && !isPlainObject(params)) {
-      return {
-        jsonrpc: N.jsonRpcVersion,
-        id,
-        error: { code: N.jsonRpcInvalidParams, message: "Invalid params" },
-      };
+      return errorReply(id, N.jsonRpcInvalidParams, "Invalid params");
     }
     const request: RpcRequest = {
       jsonrpc: typeof body["jsonrpc"] === "string" ? body["jsonrpc"] : N.jsonRpcVersion,
@@ -267,11 +274,7 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
       if (!(error instanceof RpcError)) {
         throw error;
       }
-      return {
-        jsonrpc: N.jsonRpcVersion,
-        id: request.id,
-        error: { code: error.code, message: error.message },
-      };
+      return errorReply(request.id, error.code, error.message);
     }
   };
 
@@ -344,9 +347,11 @@ export function connectRemoteClient(url: string): Promise<RemoteClient> {
           new Promise((ok, fail) => {
             const id = nextId++;
             waiting.set(id, (message) => {
-              const error = message["error"] as { code: number; message: string } | undefined;
-              if (error) {
-                fail(Object.assign(new Error(error.message), { code: error.code }));
+              const error = message["error"];
+              if (typeof error === "string") {
+                fail(Object.assign(new Error(error), { code: message["code"] }));
+              } else if (error !== undefined) {
+                fail(new Error(`Malformed error reply: ${JSON.stringify(error)}`));
               } else {
                 ok(message["result"]);
               }

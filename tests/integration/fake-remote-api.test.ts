@@ -47,9 +47,12 @@ describe("fake Remote API", () => {
     const meta = (await client.call("getFileMetadata", {
       filename: "a.ts",
       server: "home",
-    })) as Record<string, string>;
+    })) as Record<string, unknown>;
     expect(Object.keys(meta).sort()).toEqual(["atime", "btime", "filename", "mtime"]);
     expect(meta["filename"]).toBe("a.ts");
+    for (const key of ["atime", "btime", "mtime"]) {
+      expect(typeof meta[key], key).toBe("number");
+    }
     const all = (await client.call("getAllFileMetadata", { server: "home" })) as {
       filename: string;
     }[];
@@ -103,27 +106,39 @@ describe("fake Remote API", () => {
     }
   });
 
-  it("push overwrite keeps birth time and advances atime/mtime", async () => {
+  it("push overwrite keeps birth time, advances mtime, and atime advances only on read", async () => {
     const push = (content: string) =>
       client.call("pushFile", { filename: "a.js", content, server: "home" });
     const metaOf = async () =>
       (await client.call("getFileMetadata", { filename: "a.js", server: "home" })) as Record<
         string,
-        string
+        number
       >;
     await push("one");
     const first = await metaOf();
     for (const key of ["atime", "btime", "mtime"]) {
-      expect(Number.isNaN(Date.parse(first[key]!))).toBe(false);
+      expect(typeof first[key], key).toBe("number");
+      expect(Number.isFinite(first[key]), key).toBe(true);
     }
-    expect(await client.call("getFile", { filename: "a.js", server: "home" })).toBe("one");
-    expect(await metaOf()).toEqual(first);
 
+    // getFile is a read: it advances atime and leaves mtime/btime alone.
+    expect(await client.call("getFile", { filename: "a.js", server: "home" })).toBe("one");
+    const afterRead = await metaOf();
+    expect(afterRead["btime"]).toBe(first["btime"]);
+    expect(afterRead["mtime"]).toBe(first["mtime"]);
+    expect(afterRead["atime"]).toBeGreaterThan(first["atime"]!);
+
+    // getAllFiles is also a read for every file it returns.
+    await client.call("getAllFiles", { server: "home" });
+    const afterAll = await metaOf();
+    expect(afterAll["atime"]).toBeGreaterThan(afterRead["atime"]!);
+
+    // pushFile overwrites: btime stable, mtime advances, atime is not a write timestamp.
     await push("two");
     const second = await metaOf();
     expect(second["btime"]).toBe(first["btime"]);
-    expect(second["mtime"]).not.toBe(first["mtime"]);
-    expect(second["atime"]).not.toBe(first["atime"]);
+    expect(second["mtime"]).toBeGreaterThan(first["mtime"]!);
+    expect(second["atime"]).toBe(afterAll["atime"]);
     expect(await client.call("getFile", { filename: "a.js", server: "home" })).toBe("two");
   });
 
@@ -169,23 +184,40 @@ describe("fake Remote API", () => {
       code: -32600,
     },
     {
+      name: "numeric method",
+      payload: '{"jsonrpc":"2.0","id":9,"method":123}',
+      id: 9,
+      code: -32600,
+    },
+    {
+      name: "null method",
+      payload: '{"jsonrpc":"2.0","id":10,"method":null}',
+      id: 10,
+      code: -32600,
+    },
+    {
       name: "object with null params",
       payload: '{"jsonrpc":"2.0","id":8,"method":"getDefinitionFile","params":null}',
       id: 8,
       code: -32602,
     },
     { name: "malformed JSON", payload: '{"jsonrpc":"2.0"', id: null, code: -32600 },
-  ])("replies with a JSON-RPC error for $name and keeps the connection alive", async (row) => {
-    const reply = await client.sendRaw(row.payload);
-    expect(reply["jsonrpc"]).toBe("2.0");
-    expect(reply["id"]).toBe(row.id);
-    const error = reply["error"] as { code: number; message: string };
-    expect(error.code).toBe(row.code);
-    expect(error.message.length).toBeGreaterThan(0);
+  ])(
+    "replies with a string JSON-RPC error for $name and keeps the connection alive",
+    async (row) => {
+      const reply = await client.sendRaw(row.payload);
+      expect(reply["jsonrpc"]).toBe("2.0");
+      expect(reply["id"]).toBe(row.id);
+      // v3.0.1 RFAMessage.error is a string, never a {code, message} object.
+      const error = reply["error"];
+      expect(typeof error).toBe("string");
+      expect((error as string).length).toBeGreaterThan(0);
+      expect(reply["code"]).toBe(row.code);
 
-    // The server survives the bad frame and still answers a valid request.
-    const definition = (await client.call("getDefinitionFile")) as string;
-    expect(definition).toContain("NS");
-    expect(await client.call("getFileNames", { server: "home" })).toEqual([]);
-  });
+      // The server survives the bad frame and still answers a valid request.
+      const definition = (await client.call("getDefinitionFile")) as string;
+      expect(definition).toContain("NS");
+      expect(await client.call("getFileNames", { server: "home" })).toEqual([]);
+    },
+  );
 });

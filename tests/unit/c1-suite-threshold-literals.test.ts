@@ -29,7 +29,7 @@ function walkTsFiles(dir: string): string[] {
 const QUANTITY_TERMS =
   "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel";
 const QUANTITY = String.raw`[A-Za-z0-9_.$]*(?:${QUANTITY_TERMS})[A-Za-z0-9_.$]*`;
-const NUMBER = String.raw`-?\d+(?:\.\d+)?`;
+const NUMBER = String.raw`-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?`;
 const PATTERNS = [
   // quantity <op> literal, quantity = literal, quantity += literal
   new RegExp(String.raw`\b${QUANTITY}\s*(?:[<>]=?|===?|!==?|[+\-*/]?=)\s*(${NUMBER})`, "gi"),
@@ -72,6 +72,11 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(findThresholdLiterals("if (hackingLevel >= 2500) {}")).toEqual(["2500"]);
     expect(findThresholdLiterals("threads += 4;")).toEqual(["4"]);
     expect(findThresholdLiterals("const plan = { reserve: 12 };")).toEqual(["12"]);
+    // Exponent and numeric-separator forms are thresholds too.
+    expect(findThresholdLiterals("if (money > 1e9) {}")).toEqual(["1e9"]);
+    expect(findThresholdLiterals("const ramCap = 1_000;")).toEqual(["1_000"]);
+    expect(findThresholdLiterals("if (config.spending.reserve > 1e12) {}")).toEqual(["1e12"]);
+    expect(findThresholdLiterals("if (money > 100e9) {}")).toEqual(["100e9"]);
 
     expect(findThresholdLiterals('ledger.bitnodes["1"].status = "complete";')).toEqual([]);
     expect(findThresholdLiterals("const first = augmentations[1];")).toEqual([]);

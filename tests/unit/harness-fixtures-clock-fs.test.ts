@@ -76,6 +76,7 @@ describe("BN1 fixtures", () => {
       growth: 3000,
       minSecurity: 1,
       security: 1,
+      baseSecurity: 1,
       requiredHackingLevel: 1,
       numOpenPortsRequired: 0,
       maxRam: 4,
@@ -86,28 +87,61 @@ describe("BN1 fixtures", () => {
       money: 2_000_000,
       growth: 5,
       minSecurity: 3,
+      security: 10,
+      baseSecurity: 10,
       maxRam: 16,
+      hackTime: 51_471,
     });
     expect(server("sigma-cosmetics")).toMatchObject({
       maxMoney: 57_500_000,
       money: 2_300_000,
       growth: 10,
       minSecurity: 3,
+      security: 10,
+      baseSecurity: 10,
       maxRam: 16,
+      hackTime: 61_275,
     });
-    expect(server("joesguns")).toMatchObject({ growth: 20, minSecurity: 5 });
-    expect(server("hong-fang-tea")).toMatchObject({ growth: 20, minSecurity: 5 });
-    expect(server("harakiri-sushi")).toMatchObject({ growth: 40, minSecurity: 5 });
-    expect(server("nectar-net")).toMatchObject({ growth: 25, minSecurity: 7 });
+    expect(server("joesguns")).toMatchObject({
+      growth: 20,
+      minSecurity: 5,
+      security: 15,
+      baseSecurity: 15,
+      hackTime: 85_784,
+    });
+    expect(server("hong-fang-tea")).toMatchObject({
+      growth: 20,
+      minSecurity: 5,
+      security: 15,
+      baseSecurity: 15,
+      hackTime: 159_314,
+    });
+    expect(server("harakiri-sushi")).toMatchObject({
+      growth: 40,
+      minSecurity: 5,
+      security: 15,
+      baseSecurity: 15,
+      hackTime: 196_078,
+    });
+    expect(server("nectar-net")).toMatchObject({
+      growth: 25,
+      minSecurity: 7,
+      security: 20,
+      baseSecurity: 20,
+      hackTime: 147_059,
+    });
     // CSEC is a source-zero special server; growth falls back to the game default 1.
     expect(server("CSEC")).toMatchObject({
       maxMoney: 0,
       money: 0,
       growth: 1,
       minSecurity: 1,
+      security: 1,
+      baseSecurity: 1,
       maxRam: 8,
       requiredHackingLevel: 54,
       numOpenPortsRequired: 1,
+      hackTime: 62_255,
     });
 
     for (const s of f.servers) {
@@ -119,6 +153,8 @@ describe("BN1 fixtures", () => {
         expect(s.maxMoney).toBe(25 * s.money);
       }
       expect(s.security).toBeGreaterThanOrEqual(s.minSecurity);
+      expect(s.baseSecurity).toBe(s.security);
+      expect(s.minSecurity).toBe(Math.max(1, Math.round(s.security / 3)));
     }
 
     expect(f.unresolved).toEqual(
@@ -130,6 +166,23 @@ describe("BN1 fixtures", () => {
         }),
       ]),
     );
+  });
+
+  it("source.derivation's hackTime claim matches every pinned hackTime", () => {
+    const f = loadBn1Fixture("fresh");
+    expect(f.source.derivation).toContain("security = starting hackDifficulty");
+    expect(f.source.derivation).not.toContain("security = minSecurity");
+
+    const { hacking } = f.player;
+    const speed = f.player.multipliers["hackingSpeed"]!;
+    for (const s of f.servers) {
+      // v3.0.1 calculateHackingTime: 5 * ((2.5 * req * hackDifficulty + 500) / (hacking + 50)),
+      // in seconds, at the server's STARTING security (baseSecurity), then * 1000 for ms.
+      const difficulty = s.requiredHackingLevel * s.baseSecurity;
+      const skillFactor = (2.5 * difficulty + 500) / (hacking + 50);
+      const expectedMs = ((5 * skillFactor) / speed) * 1000;
+      expect(s.hackTime, `${s.hostname} hackTime`).toBe(Math.round(expectedMs));
+    }
   });
 
   it("includes Daedalus and The Red Pill", () => {

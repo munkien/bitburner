@@ -4,6 +4,11 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
 const SCRIPT_RAM = { "hack.ts": 1.75, "grow.ts": 1.75, "weaken.ts": 1.75 };
 
+/** v3.0.1 calculateHackingTime in ms, computed independently of the fake. */
+function hackTimeMs(requiredHacking: number, security: number, hacking: number): number {
+  return ((2.5 * requiredHacking * security + 500) / (hacking + 50)) * 5 * 1000;
+}
+
 function setup() {
   return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: SCRIPT_RAM });
 }
@@ -42,20 +47,28 @@ describe("fake NS: implemented behaviour", () => {
     expect(ns.scan("home")).toContain("n00dles");
   });
 
-  it("roots n00dles with nuke, and refuses CSEC without an opened port", () => {
-    const { ns } = setup();
+  it("nuke and port openers return false when the game's preconditions fail", () => {
+    const { ns, mutate } = setup();
     expect(ns.getServer("n00dles").hasAdminRights).toBe(false);
-    ns.nuke("n00dles");
+    expect(ns.nuke("n00dles")).toBe(true);
     expect(ns.getServer("n00dles").hasAdminRights).toBe(true);
-    expect(() => ns.nuke("CSEC")).toThrow(/ports/);
-    expect(() => ns.brutessh("CSEC")).toThrow(/not owned/);
+    expect(ns.nuke("n00dles")).toBe(true); // already rooted
+
+    expect(ns.nuke("CSEC")).toBe(false); // one port required, none open
+    expect(ns.brutessh("CSEC")).toBe(false); // program not owned
+    mutate.giveProgram("BruteSSH.exe");
+    expect(ns.brutessh("CSEC")).toBe(true);
+    expect(ns.brutessh("CSEC")).toBe(true); // already open: true, no extra count
+    expect(ns.getServer("CSEC").openPortCount).toBe(1);
+    expect(ns.nuke("CSEC")).toBe(true);
+    expect(ns.getServer("CSEC").hasAdminRights).toBe(true);
   });
 
   it("weaken lowers security after exactly the weaken time, via the clock", async () => {
     const { ns, clock, mutate } = setup();
     ns.nuke("n00dles");
     mutate.setServer("n00dles", { security: 5 });
-    const weakenTime = ns.getWeakenTime("n00dles");
+    const weakenTime = 4 * hackTimeMs(1, 5, 1);
     let reduced: number | undefined;
     void ns.weaken("n00dles", { threads: 10 }).then((value) => {
       reduced = value;
@@ -76,7 +89,8 @@ describe("fake NS: implemented behaviour", () => {
     void ns.hack("n00dles", { threads: 4 }).then((v) => {
       stolen = v;
     });
-    await clock.advance(ns.getHackTime("n00dles"));
+    // n00dles is at its starting security 1 and the player is hacking 50.
+    await clock.advance(hackTimeMs(1, 1, 50));
     // 70,000 * 0.004125 per thread * 4 threads = 1,155 exactly.
     expect(stolen).toBeCloseTo(1_155, 9);
     expect(ns.getServerMoneyAvailable("n00dles")).toBeCloseTo(before - 1_155, 9);
@@ -90,15 +104,16 @@ describe("fake NS: implemented behaviour", () => {
     const threads = Math.ceil(ns.growthAnalyze("foodnstuff", 1.2));
     const before = ns.getServerMoneyAvailable("foodnstuff");
     void ns.grow("foodnstuff", { threads });
-    await clock.advance(ns.getGrowTime("foodnstuff"));
-    // foodnstuff: growth 5, security 3 -> rate min(1.0035, 1 + 0.03/3) = 1.0035, exponent 0.05.
-    const rate = Math.min(1.0035, 1 + 0.03 / 3);
+    // foodnstuff starts at security 10; grow takes 3.2x the hacking time.
+    await clock.advance(3.2 * hackTimeMs(1, 10, 1));
+    // foodnstuff starts at security 10: rate min(1.0035, 1 + 0.03/10) = 1.003, exponent 0.05.
+    const rate = Math.min(1.0035, 1 + 0.03 / 10);
     const expected = Math.min(
       ns.getServerMaxMoney("foodnstuff"),
       (before + threads) * rate ** (threads * 0.05),
     );
     expect(ns.getServerMoneyAvailable("foodnstuff")).toBeCloseTo(expected, 3);
-    expect(ns.getServerSecurityLevel("foodnstuff")).toBeCloseTo(3 + 0.004 * threads, 9);
+    expect(ns.getServerSecurityLevel("foodnstuff")).toBeCloseTo(10 + 0.004 * threads, 9);
   });
 
   it("exec respects free RAM and records the process", () => {

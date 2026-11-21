@@ -45,7 +45,7 @@ interface ServerState {
   security: number;
   requiredHackingLevel: number;
   numOpenPortsRequired: number;
-  openPortCount: number;
+  openPorts: Set<string>;
   maxRam: number;
   hackTime: number;
   neighbors: string[];
@@ -85,8 +85,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   };
 
   const servers = new Map<string, ServerState>();
-  const addServer = (s: Omit<ServerState, "files" | "openPortCount">): void => {
-    servers.set(s.hostname, { ...s, openPortCount: N.zero, files: new Map() });
+  const addServer = (s: Omit<ServerState, "files" | "openPorts">): void => {
+    servers.set(s.hostname, { ...s, openPorts: new Set(), files: new Map() });
   };
   addServer({
     hostname: HOME,
@@ -172,7 +172,12 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     (server(host).growth / N.hundred) * player.multipliers["hackingGrow"]!;
   const hackTime = (host: string): number => {
     const s = server(host);
-    return (s.hackTime * s.security) / s.minSecurity / player.multipliers["hackingSpeed"]!;
+    const difficulty = s.requiredHackingLevel * s.security;
+    const skillFactor =
+      (N.hackTimeDiffFactor * difficulty + N.hackTimeBaseDiff) /
+      (player.hacking + N.hackTimeBaseSkill);
+    const seconds = (N.hackTimeMultiplier * skillFactor) / player.multipliers["hackingSpeed"]!;
+    return seconds * N.msPerSecond;
   };
   const assertHackable = (host: string): ServerState => {
     const s = server(host);
@@ -217,9 +222,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const openPort = (program: string, host: string): boolean => {
     if (!player.programs.includes(program)) {
-      throw new Error(`Port opener ${program} is not owned`);
+      return false;
     }
-    server(host).openPortCount += N.one;
+    server(host).openPorts.add(program);
     return true;
   };
 
@@ -241,7 +246,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         minDifficulty: s.minSecurity,
         requiredHackingSkill: s.requiredHackingLevel,
         numOpenPortsRequired: s.numOpenPortsRequired,
-        openPortCount: s.openPortCount,
+        openPortCount: s.openPorts.size,
         maxRam: s.maxRam,
         ramUsed: usedRam(host),
         cpuCores: host === HOME ? fixture.home.cpuCores : N.one,
@@ -266,8 +271,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     // --- rooting ---
     nuke: (host: string): boolean => {
       const s = server(host);
-      if (s.openPortCount < s.numOpenPortsRequired) {
-        throw new Error(`Not enough open ports on ${host} to nuke`);
+      if (s.hasAdminRights) {
+        return true;
+      }
+      if (s.openPorts.size < s.numOpenPortsRequired) {
+        return false;
       }
       s.hasAdminRights = true;
       return true;
@@ -281,23 +289,24 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     // --- scripts and processes ---
     scp: (files: string | string[], destination: string, source: string = HOME): boolean => {
       const list = typeof files === "string" ? [files] : files;
-      const dest = server(destination);
-      server(source);
-      const contents = list.map((path) => {
+      const dest = servers.get(destination);
+      if (!dest || !servers.has(source)) {
+        return false;
+      }
+      let noFailures = true;
+      for (const path of list) {
         const content = readFile(source, path);
         if (content === undefined) {
-          throw new Error(`scp: ${path} does not exist on ${source}`);
+          noFailures = false;
+          continue;
         }
-        return [path, content] as const;
-      });
-      for (const [path, content] of contents) {
         if (destination === HOME) {
           fs.seed(path, content);
         } else {
           dest.files.set(path, content);
         }
       }
-      return true;
+      return noFailures;
     },
     exec: (
       script: string,
@@ -403,8 +412,14 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     hackAnalyze: (host: string): number => hackPercent(host),
     hackAnalyzeSecurity: (threads: number): number => N.hackSecurityPerThread * threads,
     growthAnalyze: (host: string, multiplier: number): number => {
-      if (multiplier < N.one || !server(host).growth) {
-        throw new RangeError(`growthAnalyze: cannot compute for ${host} x${String(multiplier)}`);
+      if (!Number.isFinite(multiplier) || multiplier < N.one) {
+        throw new Error(
+          `Invalid argument: multiplier must be finite and >= 1, is ${String(multiplier)}.`,
+        );
+      }
+      const s = server(host);
+      if (!s.growth) {
+        return Number.POSITIVE_INFINITY;
       }
       return Math.log(multiplier) / (Math.log(growRate(host)) * growExponent(host));
     },

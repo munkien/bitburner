@@ -50,14 +50,15 @@ describe("fake NS: implemented method coverage", () => {
     expect(ns.kill(999_999)).toBe(false);
   });
 
-  it("scp copies a script to another server and rejects unknown servers", () => {
+  it("scp copies a script to another server and returns false for the game's failure cases", () => {
     const { ns, fs } = setup();
     fs.seed("grow.ts", "// grow");
     expect(ns.scp("grow.ts", "n00dles")).toBe(true);
     expect(ns.fileExists("grow.ts", "n00dles")).toBe(true);
     expect(ns.fileExists("grow.ts", "home")).toBe(true);
-    expect(() => ns.scp("grow.ts", "nowhere")).toThrow(/No such server/);
-    expect(() => ns.scp("missing.ts", "n00dles")).toThrow(/does not exist/);
+    // v3.0.1 scp returns false, it does not throw, for an unknown server or missing file.
+    expect(ns.scp("grow.ts", "nowhere")).toBe(false);
+    expect(ns.scp("missing.ts", "n00dles")).toBe(false);
   });
 
   it("sleep and asleep wait for simulated clock time only", async () => {
@@ -88,20 +89,36 @@ describe("fake NS: implemented method coverage", () => {
     expect(ns.growthAnalyzeSecurity(3)).toBeCloseTo(0.012, 12);
     expect(ns.weakenAnalyze(5)).toBeCloseTo(0.25, 12);
 
-    // foodnstuff: security 3, growth 5 -> rate min(1.0035, 1.01) = 1.0035, exponent 0.05.
-    const expected = Math.log(2) / (Math.log(1.0035) * 0.05);
+    // foodnstuff starts at security 10, growth 5 -> rate min(1.0035, 1 + 0.03/10) = 1.003, exponent 0.05.
+    const rate = Math.min(1.0035, 1 + (1.03 - 1) / 10);
+    const expected = Math.log(2) / (Math.log(rate) * 0.05);
     expect(ns.growthAnalyze("foodnstuff", 2)).toBeCloseTo(expected, 12);
 
-    // At hacking 50 against joesguns (req 10, security 5):
-    // skillShare = (50 - 9) / 50 = 0.82; share = (95/100 * 0.82) / 240.
+    // At hacking 50 against joesguns (req 10, starting security 15):
+    // skillShare = (50 - 9) / 50 = 0.82; share = (85/100 * 0.82) / 240.
     mutate.setHacking(50);
-    expect(ns.hackAnalyze("joesguns")).toBeCloseTo((0.95 * 0.82) / 240, 12);
+    expect(ns.hackAnalyze("joesguns")).toBeCloseTo((0.85 * 0.82) / 240, 12);
   });
 
-  it("growthAnalyze rejects invalid growth inputs instead of returning a fake zero", () => {
+  it("getHackTime/growTime/weakenTime use the v3.0.1 calculateHackingTime formula", () => {
     const { ns } = setup();
-    expect(() => ns.growthAnalyze("foodnstuff", 0.5)).toThrow(RangeError);
-    expect(() => ns.growthAnalyze("home", 2)).toThrow(RangeError);
+    for (const s of loadBn1Fixture("fresh").servers) {
+      const difficulty = s.requiredHackingLevel * s.security;
+      const skillFactor = (2.5 * difficulty + 500) / (1 + 50);
+      const hackMs = ((5 * skillFactor) / 1) * 1000;
+      expect(ns.getHackTime(s.hostname), `${s.hostname} hack`).toBeCloseTo(hackMs, 9);
+      expect(ns.getGrowTime(s.hostname), `${s.hostname} grow`).toBeCloseTo(3.2 * hackMs, 9);
+      expect(ns.getWeakenTime(s.hostname), `${s.hostname} weaken`).toBeCloseTo(4 * hackMs, 9);
+    }
+  });
+
+  it("growthAnalyze matches the game's Infinity and errorMessage contracts", () => {
+    const { ns } = setup();
+    // v3.0.1: multiplier < 1 throws helpers.errorMessage(...), not a fake zero.
+    expect(() => ns.growthAnalyze("foodnstuff", 0.5)).toThrow(/multiplier must be finite and >= 1/);
+    // numCycleForGrowth returns Infinity for a zero-growth server (home has growth 0).
+    expect(ns.growthAnalyze("home", 2)).toBe(Number.POSITIVE_INFINITY);
+    expect(ns.growthAnalyze("CSEC", 2)).toBeGreaterThan(0); // source growth falls back to 1
   });
 
   it("reports faction favor and the augmentation catalogue exactly", () => {
@@ -131,19 +148,20 @@ describe("fake NS: implemented method coverage", () => {
   });
 
   it("negative paths return the documented sentinel or throw loudly", async () => {
-    const { ns } = setup();
+    const { ns, mutate } = setup();
     // exec/run return 0 for a missing script or zero threads, as the game does.
     expect(ns.exec("missing.ts", "home", 1)).toBe(0);
     expect(ns.run("missing.ts")).toBe(0);
     expect(ns.exec("hack.ts", "home", 0)).toBe(0);
 
-    // purchaseServer returns "" for a non-power-of-two RAM amount.
+    // Fund the player first so the non-power-of-two RAM check is actually exercised.
+    mutate.setMoney(1e9);
     expect(ns.purchaseServer("pserv-invalid", 3)).toBe("");
     expect(ns.purchaseServer("pserv-invalid", 0)).toBe("");
 
-    // kill of an unknown pid is false; scp of an unknown server throws.
+    // kill of an unknown pid is false; scp of an unknown server is false.
     expect(ns.kill(12_345)).toBe(false);
-    expect(() => ns.scp("hack.ts", "nowhere")).toThrow(/No such server/);
+    expect(ns.scp("hack.ts", "nowhere")).toBe(false);
 
     // Hacking an unrooted target rejects rather than stealing from it.
     expect(ns.getServerMoneyAvailable("n00dles")).toBe(70_000);

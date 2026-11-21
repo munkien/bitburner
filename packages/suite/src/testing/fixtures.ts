@@ -10,6 +10,7 @@ export interface FixtureServer {
   growth: number;
   minSecurity: number;
   security: number;
+  baseSecurity: number;
   requiredHackingLevel: number;
   numOpenPortsRequired: number;
   maxRam: number;
