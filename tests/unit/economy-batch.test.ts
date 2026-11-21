@@ -3,15 +3,41 @@ import {
   createBatchAnalyzer,
   launchHwgwBatch,
   planHwgwBatch,
-  RATIO_TARGET,
+  type BatchAnalyzer,
 } from "../../packages/suite/src/economy/batch";
 import { GROW_WORKER, HACK_WORKER, WEAKEN_WORKER } from "../../packages/suite/src/economy/workers";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
 import type { Observation, ServerObservation } from "../../packages/suite/src/orchestrator/types";
 import { createClock } from "../../packages/suite/src/testing/clock";
-import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
+import {
+  createFakeNs,
+  type FakeNsHandle,
+  type FakeProcess,
+} from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { DEFAULTS } from "../../packages/config-schema/src/index";
 import { makeConfig } from "./orchestrator-fixtures";
+
+const RATIO_TOLERANCE = DEFAULTS.batching.ratioTolerance;
+const STEAL_LIMIT = DEFAULTS.batching.stealLimit;
+
+/** Plan inputs with the configured batching thresholds. */
+function planInput(
+  target: ServerObservation,
+  analyzer: BatchAnalyzer,
+  freeRam: number,
+  overrides: Partial<{ safetyMarginMs: number; ratioTolerance: number; stealLimit: number }> = {},
+) {
+  return {
+    target,
+    freeRam,
+    workerRam: { hack: 0.001, grow: 0.001, weaken: 0.001 },
+    safetyMarginMs: overrides.safetyMarginMs ?? 5_000,
+    ratioTolerance: overrides.ratioTolerance ?? RATIO_TOLERANCE,
+    stealLimit: overrides.stealLimit ?? STEAL_LIMIT,
+    analyzer,
+  };
+}
 
 const WORKER_RAM = {
   [HACK_WORKER]: 1.75,
@@ -27,6 +53,41 @@ function targetOf(observation: Observation, hostname: string): ServerObservation
   return target;
 }
 
+/**
+ * Runs a launched worker against the fake game and releases it when done. The
+ * fake has no per-script thread context, so the runner passes `proc.threads`
+ * explicitly, exactly as the game charges the launched threads.
+ */
+function runnerFor(fake: FakeNsHandle) {
+  return (proc: FakeProcess): void => {
+    const target = String(proc.args[0]);
+    const additionalMsec = Number(proc.args[1]);
+    const opts = { threads: proc.threads, additionalMsec };
+    let action: Promise<number>;
+    switch (proc.filename) {
+      case HACK_WORKER:
+        action = fake.ns.hack(target, opts);
+        break;
+      case GROW_WORKER:
+        action = fake.ns.grow(target, opts);
+        break;
+      case WEAKEN_WORKER:
+        action = fake.ns.weaken(target, opts);
+        break;
+      default:
+        throw new Error(`test runner: unknown worker ${proc.filename}`);
+    }
+    void action.then(
+      () => {
+        fake.ns.kill(proc.pid);
+      },
+      () => {
+        fake.ns.kill(proc.pid);
+      },
+    );
+  };
+}
+
 function matureSetup() {
   const fixture = loadBn1Fixture("fresh");
   const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
@@ -40,13 +101,7 @@ describe("economy HWGW batch sizing", () => {
   it("matches the analyzer thread predictions within 5% and uses one action per worker", () => {
     const { fake, observation } = matureSetup();
     const target = targetOf(observation, "foodnstuff");
-    const plan = planHwgwBatch({
-      target,
-      freeRam: 1_000_000,
-      workerRam: { hack: 0.001, grow: 0.001, weaken: 0.001 },
-      safetyMarginMs: 5_000,
-      analyzer: createBatchAnalyzer(fake.ns),
-    });
+    const plan = planHwgwBatch(planInput(target, createBatchAnalyzer(fake.ns), 1_000_000));
 
     expect(plan.fits).toBe(true);
     expect(plan.threads.hack).toBeGreaterThan(0);
@@ -74,21 +129,32 @@ describe("economy HWGW batch sizing", () => {
       plan.threads.weaken2 / predictedWeaken2,
     ];
     for (const ratio of ratios) {
-      expect(Math.abs(ratio - 1)).toBeLessThanOrEqual(RATIO_TARGET);
+      expect(Math.abs(ratio - 1)).toBeLessThanOrEqual(RATIO_TOLERANCE);
     }
-    expect(plan.threadRatioError).toBeLessThanOrEqual(RATIO_TARGET);
+    expect(plan.threadRatioError).toBeLessThanOrEqual(RATIO_TOLERANCE);
+  });
+
+  it("derives growMultiplier independently and grows for the analyzer's thread count", () => {
+    const { fake, observation } = matureSetup();
+    const target = targetOf(observation, "foodnstuff");
+    const analyzer = createBatchAnalyzer(fake.ns);
+    const plan = planHwgwBatch(planInput(target, analyzer, 1_000_000));
+
+    expect(plan.fits).toBe(true);
+    const hackFraction = fake.ns.hackAnalyze("foodnstuff");
+    const independentMultiplier =
+      target.moneyMax / (target.moneyAvailable * (1 - hackFraction * plan.threads.hack));
+    expect(plan.growMultiplier).toBeCloseTo(independentMultiplier, 12);
+
+    const independentGrowThreads = fake.ns.growthAnalyze("foodnstuff", independentMultiplier);
+    expect(plan.predictedThreads.grow).toBeCloseTo(independentGrowThreads, 12);
+    expect(plan.threads.grow).toBe(Math.ceil(independentGrowThreads - 1e-9));
   });
 
   it("orders finishes hack → weaken1 → grow → weaken2 and keeps every delay non-negative", () => {
     const { fake, observation } = matureSetup();
     const target = targetOf(observation, "foodnstuff");
-    const plan = planHwgwBatch({
-      target,
-      freeRam: 1_000_000,
-      workerRam: { hack: 0.001, grow: 0.001, weaken: 0.001 },
-      safetyMarginMs: 5_000,
-      analyzer: createBatchAnalyzer(fake.ns),
-    });
+    const plan = planHwgwBatch(planInput(target, createBatchAnalyzer(fake.ns), 1_000_000));
 
     const finish = {
       hack: plan.durations.hack + plan.delays.hack,
@@ -107,15 +173,13 @@ describe("economy HWGW batch sizing", () => {
 
   it("never plans more thread RAM than the free RAM it was given", () => {
     const { fake, observation } = matureSetup();
-    const target = targetOf(observation, "n00dles");
+    const observed = targetOf(observation, "n00dles");
+    const target = { ...observed, moneyAvailable: observed.moneyMax };
     const analyzer = createBatchAnalyzer(fake.ns);
     for (const freeRam of [0, 1, 2, 4, 8, 16, 32, 48, 64]) {
       const plan = planHwgwBatch({
-        target,
-        freeRam,
+        ...planInput(target, analyzer, freeRam),
         workerRam: { hack: 1.75, grow: 1.75, weaken: 1.75 },
-        safetyMarginMs: 5_000,
-        analyzer,
       });
       if (plan.fits) {
         expect(plan.totalRam, `freeRam=${freeRam}`).toBeLessThanOrEqual(freeRam);
@@ -126,11 +190,8 @@ describe("economy HWGW batch sizing", () => {
     }
 
     const ample = planHwgwBatch({
-      target,
-      freeRam: 64,
+      ...planInput(target, analyzer, 64),
       workerRam: { hack: 1.75, grow: 1.75, weaken: 1.75 },
-      safetyMarginMs: 5_000,
-      analyzer,
     });
     expect(ample.fits).toBe(true);
     expect(ample.totalRam).toBeLessThanOrEqual(64);
@@ -140,14 +201,66 @@ describe("economy HWGW batch sizing", () => {
     const { fake, observation } = matureSetup();
     const empty = { ...targetOf(observation, "n00dles"), moneyAvailable: 0 };
     const plan = planHwgwBatch({
-      target: empty,
-      freeRam: 64,
+      ...planInput(empty, createBatchAnalyzer(fake.ns), 64),
       workerRam: { hack: 1.75, grow: 1.75, weaken: 1.75 },
-      safetyMarginMs: 5_000,
-      analyzer: createBatchAnalyzer(fake.ns),
     });
     expect(plan.fits).toBe(false);
     expect(plan.reason).toMatch(/holds no money/i);
+  });
+
+  it("launches only plans inside ratioTolerance across constrained home RAM, and parks when impossible", () => {
+    for (const ram of [4, 64, 128]) {
+      const fixture = loadBn1Fixture("fresh");
+      fixture.home.maxRam = ram;
+      const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+      for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+        fake.fs.seed(script, `// ${script}`);
+      }
+      fake.ns.nuke("n00dles");
+      fake.mutate.setServer("n00dles", { money: 1_750_000 });
+      const observation = observe(fake.ns, { now: 0, tick: 0 });
+      const outcome = launchHwgwBatch(
+        fake.ns,
+        makeConfig(),
+        { target: "n00dles", phase: "money", reason: `home ${ram}` },
+        observation,
+      );
+
+      if (ram === 4) {
+        // Four threads (hack + weaken + grow + weaken) need 7 GB; 4 GB parks.
+        expect(outcome.launched, `home ${ram}`).toBe(0);
+        expect(fake.inspect().procs).toEqual([]);
+        expect((outcome.warnings ?? []).join(" ")).toMatch(/free RAM|ratioTolerance|fit/i);
+      } else {
+        expect(outcome.launched, `home ${ram}`).toBe(1);
+        expect(outcome.plan?.fits).toBe(true);
+        expect(outcome.plan?.threadRatioError ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+          makeConfig().batching.ratioTolerance,
+        );
+      }
+    }
+  });
+
+  it("parks with the best error instead of marking an over-tolerance plan as fitting", () => {
+    const { observation } = matureSetup();
+    const target = targetOf(observation, "foodnstuff");
+    // A deliberately awkward analyzer: predicted grow is 1.5 threads, which
+    // rounds to 2 and has a 33% relative error, far above 5%.
+    const awkward: BatchAnalyzer = {
+      hackFraction: () => 0.01,
+      hackSecurity: (threads) => 0.002 * threads,
+      growthThreads: () => 1.5,
+      growSecurity: (threads) => 0.004 * threads,
+      weakenAmount: (threads) => 0.05 * threads,
+      hackDuration: () => 1_000,
+      growDuration: () => 3_000,
+      weakenDuration: () => 4_000,
+    };
+    const plan = planHwgwBatch(planInput(target, awkward, 1_000_000));
+    expect(plan.fits).toBe(false);
+    expect(plan.threadRatioError).toBeGreaterThan(RATIO_TOLERANCE);
+    expect(plan.reason).toMatch(/ratioTolerance/);
+    expect(plan.reason).toMatch(/best error/);
   });
 });
 
@@ -160,6 +273,7 @@ describe("economy proto-batcher launcher", () => {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
     const observation = observe(fake.ns, { now: 0, tick: 0 });
 
     const outcome = launchHwgwBatch(
@@ -197,6 +311,115 @@ describe("economy proto-batcher launcher", () => {
     expect(fake.inspect().logs.join("\n")).toMatch(/safetyMarginMs=5000/);
   });
 
+  it("completes one HWGW batch and restores money and security", async () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const clock = createClock(0);
+    let fake!: FakeNsHandle;
+    fake = createFakeNs({
+      fixture,
+      clock,
+      scriptRam: { ...WORKER_RAM },
+      onExec: (proc) => runnerFor(fake)(proc),
+    });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
+    const target = targetOf(observe(fake.ns, { now: clock.now(), tick: 0 }), "n00dles");
+    const config = makeConfig();
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "completed batch" },
+      observe(fake.ns, { now: clock.now(), tick: 0 }),
+    );
+    expect(outcome.launched).toBe(1);
+    const plan = outcome.plan!;
+    const longest = Math.max(plan.durations.hack, plan.durations.grow, plan.durations.weaken);
+    await clock.advance(longest + config.batching.safetyMarginMs * 3 + 1);
+
+    const server = fake.ns.getServer("n00dles");
+    // Stated tolerances: money within 0.01% of max (it is clamped to max) and
+    // security within 1e-6 of the minimum (weaken clamps at the floor).
+    expect(server.moneyAvailable / target.moneyMax).toBeGreaterThanOrEqual(0.9999);
+    expect(server.moneyAvailable).toBeLessThanOrEqual(target.moneyMax);
+    expect(Math.abs(server.hackDifficulty - target.minDifficulty)).toBeLessThanOrEqual(1e-6);
+    expect(fake.inspect().procs).toEqual([]);
+  });
+
+  it("drives launch delays from the configured safetyMarginMs", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+    const config = makeConfig({ batching: { safetyMarginMs: 1_234 } });
+
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "margin" },
+      observation,
+    );
+
+    expect(outcome.launched).toBe(1);
+    const plan = outcome.plan!;
+    const finish = {
+      hack: plan.durations.hack + plan.delays.hack,
+      weaken1: plan.durations.weaken + plan.delays.weaken1,
+      grow: plan.durations.grow + plan.delays.grow,
+      weaken2: plan.durations.weaken + plan.delays.weaken2,
+    };
+    expect(finish.weaken1 - finish.hack).toBeCloseTo(1_234, 6);
+    expect(finish.grow - finish.weaken1).toBeCloseTo(1_234, 6);
+    expect(finish.weaken2 - finish.grow).toBeCloseTo(1_234, 6);
+    const procs = fake.inspect().procs;
+    expect(procs.map((proc) => proc.args[1])).toEqual([
+      plan.delays.hack,
+      plan.delays.weaken1,
+      plan.delays.grow,
+      plan.delays.weaken2,
+    ]);
+    expect(fake.inspect().logs.join("\n")).toContain("safetyMarginMs=1234");
+  });
+
+  it("launches exactly one batch across two calls at the same clock", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
+    const config = makeConfig();
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+
+    const first = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "first" },
+      observation,
+    );
+    const second = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "second" },
+      observation,
+    );
+
+    expect(first.launched).toBe(1);
+    expect(second.launched).toBe(0);
+    expect((second.warnings ?? []).join(" ")).toMatch(/still running/i);
+    expect(fake.inspect().procs).toHaveLength(4);
+  });
+
   it("does not launch when the only host cannot fit one batch", () => {
     const fixture = loadBn1Fixture("fresh");
     const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
@@ -226,6 +449,7 @@ describe("economy proto-batcher launcher", () => {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
     const base = makeConfig();
     const config = { ...base, batching: { ...base.batching, maxBatches: 1 } };
     const observation = observe(fake.ns, { now: 0, tick: 0 });

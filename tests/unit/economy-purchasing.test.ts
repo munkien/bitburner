@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { effectiveReserve } from "../../packages/suite/src/orchestrator/budget";
 import {
+  homeRamUpgradeCount,
   planCloudServerPurchase,
   planHomeRamPurchase,
   purchaseHomeRam,
@@ -16,10 +18,18 @@ function configWith(options: { reserve?: number; homeCap?: number; cloudCap?: nu
     spending: {
       ...base.spending,
       reserve: options.reserve ?? 0,
-      homeRam: { cap: options.homeCap ?? base.spending.homeRam.cap },
+      homeRam: {
+        ...base.spending.homeRam,
+        cap: options.homeCap ?? base.spending.homeRam.cap,
+      },
       cloudServers: { cap: options.cloudCap ?? base.spending.cloudServers.cap },
     },
   };
+}
+
+/** v3.0.1 getUpgradeHomeRamCost with HomeComputerRamCost = 1 in BN1. */
+function gameHomeRamCost(maxRam: number): number {
+  return maxRam * 32_000 * Math.pow(1.58, Math.log2(maxRam));
 }
 
 describe("economy purchasing", () => {
@@ -30,14 +40,43 @@ describe("economy purchasing", () => {
     const config = configWith({ reserve: 0, homeCap: 5 });
 
     const cost = fake.ns.getUpgradeHomeRamCost();
-    expect(cost).toBe(400_000);
-    const outcome = purchaseHomeRam(fake.ns, config, 0);
+    // 4 GB pinned: 4 * 32000 * 1.58^log2(4) = 319539.2
+    expect(cost).toBeCloseTo(319_539.2, 6);
+    expect(cost).toBeCloseTo(gameHomeRamCost(4), 9);
+    const outcome = purchaseHomeRam(fake.ns, config);
 
     expect(outcome.plan.allowed).toBe(true);
     expect(outcome.ok).toBe(true);
-    expect(outcome.balance).toBe(1_000_000 - cost);
+    expect(outcome.balance).toBeCloseTo(1_000_000 - cost, 6);
     expect(fake.ns.getServerMaxRam("home")).toBe(8);
     expect(fake.inspect().logs.join("\n")).toMatch(/homeRam rule=cap\+reserve/);
+  });
+
+  it("pins the v3.0.1 home RAM costs at 4, 8 and 16 GB", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(1_000_000_000);
+
+    expect(fake.ns.getServerMaxRam("home")).toBe(4);
+    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(319_539.2, 6);
+    fake.ns.upgradeHomeRam();
+    expect(fake.ns.getServerMaxRam("home")).toBe(8);
+    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(1_009_743.872, 6);
+    fake.ns.upgradeHomeRam();
+    expect(fake.ns.getServerMaxRam("home")).toBe(16);
+    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(3_190_790.63552, 5);
+  });
+
+  it("re-derives the upgrade count from home maxRam, ignoring no caller counter", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const config = configWith({ reserve: 0 });
+    expect(homeRamUpgradeCount(fake.ns, config)).toBe(0);
+    fake.mutate.setMoney(10_000_000);
+    fake.ns.upgradeHomeRam();
+    expect(homeRamUpgradeCount(fake.ns, config)).toBe(1);
+    fake.ns.upgradeHomeRam();
+    expect(homeRamUpgradeCount(fake.ns, config)).toBe(2);
   });
 
   it("refuses below the configured reserve and touches no money", () => {
@@ -46,10 +85,11 @@ describe("economy purchasing", () => {
     fake.mutate.setMoney(500_000);
     const config = configWith({ reserve: 200_000, homeCap: 5 });
 
-    const outcome = purchaseHomeRam(fake.ns, config, 0);
+    const cost = fake.ns.getUpgradeHomeRamCost();
+    const outcome = purchaseHomeRam(fake.ns, config);
 
     expect(outcome.plan.allowed).toBe(false);
-    expect(outcome.plan.balanceAfter).toBe(100_000);
+    expect(outcome.plan.balanceAfter).toBeCloseTo(500_000 - cost, 6);
     expect(outcome.plan.reason).toMatch(/below reserve/i);
     expect(outcome.ok).toBe(false);
     expect(fake.inspect().money).toBe(500_000);
@@ -62,12 +102,18 @@ describe("economy purchasing", () => {
     fake.mutate.setMoney(10_000_000);
     const config = configWith({ reserve: 0, homeCap: 2 });
 
-    const second = purchaseHomeRam(fake.ns, config, 1);
+    // The count is re-derived from home maxRam on every call; the caller never
+    // supplies it, so a stale counter cannot bypass the cap.
+    const second = purchaseHomeRam(fake.ns, config);
     expect(second.plan.allowed).toBe(true);
-    const third = purchaseHomeRam(fake.ns, config, 2);
-    expect(third.plan.allowed).toBe(false);
-    expect(third.plan.reason).toMatch(/cap 2/);
-    expect(third.ok).toBe(false);
+    expect(fake.ns.getServerMaxRam("home")).toBe(8);
+    const third = purchaseHomeRam(fake.ns, config);
+    expect(third.plan.allowed).toBe(true);
+    expect(fake.ns.getServerMaxRam("home")).toBe(16);
+    const fourth = purchaseHomeRam(fake.ns, config);
+    expect(fourth.plan.allowed).toBe(false);
+    expect(fourth.plan.reason).toMatch(/cap 2/);
+    expect(fourth.ok).toBe(false);
   });
 
   it("a cap change changes the number of upgrades without a code edit", () => {
@@ -78,7 +124,7 @@ describe("economy purchasing", () => {
       const config = configWith({ reserve: 0, homeCap });
       let count = 0;
       for (let index = 0; index < 10; index += 1) {
-        const outcome = purchaseHomeRam(fake.ns, config, count);
+        const outcome = purchaseHomeRam(fake.ns, config);
         if (!outcome.ok) {
           break;
         }
@@ -142,5 +188,36 @@ describe("economy purchasing", () => {
     expect(home.balanceAfter).toBe(1_100_000);
     expect(cloud.allowed).toBe(true);
     expect(cloud.balanceAfter).toBe(1_060_000);
+  });
+
+  it("logs the configured cap and effective reserve for allowed and refused purchases", () => {
+    // Allowed home RAM.
+    const allowedFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    allowedFake.mutate.setMoney(10_000_000);
+    const allowedConfig = configWith({ reserve: 1_000_000, homeCap: 5, cloudCap: 3 });
+    expect(purchaseHomeRam(allowedFake.ns, allowedConfig).ok).toBe(true);
+    const allowedHomeLog = allowedFake.inspect().logs.join("\n");
+    expect(allowedHomeLog).toContain(`cap=5`);
+    expect(allowedHomeLog).toContain(`reserve=${effectiveReserve(allowedConfig)}`);
+
+    // Refused home RAM.
+    const refusedFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    refusedFake.mutate.setMoney(500_000);
+    const refusedConfig = configWith({ reserve: 200_000, homeCap: 5, cloudCap: 3 });
+    expect(purchaseHomeRam(refusedFake.ns, refusedConfig).ok).toBe(false);
+    const refusedHomeLog = refusedFake.inspect().logs.join("\n");
+    expect(refusedHomeLog).toContain(`cap=5`);
+    expect(refusedHomeLog).toContain(`reserve=${effectiveReserve(refusedConfig)}`);
+
+    // Allowed and refused cloud servers.
+    const cloudFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    cloudFake.mutate.setMoney(10_000_000);
+    const cloudConfig = configWith({ reserve: 1_000_000, cloudCap: 1 });
+    expect(purchaseNextCloudServer(cloudFake.ns, cloudConfig).ok).toBe(true);
+    expect(purchaseNextCloudServer(cloudFake.ns, cloudConfig).ok).toBe(false);
+    const cloudLog = cloudFake.inspect().logs.join("\n");
+    expect(cloudLog).toContain(`cap=1`);
+    expect(cloudLog).toContain(`reserve=${effectiveReserve(cloudConfig)}`);
+    expect(cloudLog.match(/cloudServer rule=cap\+reserve/g)).toHaveLength(2);
   });
 });

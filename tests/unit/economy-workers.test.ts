@@ -46,27 +46,41 @@ describe("economy workers", () => {
     ]);
   });
 
-  it("grow worker performs exactly one grow", async () => {
+  it("grow worker performs exactly one grow after the supplied additionalMsec", async () => {
     const fake = setup();
     const ns = fake.ns as unknown as NsPort;
     const before = ns.getServer("n00dles").moneyAvailable;
-    const pending = grow(ns, "n00dles", 0);
-    await fake.clock.advance(ns.getGrowTime("n00dles"));
+    const duration = ns.getGrowTime("n00dles");
+    const delay = 700;
+    const pending = grow(ns, "n00dles", delay);
+
+    await fake.clock.advance(duration + delay - 1);
+    expect(ns.getServer("n00dles").moneyAvailable).toBe(before);
+    await fake.clock.advance(1);
     await pending;
     expect(ns.getServer("n00dles").moneyAvailable).toBeGreaterThan(before);
-    expect(fake.calls.filter((call) => call.method === "grow")).toHaveLength(1);
+    const calls = fake.calls.filter((call) => call.method === "grow");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toEqual(["n00dles", { additionalMsec: delay }]);
   });
 
-  it("weaken worker performs exactly one weaken", async () => {
+  it("weaken worker performs exactly one weaken after the supplied additionalMsec", async () => {
     const fake = setup();
     const ns = fake.ns as unknown as NsPort;
     fake.mutate.setServer("n00dles", { security: 5 });
     const before = ns.getServer("n00dles").hackDifficulty;
-    const pending = weaken(ns, "n00dles", 0);
-    await fake.clock.advance(ns.getWeakenTime("n00dles"));
+    const duration = ns.getWeakenTime("n00dles");
+    const delay = 900;
+    const pending = weaken(ns, "n00dles", delay);
+
+    await fake.clock.advance(duration + delay - 1);
+    expect(ns.getServer("n00dles").hackDifficulty).toBe(before);
+    await fake.clock.advance(1);
     await pending;
     expect(ns.getServer("n00dles").hackDifficulty).toBeCloseTo(before - 0.05, 9);
-    expect(fake.calls.filter((call) => call.method === "weaken")).toHaveLength(1);
+    const calls = fake.calls.filter((call) => call.method === "weaken");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.args).toEqual(["n00dles", { additionalMsec: delay }]);
   });
 
   it("workers contain no analysis calls; sizing belongs to the controller", () => {

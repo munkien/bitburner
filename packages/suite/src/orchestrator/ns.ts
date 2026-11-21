@@ -55,6 +55,10 @@ export interface SingularityPort {
   workForFaction(name: string, type: string): boolean;
   purchaseAugmentation(faction: string, name: string): boolean;
   installAugmentations(callback?: string): void;
+  /** Buy the TOR router so the darkweb can be reached. */
+  purchaseTor(): boolean;
+  /** Buy a program from the darkweb; it is installed on home as a file. */
+  purchaseProgram(program: string): boolean;
 }
 
 export interface NsPort {
@@ -62,6 +66,7 @@ export interface NsPort {
   getPlayer(): PlayerInfo;
   getHackingLevel(): number;
   getServer(host: string): ServerInfo;
+  getServerMaxRam(host: string): number;
   scan(host?: string): string[];
   getOwnedAugmentations(purchased?: boolean): string[];
   fileExists(path: string, host?: string): boolean;

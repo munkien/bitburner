@@ -10,7 +10,10 @@ const finiteDouble = (min: number, max: number) =>
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
-    homeRam: fc.record({ cap: fc.integer({ min: 0, max: 20 }) }),
+    homeRam: fc.record({
+      cap: fc.integer({ min: 0, max: 20 }),
+      baseRam: fc.integer({ min: 1, max: 64 }),
+    }),
     cloudServers: fc.record({ cap: fc.integer({ min: 0, max: 20 }) }),
     augmentations: fc.record({ cap: fc.integer({ min: 0, max: 20 }) }),
     reserve: finiteDouble(0, 1e13),
@@ -28,6 +31,7 @@ const configArb = fc.record({
     safetyMarginMs: fc.integer({ min: 0, max: 60000 }),
     maxBatches: fc.integer({ min: 1, max: 20 }),
     ratioTolerance: finiteDouble(0, 1),
+    stealLimit: finiteDouble(0, 1),
   }),
   factions: fc.record({
     priority: fc.array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 }),

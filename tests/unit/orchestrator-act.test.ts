@@ -29,6 +29,22 @@ function decision(actions: Decision["actions"], phase: Decision["phase"] = "augm
   };
 }
 
+const ACTION_METHODS = new Set([
+  "brutessh",
+  "ftpcrack",
+  "relaysmtp",
+  "httpworm",
+  "sqlinject",
+  "nuke",
+  "singularity.purchaseTor",
+  "singularity.purchaseProgram",
+]);
+
+/** Game-mutating calls only; reads and logs are not actions. */
+function actionCalls(fake: { readonly calls: readonly { readonly method: string }[] }): string[] {
+  return fake.calls.map((call) => call.method).filter((method) => ACTION_METHODS.has(method));
+}
+
 function failingWrite(ns: FakeNs): FakeNs {
   return new Proxy(ns, {
     get(target, prop, receiver) {
@@ -176,7 +192,7 @@ describe("orchestrator action executor", () => {
     );
 
     expect(result.results[0]?.ok).toBe(true);
-    expect(fake.calls.map((call) => call.method)).toEqual(["brutessh", "nuke"]);
+    expect(actionCalls(fake)).toEqual(["brutessh", "nuke"]);
     expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
   });
 
@@ -211,7 +227,7 @@ describe("orchestrator action executor", () => {
     );
 
     expect(result.results[0]?.ok).toBe(true);
-    expect(fake.calls.map((call) => call.method)).toEqual([
+    expect(actionCalls(fake)).toEqual([
       "brutessh",
       "ftpcrack",
       "relaysmtp",
@@ -219,14 +235,45 @@ describe("orchestrator action executor", () => {
       "sqlinject",
       "nuke",
     ]);
-    expect(fake.calls.map((call) => call.args)).toEqual([
-      ["CSEC"],
-      ["CSEC"],
-      ["CSEC"],
-      ["CSEC"],
-      ["CSEC"],
-      ["CSEC"],
+    expect(
+      fake.calls.filter((call) => actionCalls(fake).includes(call.method)).map((call) => call.args),
+    ).toEqual([["CSEC"], ["CSEC"], ["CSEC"], ["CSEC"], ["CSEC"], ["CSEC"]]);
+    expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
+  });
+
+  it("acquires a missing port program within budget before rooting", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000);
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
+    });
+    const observation = makeObservation({
+      player: { money: 1_000_000, hackingLevel: 54, portOpeners: [] },
+      servers: [
+        {
+          ...makeObservation().servers[0]!,
+          hostname: "CSEC",
+          requiredHackingSkill: 54,
+          numOpenPortsRequired: 1,
+          openPortCount: 0,
+        },
+      ],
+    });
+
+    const result = await executor.execute(
+      decision([{ type: "rootServer", target: "CSEC", reason: "one port" }], "money"),
+      { observation, ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]?.ok).toBe(true);
+    expect(actionCalls(fake)).toEqual([
+      "singularity.purchaseTor",
+      "singularity.purchaseProgram",
+      "brutessh",
+      "nuke",
     ]);
+    // TOR access (200k) plus BruteSSH (500k) stays inside the 1M reserve budget.
+    expect(fake.inspect().money).toBe(300_000);
     expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
   });
 

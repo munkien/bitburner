@@ -72,6 +72,9 @@ describe("economy simulation (sim)", () => {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
+    // Batching starts from a grown target; the launcher refuses to plan against
+    // a server whose low money would force an over-tolerance grow thread count.
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
 
     const launcher = createBatchLauncher(fake.ns, fixture.config);
     const money: number[] = [];
@@ -117,6 +120,7 @@ describe("economy simulation (sim)", () => {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
     const launcher = createBatchLauncher(fake.ns, fixture.config);
 
     for (let tick = 0; tick < 200; tick += 1) {

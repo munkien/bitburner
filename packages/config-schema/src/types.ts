@@ -14,6 +14,12 @@ export interface ScoreWeights {
 
 export interface HomeRamCap {
   readonly cap: number;
+  /**
+   * Home RAM at a fresh save (4 GB in the BN1 fixture). The number of RAM
+   * upgrades is re-derived from `getServerMaxRam("home") / baseRam`, never from
+   * a counter held in memory.
+   */
+  readonly baseRam: number;
 }
 
 export interface CloudServersCap {
@@ -41,7 +47,10 @@ export interface Batching {
   readonly batchType: BatchType;
   readonly safetyMarginMs: number;
   readonly maxBatches: number;
+  /** Maximum relative thread-count error a launchable batch may have. */
   readonly ratioTolerance: number;
+  /** Maximum share of a server's money one batch may steal. */
+  readonly stealLimit: number;
 }
 
 export interface FactionPriorities {

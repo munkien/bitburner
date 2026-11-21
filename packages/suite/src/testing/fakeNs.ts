@@ -119,6 +119,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const factionState = new Map(fixture.factions.map((f) => [f.name, { ...f }]));
   let working: { faction: string; type: string } | undefined;
   let workTimer: number | undefined;
+  let torOwned = false;
 
   const server = (host: string): ServerState => {
     const found = servers.get(host);
@@ -145,6 +146,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     new Promise((resolve) => {
       clock.schedule(ms, resolve);
     });
+  const homeRamUpgradeCost = (maxRam: number): number =>
+    maxRam * N.homeRamCostPerGb * Math.pow(N.homeRamCostGrowth, Math.log2(maxRam));
   const usedRam = (host: string): number =>
     procs
       .filter((p) => p.host === host)
@@ -364,10 +367,12 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getPurchasedServers: (): string[] =>
       [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
-    getUpgradeHomeRamCost: (): number => Math.round(N.homeRamUpgradeBase * server(HOME).maxRam),
+    // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
+    // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
+    getUpgradeHomeRamCost: (): number => homeRamUpgradeCost(server(HOME).maxRam),
     upgradeHomeRam: (): boolean => {
       const home = server(HOME);
-      const cost = Math.round(N.homeRamUpgradeBase * home.maxRam);
+      const cost = homeRamUpgradeCost(home.maxRam);
       if (player.money < cost) {
         return false;
       }
@@ -463,6 +468,29 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   // v3.0.1 namespaces the faction/augmentation API under ns.singularity.*.
   const singularity = {
+    // Darkweb purchases. The fake models the TOR router as a prerequisite flag
+    // (v3.0.1 `purchaseTor`); program prices are the fixture table, charged from
+    // the player's money. Programs land on home as files, exactly as the game
+    // installs them, so `fileExists` is the only ownership source.
+    purchaseTor: (): boolean => {
+      if (torOwned || player.money < N.darkwebAccessFee) {
+        return false;
+      }
+      player.money -= N.darkwebAccessFee;
+      torOwned = true;
+      return true;
+    },
+    purchaseProgram: (program: string): boolean => {
+      const price = Object.hasOwn(N.programPrices, program)
+        ? (N.programPrices as Record<string, number>)[program]
+        : undefined;
+      if (price === undefined || !torOwned || fs.exists(program) || player.money < price) {
+        return false;
+      }
+      player.money -= price;
+      fs.seed(program, `// ${program}`);
+      return true;
+    },
     getFactionInvitations: (): string[] =>
       [...factionState.values()].filter((f) => f.invited).map((f) => f.name),
     getFactionRep: (name: string): number => faction(name).rep,
@@ -556,8 +584,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       hasAdminRights: s.hasAdminRights,
       purchasedByPlayer: s.purchasedByPlayer,
       maxRam: s.maxRam,
+      openPorts: [...s.openPorts].sort((a, b) => a.localeCompare(b)),
     })),
     factions: [...factionState.values()].map((f) => ({ ...f })),
+    torOwned,
   });
 
   return { methods, singularity, mutate, inspect, clock, fs, calls };

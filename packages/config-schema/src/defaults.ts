@@ -7,7 +7,7 @@ import type { Config } from "./types";
 export const DEFAULTS: Config = {
   preset: "balanced",
   spending: {
-    homeRam: { cap: 5 },
+    homeRam: { cap: 5, baseRam: 4 },
     cloudServers: { cap: 3 },
     augmentations: { cap: 6 },
     reserve: 1000000000000,
@@ -21,7 +21,8 @@ export const DEFAULTS: Config = {
     batchType: "hack_grow_weaken",
     safetyMarginMs: 5000,
     maxBatches: 5,
-    ratioTolerance: 0.25,
+    ratioTolerance: 0.05,
+    stealLimit: 0.5,
   },
   factions: {
     priority: ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],

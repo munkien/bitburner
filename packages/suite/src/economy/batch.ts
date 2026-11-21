@@ -44,18 +44,10 @@ import {
   isWorkerScript,
 } from "./workers/index";
 
-/** Maximum share of a server's money one batch is allowed to steal. */
-const STEAL_LIMIT = 0.5;
 /** One HWGW batch launches hack, weaken, grow, weaken. */
 const PROCS_PER_BATCH = 4;
 /** Keeps `Math.ceil` from turning an exact integer into integer + 1. */
 const CEIL_EPSILON = 1e-9;
-/**
- * Preferred maximum relative gap between an assigned thread count and its
- * analyzer prediction. The planner looks for the largest fitting batch that
- * meets this; only if none exists does it fall back to the largest fit.
- */
-export const RATIO_TARGET = 0.05;
 
 export interface BatchAnalyzer {
   hackFraction(target: string): number;
@@ -100,10 +92,10 @@ export interface BatchPlanInput {
   readonly workerRam: WorkerRam;
   readonly safetyMarginMs: number;
   readonly analyzer: BatchAnalyzer;
-  /** Overrides the default 50% steal ceiling; used by tests and later strategies. */
-  readonly maxStealFraction?: number;
-  /** Preferred thread-ratio error; defaults to 5% (the acceptance tolerance). */
-  readonly ratioTolerance?: number;
+  /** Config `batching.stealLimit`: maximum share of money one batch may steal. */
+  readonly stealLimit: number;
+  /** Config `batching.ratioTolerance`: maximum relative thread-count error. */
+  readonly ratioTolerance: number;
 }
 
 export interface BatchPlan {
@@ -299,8 +291,8 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
     return emptyPlan(input, `hackAnalyze reports no stealable fraction on ${target.hostname}`);
   }
 
-  const ceiling = input.maxStealFraction ?? STEAL_LIMIT;
-  const maxBySteal = Math.floor(Math.min(Math.max(0, ceiling), 1) / perHack);
+  const ceiling = Math.min(Math.max(0, input.stealLimit), 1);
+  const maxBySteal = Math.floor(ceiling / perHack);
   const maxByRam = Math.floor(freeRam / workerRam.hack);
   const upper = Math.max(0, Math.min(maxBySteal, maxByRam));
   if (upper < 1) {
@@ -311,8 +303,9 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
   }
 
   const durations = durationsFor(input);
-  const tolerance = Math.max(0, input.ratioTolerance ?? RATIO_TARGET);
-  let fallback: BatchPlan | undefined;
+  const tolerance = Math.max(0, input.ratioTolerance);
+  let bestError = Number.POSITIVE_INFINITY;
+  let bestHack = 0;
   for (let hackThreads = upper; hackThreads >= 1; hackThreads -= 1) {
     const sizing = sizeForHackThreads(input, hackThreads);
     if (sizing === undefined) {
@@ -321,10 +314,19 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
     if (sizing.totalRam > freeRam + CEIL_EPSILON) {
       continue;
     }
-    const candidate: BatchPlan = {
+    if (sizing.threadRatioError < bestError) {
+      bestError = sizing.threadRatioError;
+      bestHack = hackThreads;
+    }
+    // Descending order means the first compliant batch is also the largest.
+    // An over-tolerance plan is never marked `fits`, even when it fits RAM.
+    if (sizing.threadRatioError > tolerance) {
+      continue;
+    }
+    return {
       target: target.hostname,
       fits: true,
-      reason: `plan ${target.hostname}: hack=${sizing.threads.hack} grow=${sizing.threads.grow} weaken1=${sizing.threads.weaken1} weaken2=${sizing.threads.weaken2} using ${sizing.totalRam.toFixed(3)}/${freeRam} GB`,
+      reason: `plan ${target.hostname}: hack=${sizing.threads.hack} grow=${sizing.threads.grow} weaken1=${sizing.threads.weaken1} weaken2=${sizing.threads.weaken2} using ${sizing.totalRam.toFixed(3)}/${freeRam} GB ratioError=${sizing.threadRatioError.toFixed(6)}`,
       threads: sizing.threads,
       predictedThreads: sizing.predicted,
       delays: planDelays(durations, input.safetyMarginMs),
@@ -335,14 +337,16 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
       growMultiplier: sizing.growMultiplier,
       threadRatioError: sizing.threadRatioError,
     };
-    if (sizing.threadRatioError <= tolerance) {
-      return candidate;
-    }
-    fallback ??= candidate;
   }
 
-  if (fallback !== undefined) {
-    return fallback;
+  if (Number.isFinite(bestError)) {
+    return {
+      ...emptyPlan(
+        input,
+        `no ${target.hostname} HWGW batch fits ${freeRam} GB with ratioTolerance ${tolerance}; best error ${bestError.toFixed(6)} at hack=${bestHack}`,
+      ),
+      threadRatioError: bestError,
+    };
   }
 
   return emptyPlan(input, `no HWGW thread combination fits ${freeRam} GB on ${target.hostname}`);
@@ -376,7 +380,11 @@ function workerRamOn(ns: NsPort, host: string): WorkerRam | undefined {
   return { hack, grow, weaken };
 }
 
-function activeBatches(ns: NsPort, observation: Observation): number {
+/**
+ * Count workers still running, re-derived from `ns.ps` on every observed host.
+ * Nothing is remembered between ticks: the game is the only source of truth.
+ */
+function runningWorkers(ns: NsPort, observation: Observation): number {
   let workers = 0;
   for (const server of observation.servers) {
     for (const process of ns.ps(server.hostname)) {
@@ -385,7 +393,7 @@ function activeBatches(ns: NsPort, observation: Observation): number {
       }
     }
   }
-  return Math.ceil(workers / PROCS_PER_BATCH);
+  return workers;
 }
 
 /** Hosts ordered by free RAM descending, then hostname (deterministic). */
@@ -419,8 +427,19 @@ export function launchHwgwBatch(
     }
   }
 
-  if (activeBatches(ns, observation) >= config.batching.maxBatches) {
+  // Proto-batcher spacing is sequential: a prior batch must have fully
+  // finished before another is launched. `maxBatches` remains a second guard,
+  // but neither path can launch a duplicate batch at the same clock.
+  const inFlightWorkers = runningWorkers(ns, observation);
+  const activeBatches = Math.ceil(inFlightWorkers / PROCS_PER_BATCH);
+  if (activeBatches >= config.batching.maxBatches) {
     return { launched: 0 };
+  }
+  if (inFlightWorkers > 0) {
+    return {
+      launched: 0,
+      warnings: [`batch: ${inFlightWorkers} worker(s) from a prior batch are still running`],
+    };
   }
 
   const target = observation.servers.find((server) => server.hostname === request.target);
@@ -458,13 +477,14 @@ export function launchHwgwBatch(
       workerRam: ram,
       safetyMarginMs: config.batching.safetyMarginMs,
       analyzer,
-      // The planner aims at the tighter of the configured tolerance and the
-      // 5% acceptance target, so a stricter config is honoured and a looser one
-      // still produces analyzer-faithful batches.
-      ratioTolerance: Math.min(config.batching.ratioTolerance, RATIO_TARGET),
+      // Timing and sizing are config-driven (C1): never tightened or loosened
+      // by a literal in this module.
+      ratioTolerance: config.batching.ratioTolerance,
+      stealLimit: config.batching.stealLimit,
     });
     if (!plan.fits) {
       warnings.push(plan.reason);
+      ns.print(`[economy] ${plan.reason}`);
       continue;
     }
 

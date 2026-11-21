@@ -7,13 +7,7 @@ export {
   bestTarget,
 } from "./scoring";
 export type { ScoringOptions, TargetScore } from "./scoring";
-export {
-  createBatchAnalyzer,
-  createBatchLauncher,
-  launchHwgwBatch,
-  planHwgwBatch,
-  RATIO_TARGET,
-} from "./batch";
+export { createBatchAnalyzer, createBatchLauncher, launchHwgwBatch, planHwgwBatch } from "./batch";
 export type {
   BatchAnalyzer,
   BatchDelays,
@@ -41,6 +35,7 @@ export type {
 } from "./rooting";
 export {
   FIRST_CLOUD_SIZE,
+  homeRamUpgradeCount,
   nextCloudSize,
   planCloudServerPurchase,
   planHomeRamPurchase,

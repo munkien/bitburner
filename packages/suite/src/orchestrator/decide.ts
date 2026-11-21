@@ -188,7 +188,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
       (server) =>
         !server.hasAdminRights &&
         obs.player.hackingLevel >= server.requiredHackingSkill &&
-        server.numOpenPortsRequired <= obs.player.portOpeners.length,
+        server.numOpenPortsRequired <= obs.player.portOpeners.length + server.openPortCount,
     )
     .sort(
       (a, b) =>

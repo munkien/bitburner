@@ -26,12 +26,17 @@
         "homeRam": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cap"],
+          "required": ["cap", "baseRam"],
           "properties": {
             "cap": {
               "type": "integer",
               "minimum": 0,
               "description": "Maximum number of home RAM upgrade steps"
+            },
+            "baseRam": {
+              "type": "number",
+              "minimum": 1,
+              "description": "Fresh-save home RAM; upgrade count is derived from home maxRam / baseRam"
             }
           }
         },
@@ -79,12 +84,22 @@
     "batching": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["batchType", "safetyMarginMs", "maxBatches", "ratioTolerance"],
+      "required": ["batchType", "safetyMarginMs", "maxBatches", "ratioTolerance", "stealLimit"],
       "properties": {
         "batchType": { "type": "string", "enum": ["hack_grow_weaken"] },
         "safetyMarginMs": { "type": "integer", "minimum": 0 },
         "maxBatches": { "type": "integer", "minimum": 1 },
-        "ratioTolerance": { "type": "number", "minimum": 0 }
+        "ratioTolerance": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Maximum relative thread-count error a launchable HWGW batch may have"
+        },
+        "stealLimit": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum share of a server's money one batch may steal"
+        }
       }
     },
     "factions": {

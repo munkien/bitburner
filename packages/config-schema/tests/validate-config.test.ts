@@ -26,6 +26,26 @@ describe("config-schema: validateConfig", () => {
     const config = validateConfig(rootConfig) as Config;
     expect(config.preset).toBe("balanced");
     expect(config.spending.homeRam.cap).toBe(5);
+    expect(config.spending.homeRam.baseRam).toBe(4);
+    expect(config.batching.ratioTolerance).toBe(0.05);
+    expect(config.batching.stealLimit).toBe(0.5);
+  });
+
+  it("defaults to a 5% ratio tolerance and a 50% steal limit", () => {
+    expect(DEFAULTS.batching.ratioTolerance).toBe(0.05);
+    expect(DEFAULTS.batching.stealLimit).toBe(0.5);
+  });
+
+  it("rejects a batching config without stealLimit", () => {
+    const bad = clone(DEFAULTS);
+    delete (child(bad, "batching") as { stealLimit?: number }).stealLimit;
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
+  });
+
+  it("rejects a steal limit above one", () => {
+    const bad = clone(DEFAULTS);
+    child(bad, "batching").stealLimit = 1.5;
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
   });
 
   it("rejects a misspelled cap (additionalProperties: false)", () => {

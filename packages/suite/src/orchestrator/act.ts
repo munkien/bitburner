@@ -1,6 +1,7 @@
 import type { Config } from "bitburner4-config-schema";
 import type { NsPort } from "./ns";
 import { effectiveReserve, evaluateSpend } from "./budget";
+import { planRooting, portBudget, rootWithPlan } from "../economy/rooting";
 import {
   DEFAULT_BITNODE,
   persistLedger,
@@ -19,8 +20,6 @@ import type {
   OrchestratorEvent,
 } from "./types";
 import type { Ledger } from "./types";
-
-type PortKey = "brutessh" | "ftpcrack" | "relaysmtp" | "httpworm" | "sqlinject";
 
 export interface BatchLaunchContext {
   readonly ns: NsPort;
@@ -91,37 +90,34 @@ function result(
  * first and refuse to run when persistence fails.
  */
 export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions): ActionExecutor {
-  const portPrograms: readonly { readonly program: string; readonly key: PortKey }[] = [
-    { program: "BruteSSH.exe", key: "brutessh" },
-    { program: "FTPCrack.exe", key: "ftpcrack" },
-    { program: "relaySMTP.exe", key: "relaysmtp" },
-    { program: "HTTPWorm.exe", key: "httpworm" },
-    { program: "SQLInject.exe", key: "sqlinject" },
-  ];
-
-  const openPorts = (target: string, observation: Observation): string[] => {
-    const opened: string[] = [];
-    for (const { program, key } of portPrograms) {
-      if (!observation.player.portOpeners.includes(program)) {
-        continue;
-      }
-      if (ns[key](target)) {
-        opened.push(program);
-      }
-    }
-    return opened;
-  };
-
   const rootServer = (action: Extract<Action, { type: "rootServer" }>, context: ActionContext) => {
-    const opened = openPorts(action.target, context.observation);
-    const rooted = ns.nuke(action.target);
-    return rooted
-      ? result(action.type, true, `rooted ${action.target} after opening ${opened.length} port(s)`)
+    const target = context.observation.servers.find((server) => server.hostname === action.target);
+    if (target === undefined) {
+      const warning = `root ${action.target}: target is not in the observation`;
+      return result(action.type, false, warning, warning);
+    }
+    // Budgeted rooting owns the whole path: acquire missing darkweb programs
+    // inside the reserve-derived budget, open the ports that are actually
+    // present, and nuke only when the live port count meets the requirement.
+    const plan = planRooting({
+      target,
+      hackingLevel: context.observation.player.hackingLevel,
+      owned: context.observation.player.portOpeners,
+      budget: portBudget(options.config, context.observation.player.money),
+    });
+    const rooting = rootWithPlan(ns, plan);
+    return rooting.nuked
+      ? result(
+          action.type,
+          true,
+          `rooted ${action.target}: purchased ${rooting.purchased.length}, opened ${rooting.opened.length} port(s), spent ${rooting.spent}`,
+        )
       : result(
           action.type,
           false,
-          `nuke ${action.target} refused`,
-          `root failed for ${action.target}; the server may need more ports or a higher level`,
+          rooting.warning ?? `nuke ${action.target} refused`,
+          rooting.warning ??
+            `root failed for ${action.target}; the server may need more ports or a higher level`,
         );
   };
 

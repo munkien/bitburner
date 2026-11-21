@@ -20,7 +20,16 @@
   "growRateCap": 1.0035,
   "purchasedServerRamBase": 8,
   "purchasedServerCostPerGb": 55000,
-  "homeRamUpgradeBase": 100000,
+  "homeRamCostPerGb": 32000,
+  "homeRamCostGrowth": 1.58,
+  "darkwebAccessFee": 200000,
+  "programPrices": {
+    "BruteSSH.exe": 500000,
+    "FTPCrack.exe": 1500000,
+    "relaySMTP.exe": 5000000,
+    "HTTPWorm.exe": 30000000,
+    "SQLInject.exe": 250000000
+  },
   "pidStart": 1,
   "fileTimeStart": 1,
   "maxPurchasedServers": 25,

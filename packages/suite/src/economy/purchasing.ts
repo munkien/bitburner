@@ -165,21 +165,36 @@ export interface PurchaseOutcome {
   readonly balance: number;
 }
 
+const HOME_HOST = "home";
+
 /**
- * Execute one home-RAM upgrade. The cost, balance and upgrade count are read
- * from the game/config before the purchase; a refusal prints the rule and
+ * Re-derive how many RAM upgrades home has from the game. Home RAM doubles on
+ * every upgrade, so the count is `log2(maxRam / baseRam)`; `baseRam` is the
+ * configured fresh-save size (4 GB in the BN1 fixture). A caller-supplied
+ * counter is never trusted because the module cache survives restarts and the
+ * game is the only durable source of truth (A15).
+ */
+export function homeRamUpgradeCount(ns: Pick<NsPort, "getServerMaxRam">, config: Config): number {
+  const current = ns.getServerMaxRam(HOME_HOST);
+  const base = config.spending.homeRam.baseRam;
+  if (!(base > 0) || !(current >= base)) {
+    return 0;
+  }
+  return Math.max(0, Math.round(Math.log2(current / base)));
+}
+
+/**
+ * Execute one home-RAM upgrade. The cost, balance and upgrade count are all
+ * re-derived from the game before the purchase; a refusal prints the rule and
  * threshold and touches nothing.
  */
-export function purchaseHomeRam(
-  ns: NsPort,
-  config: Config,
-  upgradesPurchased: number,
-): PurchaseOutcome {
+export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
   const balance = ns.getPlayer().money;
   const cost = ns.getUpgradeHomeRamCost();
+  const upgradesPurchased = homeRamUpgradeCount(ns, config);
   const plan = planHomeRamPurchase({ balance, upgradesPurchased, cost, config });
   ns.print(
-    `[purchase] homeRam rule=cap+reserve cap=${config.spending.homeRam.cap} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance}`,
+    `[purchase] homeRam rule=cap+reserve cap=${config.spending.homeRam.cap} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance} upgrades=${upgradesPurchased}`,
   );
   if (!plan.allowed) {
     return { plan, ok: false, balance };

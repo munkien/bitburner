@@ -80,7 +80,7 @@ describe("economy purchasing properties", () => {
       spending: {
         ...base.spending,
         reserve: 0,
-        homeRam: { cap: 2 },
+        homeRam: { ...base.spending.homeRam, cap: 2 },
         cloudServers: { cap: 2 },
       },
     };

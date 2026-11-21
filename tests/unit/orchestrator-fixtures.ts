@@ -86,6 +86,7 @@ export function makeObservation(overrides: Partial<Observation> = {}): Observati
 export function makeConfig(
   overrides: {
     augmentations?: Partial<Config["augmentations"]>;
+    batching?: Partial<Config["batching"]>;
     factions?: Partial<Config["factions"]>;
     spending?: Partial<Config["spending"]>;
     targeting?: Partial<Config["targeting"]>;
@@ -95,6 +96,7 @@ export function makeConfig(
     ...DEFAULTS,
     spending: { ...DEFAULTS.spending, ...overrides.spending },
     targeting: { ...DEFAULTS.targeting, ...overrides.targeting },
+    batching: { ...DEFAULTS.batching, ...overrides.batching },
     factions: { ...DEFAULTS.factions, ...overrides.factions },
     augmentations: { ...DEFAULTS.augmentations, ...overrides.augmentations },
   };

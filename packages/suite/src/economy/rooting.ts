@@ -28,6 +28,12 @@ function portProgram(program: string, price: number, action: PortAction): PortPr
   return { program, price, action };
 }
 
+/**
+ * v3.0.1 `purchaseTor` price. The TOR router is the darkweb prerequisite and
+ * is charged against the same reserve-derived budget as the programs.
+ */
+const DARKWEB_ACCESS_FEE = 200_000;
+
 /** The five v3.0.1 port openers and their darkweb prices, cheapest first. */
 export const PORT_PROGRAMS: readonly PortProgram[] = Object.freeze([
   portProgram("BruteSSH.exe", 500_000, "brutessh"),
@@ -107,7 +113,9 @@ export interface RootingPlan {
 export function planRooting(input: RootingInput): RootingPlan {
   const portPlan = planPortAcquisition(input.owned, input.budget);
   const required = input.target.numOpenPortsRequired;
-  const available = portPlan.openPrograms.length;
+  // Ports already open on the target count toward the requirement. A program
+  // that is neither owned nor affordable is never counted as an opener.
+  const available = portPlan.openPrograms.length + input.target.openPortCount;
   if (input.target.hasAdminRights) {
     return {
       target: input.target.hostname,
@@ -139,7 +147,10 @@ export interface RootingResult {
   readonly target: string;
   readonly opened: readonly string[];
   readonly skipped: readonly string[];
+  readonly purchased: readonly string[];
+  readonly spent: number;
   readonly nuked: boolean;
+  readonly warning?: string;
 }
 
 function openProgram(ns: NsPort, program: PortProgram, target: string): boolean {
@@ -157,30 +168,138 @@ function openProgram(ns: NsPort, program: PortProgram, target: string): boolean 
   }
 }
 
+function parked(
+  ns: NsPort,
+  plan: RootingPlan,
+  opened: readonly string[],
+  skipped: readonly string[],
+  purchased: readonly string[],
+  spent: number,
+  warning: string,
+): RootingResult {
+  ns.print(`[root] ${warning}; budget=${plan.portPlan.budget} spent=${spent}`);
+  return {
+    target: plan.target,
+    opened,
+    skipped,
+    purchased,
+    spent,
+    nuked: false,
+    warning,
+  };
+}
+
 /**
- * Open the planned programs in cheapest order and nuke. Programs that are
- * planned but not actually present on home are reported as skipped rather than
- * silently ignored; nuke is still attempted and its real result is returned.
+ * Acquire only the missing port programs (cheapest first, inside the plan's
+ * reserve-derived budget), re-check `fileExists` after every purchase, open the
+ * programs that are actually present, and nuke only when the target's live
+ * `openPortCount` meets the requirement.
+ *
+ * If the budget is short or a purchase fails, the target is parked with a
+ * warning and neither an opener nor `nuke` is called. A stale plan can never
+ * spend past its budget or nuke without the required ports.
  */
 export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
   if (!plan.canNuke) {
     ns.print(`[root] ${plan.reason}; budget=${plan.portPlan.budget}`);
-    return { target: plan.target, opened: [], skipped: [], nuked: false };
+    return {
+      target: plan.target,
+      opened: [],
+      skipped: [],
+      purchased: [],
+      spent: 0,
+      nuked: false,
+      warning: plan.reason,
+    };
   }
-  if (plan.portsRequired === 0) {
-    const nuked = ns.nuke(plan.target);
-    ns.print(`[root] ${plan.reason}; opened=0 skipped=0 nuked=${nuked}`);
-    return { target: plan.target, opened: [], skipped: [], nuked };
-  }
+
   const opened: string[] = [];
   const skipped: string[] = [];
-  for (const name of plan.portPlan.openPrograms) {
-    const program = PORT_PROGRAMS.find((candidate) => candidate.program === name);
-    if (program === undefined) {
-      continue;
+  const purchased: string[] = [];
+  let spent = 0;
+
+  const live = ns.getServer(plan.target);
+  let availablePorts = live.openPortCount;
+  if (plan.portsRequired === 0 || availablePorts >= plan.portsRequired) {
+    const nuked = ns.nuke(plan.target);
+    ns.print(
+      `[root] ${plan.reason}; opened=0 skipped=0 purchased=0 nuked=${nuked} budget=${plan.portPlan.budget}`,
+    );
+    return {
+      target: plan.target,
+      opened,
+      skipped,
+      purchased,
+      spent,
+      nuked,
+    };
+  }
+
+  const ownedNow = PORT_PROGRAMS.filter((program) => ns.fileExists(program.program));
+  const ownedNames = new Set(ownedNow.map((program) => program.program));
+  let knownPorts = availablePorts + ownedNow.length;
+
+  if (knownPorts < plan.portsRequired) {
+    // The TOR router is the darkweb prerequisite. If it is already owned the
+    // game returns false; that is not an error, so the purchase is attempted
+    // once and program purchases make the real failure visible. A successful
+    // purchase is charged against the same reserve-derived budget.
+    let remaining = Math.max(0, plan.portPlan.budget);
+    if (ns.singularity.purchaseTor()) {
+      remaining -= DARKWEB_ACCESS_FEE;
+      spent += DARKWEB_ACCESS_FEE;
+      if (remaining < 0) {
+        return parked(
+          ns,
+          plan,
+          opened,
+          skipped,
+          purchased,
+          spent,
+          `park ${plan.target}: TOR access fee ${DARKWEB_ACCESS_FEE} exceeds budget ${plan.portPlan.budget}`,
+        );
+      }
     }
+    for (const program of PORT_PROGRAMS) {
+      if (knownPorts >= plan.portsRequired) {
+        break;
+      }
+      if (ownedNames.has(program.program)) {
+        continue;
+      }
+      if (program.price > remaining) {
+        return parked(
+          ns,
+          plan,
+          opened,
+          skipped,
+          purchased,
+          spent,
+          `park ${plan.target}: cannot buy ${program.program} for ${program.price} within remaining budget ${remaining}`,
+        );
+      }
+      const bought = ns.singularity.purchaseProgram(program.program);
+      if (!bought || !ns.fileExists(program.program)) {
+        return parked(
+          ns,
+          plan,
+          opened,
+          skipped,
+          purchased,
+          spent,
+          `park ${plan.target}: purchase of ${program.program} failed`,
+        );
+      }
+      remaining -= program.price;
+      spent += program.price;
+      purchased.push(program.program);
+      ownedNames.add(program.program);
+      knownPorts += 1;
+    }
+  }
+
+  for (const program of PORT_PROGRAMS) {
     if (!ns.fileExists(program.program)) {
-      skipped.push(program.program);
       continue;
     }
     if (openProgram(ns, program, plan.target)) {
@@ -189,9 +308,25 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
       skipped.push(program.program);
     }
   }
+
+  // Re-derive the port count from the game rather than trusting the count of
+  // calls: a program whose port was already open does not add a second port.
+  const afterOpening = ns.getServer(plan.target).openPortCount;
+  if (afterOpening < plan.portsRequired) {
+    return parked(
+      ns,
+      plan,
+      opened,
+      skipped,
+      purchased,
+      spent,
+      `park ${plan.target}: ${afterOpening} open port(s) < ${plan.portsRequired} required`,
+    );
+  }
+
   const nuked = ns.nuke(plan.target);
   ns.print(
-    `[root] ${plan.reason}; opened=${opened.length} skipped=${skipped.length} nuked=${nuked} budget=${plan.portPlan.budget}`,
+    `[root] ${plan.reason}; opened=${opened.length} skipped=${skipped.length} purchased=${purchased.length} spent=${spent} nuked=${nuked} budget=${plan.portPlan.budget}`,
   );
-  return { target: plan.target, opened, skipped, nuked };
+  return { target: plan.target, opened, skipped, purchased, spent, nuked };
 }
