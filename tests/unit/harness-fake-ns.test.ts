@@ -77,20 +77,28 @@ describe("fake NS: implemented behaviour", () => {
       stolen = v;
     });
     await clock.advance(ns.getHackTime("n00dles"));
-    expect(stolen).toBeGreaterThan(0);
-    expect(ns.getServerMoneyAvailable("n00dles")).toBeCloseTo(before - stolen);
-    expect(ns.getPlayer().money).toBeCloseTo(1000 + stolen);
-    expect(ns.getServerSecurityLevel("n00dles")).toBeGreaterThan(1);
+    // 70,000 * 0.004125 per thread * 4 threads = 1,155 exactly.
+    expect(stolen).toBeCloseTo(1_155, 9);
+    expect(ns.getServerMoneyAvailable("n00dles")).toBeCloseTo(before - 1_155, 9);
+    expect(ns.getPlayer().money).toBeCloseTo(2_155, 9);
+    expect(ns.getServerSecurityLevel("n00dles")).toBeCloseTo(1 + 0.002 * 4, 12);
   });
 
-  it("grow multiplies money consistently with growthAnalyze", async () => {
+  it("grow multiplies money exactly by the growth formula", async () => {
     const { ns, clock } = setup();
     ns.nuke("foodnstuff");
     const threads = Math.ceil(ns.growthAnalyze("foodnstuff", 1.2));
     const before = ns.getServerMoneyAvailable("foodnstuff");
     void ns.grow("foodnstuff", { threads });
     await clock.advance(ns.getGrowTime("foodnstuff"));
-    expect(ns.getServerMoneyAvailable("foodnstuff") / before).toBeGreaterThanOrEqual(1.2);
+    // foodnstuff: growth 5, security 3 -> rate min(1.0035, 1 + 0.03/3) = 1.0035, exponent 0.05.
+    const rate = Math.min(1.0035, 1 + 0.03 / 3);
+    const expected = Math.min(
+      ns.getServerMaxMoney("foodnstuff"),
+      (before + threads) * rate ** (threads * 0.05),
+    );
+    expect(ns.getServerMoneyAvailable("foodnstuff")).toBeCloseTo(expected, 3);
+    expect(ns.getServerSecurityLevel("foodnstuff")).toBeCloseTo(3 + 0.004 * threads, 9);
   });
 
   it("exec respects free RAM and records the process", () => {

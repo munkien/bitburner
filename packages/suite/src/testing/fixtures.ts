@@ -46,14 +46,32 @@ export interface FixtureAugmentation {
   prereqs: string[];
 }
 
+/** Provenance for every pinned BN1 value: repository, tag, files and formulas. */
+export interface FixtureSource {
+  repo: string;
+  tag: string;
+  files: string[];
+  derivation: string;
+}
+
+/** A value the game randomizes per save or that is legitimately zero in the source. */
+export interface FixtureUnresolved {
+  field: string;
+  pinned: string | number;
+  sourceRange?: string;
+  reason: string;
+}
+
 export interface Bn1Fixture {
   kind: FixtureKind;
+  source: FixtureSource;
   servers: FixtureServer[];
   player: FixturePlayer;
   home: FixtureHome;
   config: Config;
   factions: FixtureFaction[];
   augmentations: FixtureAugmentation[];
+  unresolved: FixtureUnresolved[];
 }
 
 interface KindOverlay {
@@ -83,11 +101,13 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
   }
   return {
     kind,
+    source: base.source,
     servers: base.servers,
     player,
     home: base.home,
     config,
     factions: base.factions,
     augmentations: base.augmentations,
+    unresolved: base.unresolved,
   };
 }

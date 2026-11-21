@@ -57,6 +57,81 @@ describe("BN1 fixtures", () => {
     }
   });
 
+  it("pins bitburner-src v3.0.1 server values from the documented source", () => {
+    const f = loadBn1Fixture("fresh");
+    expect(f.source.repo).toBe("bitburner-official/bitburner-src");
+    expect(f.source.tag).toBe("v3.0.1");
+    expect(f.source.files).toContain("src/Server/data/servers.ts");
+    expect(f.source.derivation).toContain("maxMoney = 25");
+
+    const server = (name: string) => {
+      const found = f.servers.find((s) => s.hostname === name);
+      expect(found, `${name} must exist`).toBeDefined();
+      return found!;
+    };
+
+    expect(server("n00dles")).toMatchObject({
+      maxMoney: 1_750_000,
+      money: 70_000,
+      growth: 3000,
+      minSecurity: 1,
+      security: 1,
+      requiredHackingLevel: 1,
+      numOpenPortsRequired: 0,
+      maxRam: 4,
+      hackTime: 49_265,
+    });
+    expect(server("foodnstuff")).toMatchObject({
+      maxMoney: 50_000_000,
+      money: 2_000_000,
+      growth: 5,
+      minSecurity: 3,
+      maxRam: 16,
+    });
+    expect(server("sigma-cosmetics")).toMatchObject({
+      maxMoney: 57_500_000,
+      money: 2_300_000,
+      growth: 10,
+      minSecurity: 3,
+      maxRam: 16,
+    });
+    expect(server("joesguns")).toMatchObject({ growth: 20, minSecurity: 5 });
+    expect(server("hong-fang-tea")).toMatchObject({ growth: 20, minSecurity: 5 });
+    expect(server("harakiri-sushi")).toMatchObject({ growth: 40, minSecurity: 5 });
+    expect(server("nectar-net")).toMatchObject({ growth: 25, minSecurity: 7 });
+    // CSEC is a source-zero special server; growth falls back to the game default 1.
+    expect(server("CSEC")).toMatchObject({
+      maxMoney: 0,
+      money: 0,
+      growth: 1,
+      minSecurity: 1,
+      maxRam: 8,
+      requiredHackingLevel: 54,
+      numOpenPortsRequired: 1,
+    });
+
+    for (const s of f.servers) {
+      expect(s.maxRam).toBeGreaterThan(0);
+      expect(Math.log2(s.maxRam) % 1).toBe(0);
+      expect(s.hackTime).toBeGreaterThan(0);
+      expect(s.growth).toBeGreaterThanOrEqual(1);
+      if (s.money > 0) {
+        expect(s.maxMoney).toBe(25 * s.money);
+      }
+      expect(s.security).toBeGreaterThanOrEqual(s.minSecurity);
+    }
+
+    expect(f.unresolved).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          field: "CSEC.requiredHackingLevel",
+          sourceRange: "51-60",
+          pinned: 54,
+        }),
+      ]),
+    );
+  });
+
   it("includes Daedalus and The Red Pill", () => {
     const f = loadBn1Fixture("fresh");
     expect(f.factions.map((x) => x.name)).toContain("Daedalus");

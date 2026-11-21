@@ -54,17 +54,24 @@ const strippedTsParser = {
 
 const C1_RULE = "no-threshold-literals";
 
+// A literal is a C1 violation only when it is compared with, or assigned to, a
+// money/RAM/time/security/rep/cost/price/cap/reserve/threads quantity. Array
+// indices and string keys such as ledger.bitnodes["1"] are ordinary code.
+const THRESHOLD_QUANTITY =
+  /(money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel)/i;
+const ALLOWED_LITERALS = new Set([0, 1, 100]);
+
 const noThresholdLiterals = {
   meta: {
     type: "problem",
     docs: {
       description:
-        "Suite code must not contain bare numeric literals; thresholds come from config.json",
+        "Suite code must not compare or assign bare numeric thresholds; thresholds come from config.json",
     },
     schema: [],
     messages: {
       thresholdLiteral:
-        'Numeric literal "{{value}}" is not allowed in suite code; read the threshold from packages/config-schema instead.',
+        'Numeric literal "{{value}}" is assigned to or compared with a threshold quantity; read it from packages/config-schema instead.',
     },
   },
   create(context) {
@@ -72,9 +79,26 @@ const noThresholdLiterals = {
     if (!filename.replaceAll("\\", "/").includes("/packages/suite/")) {
       return {};
     }
+    const sourceCode = context.sourceCode ?? context.getSourceCode();
+    const mentionsQuantity = (node) => THRESHOLD_QUANTITY.test(sourceCode.getText(node));
     return {
       Literal(node) {
-        if (typeof node.value === "number") {
+        if (typeof node.value !== "number" || ALLOWED_LITERALS.has(node.value)) {
+          return;
+        }
+        const parent = node.parent;
+        let offending = false;
+        if (parent?.type === "BinaryExpression" && /^(?:[<>]=?|===?|!==?)$/.test(parent.operator)) {
+          const other = parent.left === node ? parent.right : parent.left;
+          offending = mentionsQuantity(other);
+        } else if (parent?.type === "AssignmentExpression") {
+          offending = mentionsQuantity(parent.left);
+        } else if (parent?.type === "VariableDeclarator" && parent.init === node) {
+          offending = mentionsQuantity(parent.id);
+        } else if (parent?.type === "Property" && parent.value === node) {
+          offending = mentionsQuantity(parent.key);
+        }
+        if (offending) {
           context.report({
             node,
             messageId: "thresholdLiteral",

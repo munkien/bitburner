@@ -39,14 +39,23 @@ export interface RemoteServerInfo {
 export interface SaveFileResult {
   identifier: string;
   binary: boolean;
-  /** Base64 text of the save bytes when `binary` is true (JSON cannot carry raw bytes). */
+  /**
+   * The save payload. JSON has no byte type: when `binary` is true the game
+   * sends one character per byte (char codes 0-255), not base64. A JSON string
+   * preserves those code points, so the receiver recovers the exact bytes with
+   * `charCodeAt`; base64 would be an invented second encoding the game does not use.
+   */
   save: string;
 }
 
 export interface FakeRemoteApiOptions {
   servers?: RemoteServerInfo[];
-  /** Bytes returned by getSaveFile, as a binary save. */
+  /** Text returned by getSaveFile when the save is not binary. */
+  saveString?: string;
+  /** Bytes returned by getSaveFile when the save is binary. */
   saveBytes?: Uint8Array;
+  /** Whether getSaveFile reports a binary save. Defaults to true. */
+  binary?: boolean;
   /** Per-line RAM cost used by calculateRam. */
   ramPerLine?: number;
 }
@@ -63,6 +72,18 @@ interface RpcRequest {
   id: number | string | null;
   method: string;
   params?: Record<string, unknown>;
+}
+
+type RpcId = number | string | null;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** JSON-RPC ids are strings, numbers or null; anything else is not a usable id. */
+function requestId(body: Record<string, unknown>): RpcId {
+  const id = body["id"];
+  return typeof id === "string" || typeof id === "number" || id === null ? id : null;
 }
 
 class RpcError extends Error {
@@ -109,6 +130,8 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
     { hostname: "home", hasAdminRights: true, purchasedByPlayer: false },
   ];
   const saveBytes = options.saveBytes ?? new Uint8Array([N.one, N.two]);
+  const saveString = options.saveString ?? '{"version":1}';
+  const binary = options.binary ?? true;
   const ramPerLine = options.ramPerLine ?? N.one;
   const store = new Map<string, Map<string, RemoteFile>>();
   let tick = N.fileTimeStart;
@@ -188,22 +211,51 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
     getDefinitionFile: () => DEFINITION_FILE,
     getSaveFile: (): SaveFileResult => ({
       identifier: SAVE_IDENTIFIER,
-      binary: true,
-      save: Buffer.from(saveBytes).toString("base64"),
+      binary,
+      save: binary
+        ? Array.from(saveBytes, (byte) => String.fromCharCode(byte)).join("")
+        : saveString,
     }),
     getAllServers: () => servers.map((s) => ({ ...s })),
   };
 
+  const invalidRequest = (id: RpcId) => ({
+    jsonrpc: N.jsonRpcVersion,
+    id,
+    error: { code: N.jsonRpcInvalidRequest, message: "Invalid Request" },
+  });
+
   const respond = (raw: string): unknown => {
-    let request: RpcRequest;
+    let body: unknown;
     try {
-      request = JSON.parse(raw) as RpcRequest;
+      body = JSON.parse(raw);
     } catch {
+      return invalidRequest(null);
+    }
+    if (!isPlainObject(body)) {
+      // Arrays, null, strings and numbers are valid JSON but not JSON-RPC requests.
+      return invalidRequest(null);
+    }
+    const id = requestId(body);
+    const method = body["method"];
+    if (typeof method !== "string" || method.length === N.zero) {
+      return invalidRequest(id);
+    }
+    const params = body["params"];
+    if (params !== undefined && !isPlainObject(params)) {
       return {
         jsonrpc: N.jsonRpcVersion,
-        id: null,
-        error: { code: N.jsonRpcInvalidRequest, message: "Invalid JSON" },
+        id,
+        error: { code: N.jsonRpcInvalidParams, message: "Invalid params" },
       };
+    }
+    const request: RpcRequest = {
+      jsonrpc: typeof body["jsonrpc"] === "string" ? body["jsonrpc"] : N.jsonRpcVersion,
+      id,
+      method,
+    };
+    if (params !== undefined) {
+      request.params = params;
     }
     try {
       if (!(METHODS as readonly string[]).includes(request.method)) {
@@ -258,6 +310,8 @@ export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRem
 export interface RemoteClient {
   /** Sends one request and resolves its `result`; rejects with the server's error message. */
   call(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  /** Sends a raw text frame and resolves the next reply, including id-less error replies. */
+  sendRaw(payload: string): Promise<Record<string, unknown>>;
   close(): Promise<void>;
 }
 
@@ -266,11 +320,21 @@ export function connectRemoteClient(url: string): Promise<RemoteClient> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url);
     const waiting = new Map<number, (message: Record<string, unknown>) => void>();
+    const rawWaiters: ((message: Record<string, unknown>) => void)[] = [];
     let nextId = N.one;
     socket.on("message", (data) => {
       const message = JSON.parse(String(data)) as Record<string, unknown>;
-      const done = waiting.get(message["id"] as number);
-      waiting.delete(message["id"] as number);
+      const raw = rawWaiters.shift();
+      if (raw) {
+        raw(message);
+        return;
+      }
+      const id = message["id"];
+      if (typeof id !== "number") {
+        return;
+      }
+      const done = waiting.get(id);
+      waiting.delete(id);
       done?.(message);
     });
     socket.once("error", reject);
@@ -288,6 +352,11 @@ export function connectRemoteClient(url: string): Promise<RemoteClient> {
               }
             });
             socket.send(JSON.stringify({ jsonrpc: N.jsonRpcVersion, id, method, params }));
+          }),
+        sendRaw: (payload) =>
+          new Promise((ok) => {
+            rawWaiters.push(ok);
+            socket.send(payload);
           }),
         close: () =>
           new Promise((done) => {

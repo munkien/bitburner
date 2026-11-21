@@ -1,5 +1,17 @@
 {
-  "_note": "BN1 fixture table. Server and augmentation values are approximations of the game's own data tables (hostnames, topology shape and relative magnitudes follow the game). Every value is pinned here as the single source for tests; review against the game's data when a job depends on exact numbers.",
+  "_note": "BN1 fixture table pinned to bitburner-official/bitburner-src v3.0.1. Every server value is source-derived or formula-derived; see source.derivation. Randomized per-save values and source-zero values are recorded in unresolved.",
+  "source": {
+    "repo": "bitburner-official/bitburner-src",
+    "tag": "v3.0.1",
+    "files": [
+      "src/Server/data/servers.ts",
+      "src/Server/data/SpecialServers.ts",
+      "src/Server/Server.ts",
+      "src/Server/ServerHelpers.ts",
+      "src/Hacking.ts"
+    ],
+    "derivation": "moneyAvailable = base moneyAvailable; maxMoney = 25 * base moneyAvailable (Server.ts constructor); minSecurity = max(1, round(hackDifficulty / 3)); maxRam = 2^maxRamExponent; growth = serverGrowth (default 1 when the metadata is 0/omitted, because initForeignServers uses a truthiness check); hackTime = calculateHackingTime in ms at hacking level 1 with security = minSecurity (Hacking.ts). BN1 multipliers are all 1.0."
+  },
   "player": {
     "hacking": 1,
     "money": 1000,
@@ -28,106 +40,106 @@
   "servers": [
     {
       "hostname": "n00dles",
-      "maxMoney": 1100000,
-      "money": 825000,
+      "maxMoney": 1750000,
+      "money": 70000,
       "growth": 3000,
       "minSecurity": 1,
       "security": 1,
       "requiredHackingLevel": 1,
       "numOpenPortsRequired": 0,
       "maxRam": 4,
-      "hackTime": 17000,
+      "hackTime": 49265,
       "neighbors": ["home"]
     },
     {
       "hostname": "foodnstuff",
-      "maxMoney": 2000000,
-      "money": 1500000,
-      "growth": 5000,
+      "maxMoney": 50000000,
+      "money": 2000000,
+      "growth": 5,
       "minSecurity": 3,
       "security": 3,
       "requiredHackingLevel": 1,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 25000,
+      "hackTime": 51471,
       "neighbors": ["home"]
     },
     {
       "hostname": "sigma-cosmetics",
-      "maxMoney": 2300000,
-      "money": 1725000,
-      "growth": 3000,
+      "maxMoney": 57500000,
+      "money": 2300000,
+      "growth": 10,
       "minSecurity": 3,
       "security": 3,
       "requiredHackingLevel": 5,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 30000,
+      "hackTime": 61275,
       "neighbors": ["home", "nectar-net"]
     },
     {
       "hostname": "joesguns",
-      "maxMoney": 2500000,
-      "money": 1875000,
+      "maxMoney": 62500000,
+      "money": 2500000,
       "growth": 20,
       "minSecurity": 5,
       "security": 5,
       "requiredHackingLevel": 10,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 40000,
+      "hackTime": 85784,
       "neighbors": ["home", "CSEC"]
     },
     {
       "hostname": "hong-fang-tea",
-      "maxMoney": 3000000,
-      "money": 2250000,
+      "maxMoney": 75000000,
+      "money": 3000000,
       "growth": 20,
       "minSecurity": 5,
       "security": 5,
       "requiredHackingLevel": 30,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 55000,
+      "hackTime": 159314,
       "neighbors": ["home"]
     },
     {
       "hostname": "harakiri-sushi",
-      "maxMoney": 4000000,
-      "money": 3000000,
+      "maxMoney": 100000000,
+      "money": 4000000,
       "growth": 40,
       "minSecurity": 5,
       "security": 5,
       "requiredHackingLevel": 40,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 60000,
+      "hackTime": 196078,
       "neighbors": ["home"]
     },
     {
       "hostname": "nectar-net",
-      "maxMoney": 2750000,
-      "money": 2062500,
+      "maxMoney": 68750000,
+      "money": 2750000,
       "growth": 25,
-      "minSecurity": 5,
-      "security": 5,
+      "minSecurity": 7,
+      "security": 7,
       "requiredHackingLevel": 20,
       "numOpenPortsRequired": 0,
       "maxRam": 16,
-      "hackTime": 48000,
+      "hackTime": 147059,
       "neighbors": ["sigma-cosmetics"]
     },
     {
       "hostname": "CSEC",
       "maxMoney": 0,
       "money": 0,
-      "growth": 0,
-      "minSecurity": 6,
-      "security": 6,
+      "growth": 1,
+      "minSecurity": 1,
+      "security": 1,
       "requiredHackingLevel": 54,
       "numOpenPortsRequired": 1,
       "maxRam": 8,
-      "hackTime": 80000,
+      "hackTime": 62255,
       "neighbors": ["joesguns"]
     }
   ],
@@ -169,6 +181,24 @@
     },
     { "name": "Embedded Netburner Module", "price": 250000000, "repReq": 15000, "prereqs": [] },
     { "name": "The Red Pill", "price": 0, "repReq": 2500000, "prereqs": [] }
+  ],
+  "unresolved": [
+    {
+      "field": "CSEC.requiredHackingLevel",
+      "pinned": 54,
+      "sourceRange": "51-60",
+      "reason": "servers.ts declares requiredHackingSkill { min: 51, max: 60 }; initForeignServers samples one value per save. 54 is one representative sample."
+    },
+    {
+      "field": "network topology",
+      "pinned": "home linked to six layer-1 servers; sigma-cosmetics <-> nectar-net; joesguns <-> CSEC",
+      "reason": "initForeignServers builds a randomized network from the layer metadata. This is one representative, symmetric sample."
+    },
+    {
+      "field": "CSEC money and growth",
+      "pinned": "money 0, maxMoney 0, growth 1",
+      "reason": "servers.ts declares CSEC moneyAvailable 0 and serverGrowth 0. maxMoney is therefore 25*0 = 0, and initForeignServers skips the falsy 0 growth so Server.ts defaults it to 1. These are source values, not placeholders."
+    }
   ],
   "kinds": {
     "fresh": {},

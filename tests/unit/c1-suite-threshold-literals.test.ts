@@ -21,17 +21,64 @@ function walkTsFiles(dir: string): string[] {
   return out;
 }
 
+/**
+ * Quantity names whose numeric thresholds must come from config. A literal is a
+ * C1 violation only when it is compared with, or assigned to, one of these
+ * quantities — array indices and string keys such as `bitnodes["1"]` are fine.
+ */
+const QUANTITY_TERMS =
+  "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel";
+const QUANTITY = String.raw`[A-Za-z0-9_.$]*(?:${QUANTITY_TERMS})[A-Za-z0-9_.$]*`;
+const NUMBER = String.raw`-?\d+(?:\.\d+)?`;
+const PATTERNS = [
+  // quantity <op> literal, quantity = literal, quantity += literal
+  new RegExp(String.raw`\b${QUANTITY}\s*(?:[<>]=?|===?|!==?|[+\-*/]?=)\s*(${NUMBER})`, "gi"),
+  // literal <op> quantity
+  new RegExp(String.raw`(${NUMBER})\s*(?:[<>]=?|===?|!==?)\s*${QUANTITY}\b`, "gi"),
+  // object literal assignment: { reserve: 5000 }
+  new RegExp(String.raw`\b${QUANTITY}\s*:\s*(${NUMBER})`, "gi"),
+];
+const ALLOWED = new Set(["0", "1", "100"]);
+
+/** Returns the numeric literals in `source` that violate the C1 threshold rule. */
+export function findThresholdLiterals(source: string): string[] {
+  const found: string[] = [];
+  for (const pattern of PATTERNS) {
+    for (const match of source.matchAll(pattern)) {
+      const value = match[1];
+      if (value !== undefined && !ALLOWED.has(value)) {
+        found.push(value);
+      }
+    }
+  }
+  return found;
+}
+
 describe("C1: no bare threshold literals in suite code", () => {
-  it("suite .ts sources contain no numeric literals", () => {
-    const numericLiteral = /\b\d+(\.\d+)?\b/;
+  it("suite .ts sources contain no threshold numeric literals", () => {
     const violations: string[] = [];
     for (const file of walkTsFiles(suiteDir)) {
       const text = readFileSync(file, "utf8");
-      if (numericLiteral.test(text)) {
-        violations.push(file);
+      for (const value of findThresholdLiterals(text)) {
+        violations.push(`${file}: ${value}`);
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  it("fires on a synthetic threshold and ignores ledger keys, indices and allowed constants", () => {
+    expect(findThresholdLiterals("if (config.spending.reserve > 5000) {}")).toEqual(["5000"]);
+    expect(findThresholdLiterals("const ramCap = 32;")).toEqual(["32"]);
+    expect(findThresholdLiterals("if (hackingLevel >= 2500) {}")).toEqual(["2500"]);
+    expect(findThresholdLiterals("threads += 4;")).toEqual(["4"]);
+    expect(findThresholdLiterals("const plan = { reserve: 12 };")).toEqual(["12"]);
+
+    expect(findThresholdLiterals('ledger.bitnodes["1"].status = "complete";')).toEqual([]);
+    expect(findThresholdLiterals("const first = augmentations[1];")).toEqual([]);
+    expect(findThresholdLiterals("if (money > 0) {}")).toEqual([]);
+    expect(findThresholdLiterals("if (items.length > 1) {}")).toEqual([]);
+    expect(findThresholdLiterals("const batchSize = 100;")).toEqual([]);
+    expect(findThresholdLiterals("const index = 2;")).toEqual([]);
   });
 
   it("no comparison of a threshold name against a bare numeric literal", () => {
