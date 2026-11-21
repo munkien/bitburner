@@ -73,6 +73,8 @@ export interface SingularityPort {
 }
 
 export interface NsPort {
+  /** Script arguments for the running script (the game calls main(ns) only). */
+  readonly args: readonly unknown[];
   // Reads. Only observe.ts may call these in the decision path.
   getPlayer(): PlayerInfo;
   getHackingLevel(): number;

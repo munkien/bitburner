@@ -28,6 +28,8 @@ export interface CallRecord {
 
 export interface FakeNsOptions {
   fixture: Bn1Fixture;
+  /** Script args exposed as ns.args (defaults to empty). */
+  args?: readonly unknown[];
   clock?: Clock;
   fs?: HomeFileSystem;
   /** RAM cost per script filename. A script missing from this table is an error, not zero. */
@@ -613,6 +615,7 @@ export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
   cloud: ReturnType<typeof createMethods>["cloud"];
+  args: readonly unknown[];
 };
 
 export interface FakeNsHandle {
@@ -670,6 +673,9 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     get(_target, prop) {
       if (typeof prop === "symbol" || INTROSPECTION.has(prop)) {
         return undefined;
+      }
+      if (prop === "args") {
+        return options.args ?? [];
       }
       if (Object.hasOwn(namespaces, prop)) {
         const existing = namespaceProxies.get(prop);
