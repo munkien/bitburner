@@ -438,6 +438,46 @@ describe("orchestrator decide: port openers and parking", () => {
     expect(withOpener.actions[0]).toMatchObject({ type: "rootServer", target: "CSEC" });
   });
 
+  it("routes the money phase to rooting when missing programs fit the reserve budget", () => {
+    const portGated = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+    });
+    const config = makeConfig({
+      spending: { reserve: 0 },
+      augmentations: { keepReserve: 0 },
+    });
+    const funded = decide(
+      makeObservation({
+        servers: [portGated],
+        // No openers owned yet: the decision must still reach the purchase path.
+        player: { money: 1_000_000, hackingLevel: 1, portOpeners: [] },
+      }),
+      config,
+      createLedger("run", 0),
+    );
+    expect(funded.phase).toBe("money");
+    expect(funded.parked).toBe(false);
+    expect(funded.actions[0]).toMatchObject({
+      type: "rootServer",
+      target: "CSEC",
+      reason: expect.stringMatching(/after buying 1 program/),
+    });
+
+    // Same target, no budget: park instead of emitting an impossible root.
+    const unfunded = decide(
+      makeObservation({
+        servers: [portGated],
+        player: { money: 0, hackingLevel: 1, portOpeners: [] },
+      }),
+      config,
+      createLedger("run", 0),
+    );
+    expect(unfunded.actions[0]).toMatchObject({ type: "idle" });
+    expect(unfunded.parked).toBe(true);
+  });
+
   it("parks in redpill with an idle action when Daedalus offers no Red Pill", () => {
     const observation = makeObservation({
       factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [] })],

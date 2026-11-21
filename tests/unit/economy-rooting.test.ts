@@ -18,7 +18,8 @@ describe("economy rooting", () => {
     const plan = planPortAcquisition([], 2_000_000);
     expect(plan.acquisitions.map((program) => program.program)).toEqual([BRUTE, FTP]);
     expect(plan.spent).toBe(2_000_000);
-    expect(plan.openPrograms).toEqual([BRUTE, FTP]);
+    // Planned buys are an acquisition list, not open programs.
+    expect(plan.openPrograms).toEqual([]);
 
     const pinched = planPortAcquisition([], 1_000_000);
     expect(pinched.acquisitions.map((program) => program.program)).toEqual([BRUTE]);
@@ -60,12 +61,19 @@ describe("economy rooting", () => {
     });
     const poor = planRooting({ target, hackingLevel: 10, owned: [], budget: 1_000_000 });
     expect(poor.canNuke).toBe(false);
-    expect(poor.portsAvailable).toBe(1);
+    expect(poor.acquirable).toBe(false);
+    expect(poor.portsAvailable).toBe(0);
     expect(poor.reason).toMatch(/within budget/);
 
+    // Affordable acquisitions are an acquisition plan, not open ports: the
+    // target is not nukeable until the programs are actually bought.
     const funded = planRooting({ target, hackingLevel: 10, owned: [], budget: 2_000_000 });
-    expect(funded.canNuke).toBe(true);
-    expect(funded.portsAvailable).toBe(2);
+    expect(funded.canNuke).toBe(false);
+    expect(funded.acquirable).toBe(true);
+    expect(funded.rootable).toBe(true);
+    expect(funded.portsAvailable).toBe(0);
+    expect(funded.portPlan.acquisitions.map((program) => program.program)).toEqual([BRUTE, FTP]);
+    expect(funded.reason).toMatch(/after buying 2 program/);
   });
 
   it("parks when the hacking level is below the target's requirement", () => {
@@ -123,9 +131,12 @@ describe("economy rooting", () => {
       numOpenPortsRequired: 2,
     });
     const plan = planRooting({ target, hackingLevel: 10, owned: [], budget: 1_000_000 });
-    expect(plan.portPlan.openPrograms).toEqual([BRUTE]);
-    expect(plan.portsAvailable).toBe(1);
+    expect(plan.portPlan.openPrograms).toEqual([]);
+    expect(plan.portPlan.acquisitions.map((program) => program.program)).toEqual([BRUTE]);
+    expect(plan.portsAvailable).toBe(0);
     expect(plan.canNuke).toBe(false);
+    expect(plan.acquirable).toBe(false);
+    expect(plan.reason).toMatch(/within budget/);
   });
 
   it("calls no opener and no nuke when the budget cannot buy enough ports", () => {
@@ -180,7 +191,8 @@ describe("economy rooting", () => {
     });
     const budget = 1_000_000;
     const plan = planRooting({ target, hackingLevel: 1, owned: [], budget });
-    expect(plan.canNuke).toBe(true);
+    expect(plan.canNuke).toBe(false);
+    expect(plan.rootable).toBe(true);
 
     const result = rootWithPlan(fake.ns, plan);
 
@@ -205,6 +217,69 @@ describe("economy rooting", () => {
     ).toBe(true);
   });
 
+  it("does not double-count an owned opener whose port is already open", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(5_000_000);
+    fake.mutate.giveProgram(BRUTE);
+    // BruteSSH's port is already open on the target: owning it must count once.
+    fake.ns.brutessh("CSEC");
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 2,
+      openPortCount: 1,
+    });
+    const budget = 2_000_000;
+    const plan = planRooting({ target, hackingLevel: 1, owned: [BRUTE], budget });
+    // Owned opener (1) + already-open port (1) covers the two-port gate.
+    expect(plan.canNuke).toBe(true);
+    expect(plan.portsAvailable).toBe(2);
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    expect(result.purchased).toEqual([FTP]);
+    expect(result.nuked).toBe(true);
+    // TOR (200k) + FTPCrack (1.5M) fits the 2M budget; BruteSSH was not re-bought.
+    expect(result.spent).toBe(1_700_000);
+    expect(
+      fake.inspect().servers.find((server) => server.hostname === "CSEC")?.hasAdminRights,
+    ).toBe(true);
+  });
+
+  it("parks on an execution-time budget shortfall after the TOR fee", () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(5_000_000);
+    const target = makeServer({
+      hostname: "CSEC",
+      requiredHackingSkill: 1,
+      numOpenPortsRequired: 1,
+      openPortCount: 0,
+    });
+    const budget = 500_000;
+    const plan = planRooting({ target, hackingLevel: 1, owned: [], budget });
+    // The plan is acquisition-feasible (BruteSSH fits 500k), but not yet
+    // nukeable: `canNuke` never counts unowned programs.
+    expect(plan.canNuke).toBe(false);
+    expect(plan.rootable).toBe(true);
+
+    const result = rootWithPlan(fake.ns, plan);
+
+    expect(result.nuked).toBe(false);
+    expect(result.opened).toEqual([]);
+    expect(result.purchased).toEqual([]);
+    // TOR takes 200k, leaving 300k for a 500k program: park instead of overspend.
+    expect(result.spent).toBe(200_000);
+    expect(result.spent).toBeLessThanOrEqual(budget);
+    expect(result.warning).toMatch(/within remaining budget 300000/);
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).not.toContain("brutessh");
+    expect(methods).not.toContain("nuke");
+    expect(fake.ns.fileExists(BRUTE)).toBe(false);
+    expect(fake.inspect().money).toBe(4_800_000);
+  });
+
   it("parks without opening or nuking when the darkweb purchase fails", () => {
     const fixture = loadBn1Fixture("fresh");
     const fake = createFakeNs({ fixture, scriptRam: {} });
@@ -216,7 +291,8 @@ describe("economy rooting", () => {
     });
     // The plan thinks the budget is ample; the game refuses the purchase.
     const plan = planRooting({ target, hackingLevel: 1, owned: [], budget: 1_000_000 });
-    expect(plan.canNuke).toBe(true);
+    expect(plan.canNuke).toBe(false);
+    expect(plan.rootable).toBe(true);
 
     const result = rootWithPlan(fake.ns, plan);
 

@@ -1,4 +1,5 @@
 import type { Config } from "bitburner4-config-schema";
+import { planRooting, portBudget } from "../economy/rooting";
 import { effectiveReserve, evaluateSpend } from "./budget";
 import { currentCyclePurchases, isBitnodeComplete, isInstalled } from "./ledger";
 import type {
@@ -183,36 +184,40 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
     }
   }
 
+  // Rooting is reachable whenever the target is rootable now *or* becomes
+  // rootable by buying missing darkweb programs inside the reserve-derived
+  // budget. Requiring the openers to be owned already would deadlock the run.
   const rootable = obs.servers
-    .filter(
-      (server) =>
-        !server.hasAdminRights &&
-        obs.player.hackingLevel >= server.requiredHackingSkill &&
-        server.numOpenPortsRequired <= obs.player.portOpeners.length + server.openPortCount,
-    )
+    .filter((server) => !server.hasAdminRights)
+    .map((server) => ({
+      server,
+      plan: planRooting({
+        target: server,
+        hackingLevel: obs.player.hackingLevel,
+        owned: obs.player.portOpeners,
+        budget: portBudget(config, obs.player.money),
+      }),
+    }))
+    .filter(({ plan }) => plan.rootable)
     .sort(
-      (a, b) =>
+      ({ server: a }, { server: b }) =>
         a.requiredHackingSkill - b.requiredHackingSkill ||
         b.moneyMax - a.moneyMax ||
         a.hostname.localeCompare(b.hostname),
     );
   const rootTarget = rootable[0];
   if (rootTarget !== undefined) {
+    const { server, plan } = rootTarget;
+    const reason = `root ${server.hostname}: ${plan.reason}`;
     return decision(
       view,
       phase,
-      [
-        {
-          type: "rootServer",
-          target: rootTarget.hostname,
-          reason: `root ${rootTarget.hostname}: required hacking ${rootTarget.requiredHackingSkill} <= ${obs.player.hackingLevel}`,
-        },
-      ],
+      [{ type: "rootServer", target: server.hostname, reason }],
       nextGoal,
-      `root the cheapest in-level server; ${rootTarget.hostname} needs ${rootTarget.numOpenPortsRequired} port(s)`,
+      `root the cheapest in-level server; ${server.hostname} needs ${server.numOpenPortsRequired} port(s)`,
       [],
       false,
-      rootTarget.hostname,
+      server.hostname,
     );
   }
 

@@ -265,7 +265,99 @@ describe("economy HWGW batch sizing", () => {
 });
 
 describe("economy proto-batcher launcher", () => {
-  it("launches four workers with analyzer-sized threads inside the host's free RAM", () => {
+  it("honors config.batching.ratioTolerance instead of a hardcoded default", () => {
+    const launch = (ratioTolerance: number) => {
+      const fixture = loadBn1Fixture("fresh");
+      fixture.home.maxRam = 64;
+      const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+      for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+        fake.fs.seed(script, `// ${script}`);
+      }
+      fake.ns.nuke("n00dles");
+      fake.mutate.setServer("n00dles", { money: 1_750_000 });
+      const outcome = launchHwgwBatch(
+        fake.ns,
+        makeConfig({ batching: { ratioTolerance } }),
+        { target: "n00dles", phase: "money", reason: `tolerance ${ratioTolerance}` },
+        observe(fake.ns, { now: 0, tick: 0 }),
+      );
+      return { outcome, fake };
+    };
+
+    const strict = launch(DEFAULTS.batching.ratioTolerance);
+    expect(strict.outcome.launched).toBe(1);
+    expect(strict.outcome.plan?.threads.hack).toBe(24);
+    expect(strict.outcome.plan?.threadRatioError).toBe(0);
+
+    // A looser configured tolerance admits a larger, less exact batch. The
+    // difference proves the launcher reads config rather than a literal 0.05.
+    const loose = launch(1);
+    expect(loose.outcome.launched).toBe(1);
+    expect(loose.outcome.plan?.threads.hack).toBe(31);
+    expect(loose.outcome.plan?.threadRatioError).toBeCloseTo(0.6129, 4);
+    expect(loose.outcome.plan?.threadRatioError).toBeGreaterThan(DEFAULTS.batching.ratioTolerance);
+    expect(loose.outcome.plan?.totalRam).toBeLessThanOrEqual(64);
+  });
+
+  it("honors config.batching.stealLimit instead of a hardcoded half", () => {
+    const launch = (stealLimit: number) => {
+      const fixture = loadBn1Fixture("fresh");
+      fixture.home.maxRam = 64;
+      const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+      for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+        fake.fs.seed(script, `// ${script}`);
+      }
+      fake.ns.nuke("n00dles");
+      fake.mutate.setServer("n00dles", { money: 1_750_000 });
+      const outcome = launchHwgwBatch(
+        fake.ns,
+        makeConfig({ batching: { stealLimit } }),
+        { target: "n00dles", phase: "money", reason: `steal ${stealLimit}` },
+        observe(fake.ns, { now: 0, tick: 0 }),
+      );
+      return outcome;
+    };
+
+    const tight = launch(0.01);
+    expect(tight.launched).toBe(1);
+    expect(tight.plan?.threads.hack).toBe(2);
+    const stolen =
+      (tight.plan?.hackFraction ?? Number.POSITIVE_INFINITY) * (tight.plan?.threads.hack ?? 0);
+    expect(stolen).toBeLessThanOrEqual(0.01);
+    // The default 0.5 ceiling would have launched 24 hack threads on this host.
+    expect(launch(DEFAULTS.batching.stealLimit).plan?.threads.hack).toBe(24);
+  });
+
+  it("caps the hack threads at the steal limit with ample RAM", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 1_024;
+    const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000 });
+    const config = makeConfig({ batching: { ratioTolerance: 1, stealLimit: 0.5 } });
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "largest compliant" },
+      observe(fake.ns, { now: 0, tick: 0 }),
+    );
+
+    expect(outcome.launched).toBe(1);
+    const plan = outcome.plan!;
+    const cap = Math.floor(config.batching.stealLimit / plan.hackFraction);
+    expect(plan.threads.hack).toBe(cap);
+    expect(plan.threads.hack).toBe(121);
+    // RAM is ample (234.5 GB of 1024), so the steal ceiling is what stops it.
+    expect(plan.totalRam).toBeLessThanOrEqual(1_024);
+    for (let hack = cap + 1; hack <= cap + 10; hack += 1) {
+      expect(hack * plan.hackFraction).toBeGreaterThan(config.batching.stealLimit);
+    }
+  });
+
+  it("completes one HWGW batch and restores money and security", async () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;
     const fake = createFakeNs({ fixture, clock: createClock(0), scriptRam: { ...WORKER_RAM } });
@@ -347,6 +439,47 @@ describe("economy proto-batcher launcher", () => {
     expect(server.moneyAvailable).toBeLessThanOrEqual(target.moneyMax);
     expect(Math.abs(server.hackDifficulty - target.minDifficulty)).toBeLessThanOrEqual(1e-6);
     expect(fake.inspect().procs).toEqual([]);
+  });
+
+  it("drops money when the hack lands and only restores it after grow", async () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const clock = createClock(0);
+    let fake!: FakeNsHandle;
+    fake = createFakeNs({
+      fixture,
+      clock,
+      scriptRam: { ...WORKER_RAM },
+      onExec: (proc) => runnerFor(fake)(proc),
+    });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
+    const config = makeConfig();
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "mid-flight" },
+      observe(fake.ns, { now: clock.now(), tick: 0 }),
+    );
+    expect(outcome.launched).toBe(1);
+    const plan = outcome.plan!;
+    const longest = Math.max(plan.durations.hack, plan.durations.grow, plan.durations.weaken);
+
+    // Hack finishes first; grow is still one safety margin away and weaken2 is
+    // two margins away. Money must be visibly below max here: a no-op hack
+    // would leave it at max and cannot pass this assertion.
+    await clock.advance(longest + 1);
+    const mid = fake.ns.getServer("n00dles");
+    expect(mid.moneyAvailable).toBeLessThan(1_750_000);
+    expect(mid.moneyAvailable).toBeGreaterThan(0);
+
+    await clock.advance(config.batching.safetyMarginMs * 3 + 1);
+    const restored = fake.ns.getServer("n00dles");
+    expect(restored.moneyAvailable / 1_750_000).toBeGreaterThanOrEqual(0.9999);
+    expect(restored.moneyAvailable).toBeLessThanOrEqual(1_750_000);
   });
 
   it("drives launch delays from the configured safetyMarginMs", () => {
@@ -439,6 +572,44 @@ describe("economy proto-batcher launcher", () => {
     expect(outcome.launched).toBe(0);
     expect(fake.inspect().procs).toEqual([]);
     expect((outcome.warnings ?? []).join(" ")).toMatch(/HWGW|free RAM|fit/i);
+  });
+
+  it("parks a RAM-sufficient plan whose best ratio error exceeds tolerance", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    // An awkward money state makes every exact-thread plan carry a small but
+    // non-zero ratio error, so a near-zero tolerance must park without launching.
+    fake.mutate.setServer("n00dles", { money: 1_234_567 });
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+
+    // Prove RAM is not the blocker: the same plan fits comfortably at 64 GB.
+    const roomy = planHwgwBatch({
+      target: targetOf(observation, "n00dles"),
+      freeRam: 64,
+      workerRam: { hack: 1.75, grow: 1.75, weaken: 1.75 },
+      safetyMarginMs: 5_000,
+      ratioTolerance: 1,
+      stealLimit: DEFAULTS.batching.stealLimit,
+      analyzer: createBatchAnalyzer(fake.ns),
+    });
+    expect(roomy.fits).toBe(true);
+    expect(roomy.totalRam).toBeLessThanOrEqual(64);
+
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      makeConfig({ batching: { ratioTolerance: 1e-12 } }),
+      { target: "n00dles", phase: "money", reason: "over tolerance" },
+      observation,
+    );
+
+    expect(outcome.launched).toBe(0);
+    expect(fake.inspect().procs).toEqual([]);
+    expect((outcome.warnings ?? []).join(" ")).toMatch(/ratioTolerance/);
   });
 
   it("stops launching when maxBatches are already in flight", () => {

@@ -55,7 +55,10 @@ export interface PortPlan {
   readonly owned: readonly string[];
   /** Programs the caller may still need to acquire, in cheapest-first order. */
   readonly acquisitions: readonly PortProgram[];
-  /** Owned plus affordable two-be-acquired programs, cheapest first. */
+  /**
+   * Programs the player already owns, cheapest first. Planned acquisitions are
+   * reported in `acquisitions`; they never inflate this list.
+   */
   readonly openPrograms: readonly string[];
   readonly spent: number;
   readonly budget: number;
@@ -81,9 +84,9 @@ export function planPortAcquisition(owned: readonly string[], budget: number): P
     acquisitions.push(program);
     spent += program.price;
   }
-  const openPrograms = PORT_PROGRAMS.filter(
-    (program) => ownedSet.has(program.program) || acquisitions.includes(program),
-  ).map((program) => program.program);
+  const openPrograms = PORT_PROGRAMS.filter((program) => ownedSet.has(program.program)).map(
+    (program) => program.program,
+  );
   return {
     owned: [...ownedSet].sort((a, b) => a.localeCompare(b)),
     acquisitions,
@@ -102,24 +105,53 @@ export interface RootingInput {
 
 export interface RootingPlan {
   readonly target: string;
+  /**
+   * True only when the ports the player *already* owns cover the requirement.
+   * Unowned, merely-affordable acquisitions never inflate this flag.
+   */
   readonly canNuke: boolean;
+  /**
+   * True when buying the missing programs inside `portPlan.budget` would cover
+   * the requirement. This is the acquisition feasibility flag, separate from
+   * `canNuke`, so callers can never mistake a plan for an already-open target.
+   */
+  readonly acquirable: boolean;
+  /** `canNuke || acquirable`: rooting is possible now or after the planned buys. */
+  readonly rootable: boolean;
   readonly portsRequired: number;
+  /** Owned openers plus ports already open on the target (never planned buys). */
   readonly portsAvailable: number;
   readonly portPlan: PortPlan;
   readonly reason: string;
 }
 
-/** Decide whether the target can be rooted, and with which programs. */
+/** Count the owned port programs, ignoring unknown handles. */
+function countOwnedOpeners(owned: readonly string[]): number {
+  const set = new Set(owned);
+  return PORT_PROGRAMS.filter((program) => set.has(program.program)).length;
+}
+
+/**
+ * Decide whether the target can be rooted, and with which programs.
+ *
+ * `canNuke` deliberately excludes unowned acquisitions: a plan that still
+ * needs a darkweb purchase is not a rooted server. The purchase path is
+ * reported separately through `acquirable`/`portPlan.acquisitions`, and
+ * `rootWithPlan` performs the buys before opening ports.
+ */
 export function planRooting(input: RootingInput): RootingPlan {
   const portPlan = planPortAcquisition(input.owned, input.budget);
   const required = input.target.numOpenPortsRequired;
+  const ownedOpeners = countOwnedOpeners(input.owned);
   // Ports already open on the target count toward the requirement. A program
   // that is neither owned nor affordable is never counted as an opener.
-  const available = portPlan.openPrograms.length + input.target.openPortCount;
+  const available = ownedOpeners + input.target.openPortCount;
   if (input.target.hasAdminRights) {
     return {
       target: input.target.hostname,
       canNuke: true,
+      acquirable: false,
+      rootable: true,
       portsRequired: required,
       portsAvailable: available,
       portPlan,
@@ -128,14 +160,23 @@ export function planRooting(input: RootingInput): RootingPlan {
   }
   const levelOk = input.hackingLevel >= input.target.requiredHackingSkill;
   const canNuke = levelOk && available >= required;
-  const reason = levelOk
-    ? available >= required
-      ? `root ${input.target.hostname}: ${available} port program(s) cover ${required} required, spending ${portPlan.spent}/${portPlan.budget}`
-      : `cannot root ${input.target.hostname}: ${available} port program(s) < ${required} required within budget ${portPlan.budget}`
-    : `cannot root ${input.target.hostname}: hacking ${input.hackingLevel} < ${input.target.requiredHackingSkill}`;
+  // An owned opener whose port is already open is one distinct port, not two;
+  // planned acquisitions each add a distinct port on top of that floor.
+  const distinctWithoutBuys = Math.max(input.target.openPortCount, ownedOpeners);
+  const withBuys = Math.min(required, distinctWithoutBuys + portPlan.acquisitions.length);
+  const acquirable = levelOk && !canNuke && withBuys >= required;
+  const reason = !levelOk
+    ? `cannot root ${input.target.hostname}: hacking ${input.hackingLevel} < ${input.target.requiredHackingSkill}`
+    : canNuke
+      ? `root ${input.target.hostname}: ${available} owned/open port(s) cover ${required} required`
+      : acquirable
+        ? `root ${input.target.hostname} after buying ${portPlan.acquisitions.length} program(s) for ${portPlan.spent}/${portPlan.budget}: ${available} owned/open port(s) < ${required} required`
+        : `cannot root ${input.target.hostname}: ${available} owned/open port(s) < ${required} required within budget ${portPlan.budget}`;
   return {
     target: input.target.hostname,
     canNuke,
+    acquirable,
+    rootable: canNuke || acquirable,
     portsRequired: required,
     portsAvailable: available,
     portPlan,
@@ -200,7 +241,7 @@ function parked(
  * spend past its budget or nuke without the required ports.
  */
 export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
-  if (!plan.canNuke) {
+  if (!plan.rootable) {
     ns.print(`[root] ${plan.reason}; budget=${plan.portPlan.budget}`);
     return {
       target: plan.target,
@@ -219,8 +260,8 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
   let spent = 0;
 
   const live = ns.getServer(plan.target);
-  let availablePorts = live.openPortCount;
-  if (plan.portsRequired === 0 || availablePorts >= plan.portsRequired) {
+  const liveOpenPorts = live.openPortCount;
+  if (plan.portsRequired === 0 || liveOpenPorts >= plan.portsRequired) {
     const nuked = ns.nuke(plan.target);
     ns.print(
       `[root] ${plan.reason}; opened=0 skipped=0 purchased=0 nuked=${nuked} budget=${plan.portPlan.budget}`,
@@ -237,9 +278,13 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
 
   const ownedNow = PORT_PROGRAMS.filter((program) => ns.fileExists(program.program));
   const ownedNames = new Set(ownedNow.map((program) => program.program));
-  let knownPorts = availablePorts + ownedNow.length;
+  // An owned opener whose port is already open is one distinct port, not two.
+  // Re-derive the distinct count from the live target and the owned programs
+  // instead of summing them (which double-counts overlapping ports).
+  const knownPorts = (): number =>
+    Math.min(plan.portsRequired, Math.max(liveOpenPorts, ownedNames.size));
 
-  if (knownPorts < plan.portsRequired) {
+  if (knownPorts() < plan.portsRequired) {
     // The TOR router is the darkweb prerequisite. If it is already owned the
     // game returns false; that is not an error, so the purchase is attempted
     // once and program purchases make the real failure visible. A successful
@@ -261,7 +306,7 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
       }
     }
     for (const program of PORT_PROGRAMS) {
-      if (knownPorts >= plan.portsRequired) {
+      if (knownPorts() >= plan.portsRequired) {
         break;
       }
       if (ownedNames.has(program.program)) {
@@ -294,7 +339,6 @@ export function rootWithPlan(ns: NsPort, plan: RootingPlan): RootingResult {
       spent += program.price;
       purchased.push(program.program);
       ownedNames.add(program.program);
-      knownPorts += 1;
     }
   }
 
