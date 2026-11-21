@@ -5,11 +5,11 @@ import { planRooting, portBudget, rootWithPlan } from "../economy/rooting";
 import {
   DEFAULT_BITNODE,
   persistLedger,
-  recordAugmentationInstall,
   recordAugmentationPurchase,
   recordMilestone,
   markBitnodeComplete,
 } from "./ledger";
+import { installLedgerFirst } from "../progression/augmentations";
 import type {
   Action,
   ActionResult,
@@ -200,36 +200,24 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
     action: Extract<Action, { type: "installAugmentations" }>,
     context: ActionContext,
   ): { result: ActionResult; ledger: Ledger; events: readonly OrchestratorEvent[] } => {
-    const pending = new Set<string>(action.names);
-    for (const name of context.observation.ownedAugmentations) {
-      if (!context.observation.installedAugmentations.includes(name)) {
-        pending.add(name);
-      }
-    }
-    for (const augmentation of context.ledger.augmentations) {
-      if (augmentation.installedAt === null) {
-        pending.add(augmentation.name);
-      }
-    }
-    const names = [...pending].sort((a, b) => a.localeCompare(b));
-    const ledger = recordAugmentationInstall(context.ledger, names, context.now);
-    if (!persistLedger(ns, ledger)) {
+    const outcome = installLedgerFirst(
+      ns,
+      context.observation,
+      context.ledger,
+      action.names,
+      context.now,
+    );
+    if (!outcome.ok) {
       return {
-        result: result(
-          action.type,
-          false,
-          "ledger write failed before install",
-          "refusing to install augmentations without a durable ledger write",
-        ),
+        result: result(action.type, false, outcome.reason, outcome.reason),
         ledger: context.ledger,
         events: [],
       };
     }
-    ns.singularity.installAugmentations();
     return {
-      result: result(action.type, true, `installed ${names.length} augmentation(s)`),
-      ledger,
-      events: [{ type: "augmentationInstalled", names, at: context.now }],
+      result: result(action.type, true, `installed ${outcome.names.length} augmentation(s)`),
+      ledger: outcome.ledger,
+      events: [{ type: "augmentationInstalled", names: outcome.names, at: context.now }],
     };
   };
 

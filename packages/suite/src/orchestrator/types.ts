@@ -9,6 +9,9 @@
 /** The phases defined by spec § 7. `idle` is the "nothing to do" state. */
 export type Phase = "money" | "rep" | "augments" | "redpill" | "worlddaemon" | "idle";
 
+/** Faction work types the game accepts for `workForFaction`. */
+export type WorkType = "hacking" | "field" | "security";
+
 export type RunState = "running" | "failed" | "complete" | "stopped";
 
 /** A snapshot of one server, taken through `getServer`. */
@@ -137,7 +140,7 @@ export type Action =
   | {
       readonly type: "workForFaction";
       readonly faction: string;
-      readonly workType: "hacking";
+      readonly workType: WorkType;
       readonly reason: string;
     }
   | {

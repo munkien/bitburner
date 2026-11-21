@@ -68,4 +68,5 @@ export type {
   RunState,
   ServerObservation,
   Status,
+  WorkType,
 } from "./types";

@@ -1,10 +1,10 @@
 import type { Config } from "bitburner4-config-schema";
 import { planRooting, portBudget } from "../economy/rooting";
+import { planProgression } from "../progression/planner";
 import { effectiveReserve, evaluateSpend } from "./budget";
-import { currentCyclePurchases, isBitnodeComplete, isInstalled } from "./ledger";
+import { isBitnodeComplete, isInstalled } from "./ledger";
 import type {
   Action,
-  AugmentationObservation,
   Decision,
   FactionObservation,
   Observation,
@@ -87,14 +87,6 @@ function pendingAugmentations(view: View): string[] {
   return [...pending].sort((a, b) => a.localeCompare(b));
 }
 
-function cycleCount(view: View): number {
-  const names = new Set(currentCyclePurchases(view.ledger).map((aug) => aug.name));
-  for (const name of pendingAugmentations(view)) {
-    names.add(name);
-  }
-  return names.size;
-}
-
 function installDecision(view: View, phase: Phase, names: readonly string[]): Decision {
   const reason = `install ${names.length} purchased augmentation(s) before buying more`;
   return decision(
@@ -107,17 +99,6 @@ function installDecision(view: View, phase: Phase, names: readonly string[]): De
     false,
     null,
   );
-}
-
-function factionFor(
-  augmentation: AugmentationObservation,
-  factions: readonly FactionObservation[],
-): FactionObservation | undefined {
-  const offered = factions.filter((faction) => augmentation.factions.includes(faction.name));
-  if (offered.length === 0) {
-    return undefined;
-  }
-  return [...offered].sort((a, b) => b.rep - a.rep || a.name.localeCompare(b.name))[0];
 }
 
 function moneyRatio(server: ServerObservation): number {
@@ -263,106 +244,44 @@ function repDecision(
   );
 }
 
-function pickRepFaction(view: View): { faction: FactionObservation; target: number } | undefined {
-  const { config, obs } = view;
-  const invited = new Map(obs.factions.map((faction) => [faction.name, faction]));
-  for (const name of config.factions.priority) {
-    const faction = invited.get(name);
-    if (faction === undefined) {
-      continue;
-    }
-    const target = config.factions.repTargets[name] ?? 0;
-    if (faction.rep < target) {
-      return { faction, target };
-    }
-  }
-  const leftover = obs.factions
-    .filter((faction) => faction.rep < (config.factions.repTargets[faction.name] ?? 0))
-    .sort((a, b) => a.name.localeCompare(b.name))[0];
-  if (leftover !== undefined) {
-    return { faction: leftover, target: config.factions.repTargets[leftover.name] ?? 0 };
-  }
-  return undefined;
-}
-
 /** Money, rep and augmentation routing for the pre-Daedalus part of the run. */
 function progressionDecision(view: View): Decision {
-  const { config, obs } = view;
-  const pending = pendingAugmentations(view);
-  const purchased = cycleCount(view);
-  const cap = config.spending.augmentations.cap;
+  const plan = planProgression(view.obs, view.config, view.ledger);
+  const intent = plan.intent;
 
-  if (pending.length > 0 && purchased >= cap) {
-    return installDecision(view, "augments", pending);
-  }
-
-  for (const name of config.augmentations.priority) {
-    if (name === RED_PILL || view.owned.has(name)) {
-      continue;
-    }
-    const augmentation = obs.augmentations.find((candidate) => candidate.name === name);
-    if (augmentation === undefined) {
-      continue;
-    }
-    if (!augmentation.prerequisites.every((prerequisite) => view.owned.has(prerequisite))) {
-      continue;
-    }
-    const faction = factionFor(augmentation, obs.factions);
-    if (faction === undefined) {
-      continue;
-    }
-    if (faction.rep < augmentation.repRequirement) {
-      return repDecision(
-        view,
-        faction,
-        augmentation.repRequirement,
-        `${name} needs ${augmentation.repRequirement} rep with ${faction.name}; current ${faction.rep}`,
-      );
-    }
-    const spend = evaluateSpend({
-      label: name,
-      balance: obs.player.money,
-      cost: augmentation.price,
-      reserve: effectiveReserve(config),
-    });
-    if (spend.allowed) {
+  switch (intent.kind) {
+    case "install":
+      return installDecision(view, plan.phase, intent.names);
+    case "purchase":
       return decision(
         view,
-        "augments",
+        plan.phase,
         [
           {
             type: "purchaseAugmentation",
-            faction: faction.name,
-            name,
-            price: augmentation.price,
-            reason: spend.reason,
+            faction: intent.faction,
+            name: intent.name,
+            price: intent.price,
+            reason: intent.reason,
           },
         ],
-        `buy ${name}`,
-        spend.reason,
+        plan.nextGoal,
+        intent.reason,
         [],
         false,
-        name,
+        intent.name,
       );
+    case "work": {
+      const faction = view.obs.factions.find((candidate) => candidate.name === intent.faction);
+      if (faction === undefined) {
+        const reason = `faction ${intent.faction} was planned but is absent from the observation`;
+        return idle(view, plan.phase, plan.nextGoal, reason, [reason], true);
+      }
+      return repDecision(view, faction, intent.targetRep, intent.reason, plan.phase);
     }
-    return farmingDecision(view, "money", `afford ${name} at ${augmentation.price}`);
+    case "farm":
+      return farmingDecision(view, plan.phase, plan.nextGoal);
   }
-
-  if (pending.length > 0) {
-    return installDecision(view, "augments", pending);
-  }
-
-  const rep = pickRepFaction(view);
-  if (rep !== undefined) {
-    return repDecision(
-      view,
-      rep.faction,
-      rep.target,
-      `${rep.faction.name} is the highest-priority invited faction below its rep target ${rep.target}`,
-    );
-  }
-
-  return farmingDecision(view, "money", "grow money and hacking until the next gate opens");
 }
 
 function redPillDecision(view: View, daedalus: FactionObservation): Decision {
