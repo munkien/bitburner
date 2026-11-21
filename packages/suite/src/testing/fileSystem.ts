@@ -1,4 +1,4 @@
-import { N } from "./numbers";
+import { N } from "./numbers.ts";
 
 /** The only paths the suite may write: JSON files directly under /data. */
 const WRITABLE = /^\/data\/[^/]+\.json$/;

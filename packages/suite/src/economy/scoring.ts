@@ -11,8 +11,8 @@
  * order would make decisions oscillate between ticks.
  */
 
-import type { Config } from "../config/types";
-import type { ServerObservation } from "../orchestrator/types";
+import type { Config } from "../config/types.ts";
+import type { ServerObservation } from "../orchestrator/types.ts";
 
 export interface ScoringOptions {
   /**

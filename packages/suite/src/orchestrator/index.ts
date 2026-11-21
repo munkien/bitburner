@@ -1,8 +1,8 @@
-export { observe } from "./observe";
-export type { ObserveOptions } from "./observe";
-export { decide } from "./decide";
-export { effectiveReserve, evaluateSpend } from "./budget";
-export type { SpendRequest, SpendDecision } from "./budget";
+export { observe } from "./observe.ts";
+export type { ObserveOptions } from "./observe.ts";
+export { decide } from "./decide.ts";
+export { effectiveReserve, evaluateSpend } from "./budget.ts";
+export type { SpendRequest, SpendDecision } from "./budget.ts";
 export {
   LEDGER_PATH,
   LEDGER_CORRUPT_PATH,
@@ -24,11 +24,11 @@ export {
   markBitnodeComplete,
   isBitnodeComplete,
   isLedger,
-} from "./ledger";
-export type { LedgerLoadOptions, LedgerLoadResult } from "./ledger";
-export { createWatchdog } from "./watchdog";
-export type { Watchdog, WatchdogSnapshot, CrashDecision } from "./watchdog";
-export { createActionExecutor } from "./act";
+} from "./ledger.ts";
+export type { LedgerLoadOptions, LedgerLoadResult } from "./ledger.ts";
+export { createWatchdog } from "./watchdog.ts";
+export type { Watchdog, WatchdogSnapshot, CrashDecision } from "./watchdog.ts";
+export { createActionExecutor } from "./act.ts";
 export type {
   ActionExecutor,
   ActionExecutorOptions,
@@ -38,16 +38,16 @@ export type {
   BatchLaunchContext,
   DestroyContext,
   DestroyWorldDaemon,
-} from "./act";
-export { runTick, tick, runOrchestrator, buildStatus, writeStatus, createRunId } from "./loop";
+} from "./act.ts";
+export { runTick, tick, runOrchestrator, buildStatus, writeStatus, createRunId } from "./loop.ts";
 export type {
   TickContext,
   TickResult,
   PreviousTick,
   RunOrchestratorOptions,
   OrchestratorRun,
-} from "./loop";
-export type { NsPort, PlayerInfo, ServerInfo, LedgerIo, HackOptions } from "./ns";
+} from "./loop.ts";
+export type { NsPort, PlayerInfo, ServerInfo, LedgerIo, HackOptions } from "./ns.ts";
 export type {
   Action,
   ActionResult,
@@ -69,4 +69,4 @@ export type {
   ServerObservation,
   Status,
   WorkType,
-} from "./types";
+} from "./types.ts";

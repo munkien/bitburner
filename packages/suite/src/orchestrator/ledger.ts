@@ -1,5 +1,5 @@
-import type { Ledger, LedgerAugmentation, LedgerBitnode, LedgerMilestone } from "./types";
-import type { LedgerIo } from "./ns";
+import type { Ledger, LedgerAugmentation, LedgerBitnode, LedgerMilestone } from "./types.ts";
+import type { LedgerIo } from "./ns.ts";
 
 export const LEDGER_PATH = "/data/ledger.json";
 export const LEDGER_CORRUPT_PATH = "/data/ledger.corrupt.json";

@@ -62,16 +62,21 @@ function checkImports(files) {
         problems.push(`${path.relative(root, file)} imports "${target}" (not a relative path)`);
         continue;
       }
-      // The in-game loader resolves files, not directories: "./orchestrator" fails
-      // with "Module not found". Require an explicit file segment.
+      // The in-game loader resolves files, not directories, and needs the explicit
+      // extension: "./observe" does not exist, "./observe.ts" does.
       const resolved = path.resolve(path.dirname(file), target);
-      const candidates = [resolved, `${resolved}.ts`];
-      if (candidates.some((candidate) => existsSync(candidate) && statSync(candidate).isFile())) {
+      if (!target.endsWith(".ts") && !target.endsWith(".json")) {
+        problems.push(
+          `${path.relative(root, file)} imports "${target}" without an extension (write "${target}.ts")`,
+        );
+        continue;
+      }
+      if (existsSync(resolved) && statSync(resolved).isFile()) {
         continue;
       }
       if (existsSync(resolved) && statSync(resolved).isDirectory()) {
         problems.push(
-          `${path.relative(root, file)} imports directory "${target}" (write "${target}/index")`,
+          `${path.relative(root, file)} imports directory "${target}" (write "${target}/index.ts")`,
         );
         continue;
       }

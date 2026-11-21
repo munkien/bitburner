@@ -4,10 +4,10 @@
  *
  * Run on `home` after pushing the tree: `run main.ts`
  */
-import { runOrchestrator } from "./orchestrator/index";
-import { DEFAULTS } from "./config/defaults";
-import type { NsPort } from "./orchestrator/ns";
-import type { Config } from "./config/types";
+import { runOrchestrator } from "./orchestrator/index.ts";
+import { DEFAULTS } from "./config/defaults.ts";
+import type { NsPort } from "./orchestrator/ns.ts";
+import type { Config } from "./config/types.ts";
 
 export const CONFIG_PATH = "/data/config.json";
 

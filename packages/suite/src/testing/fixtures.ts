@@ -1,5 +1,5 @@
 import { DEFAULTS } from "bitburner4-config-schema";
-import type { Config } from "../config/types";
+import type { Config } from "../config/types.ts";
 import bn1 from "./data/bn1.json";
 
 export type FixtureKind = "fresh" | "fuzzedBalance" | "crashLoop";

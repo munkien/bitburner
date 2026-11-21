@@ -27,22 +27,22 @@
  * costs and an analyzer port. Only `createBatchLauncher` touches `ns.*`.
  */
 
-import type { Config } from "../config/types";
-import type { BatchLauncher, BatchLaunchContext } from "../orchestrator/act";
-import type { NsPort } from "../orchestrator/ns";
+import type { Config } from "../config/types.ts";
+import type { BatchLauncher, BatchLaunchContext } from "../orchestrator/act.ts";
+import type { NsPort } from "../orchestrator/ns.ts";
 import type {
   BatchLaunchRequest,
   BatchLaunchResult,
   Observation,
   ServerObservation,
-} from "../orchestrator/types";
+} from "../orchestrator/types.ts";
 import {
   GROW_WORKER,
   HACK_WORKER,
   WEAKEN_WORKER,
   WORKER_SCRIPTS,
   isWorkerScript,
-} from "./workers/index";
+} from "./workers/index.ts";
 
 /** One HWGW batch launches hack, weaken, grow, weaken. */
 const PROCS_PER_BATCH = 4;

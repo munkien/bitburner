@@ -4,20 +4,20 @@
  * imperative path that may call `installAugmentations`.
  */
 
-import type { Config } from "../config/types";
-import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
+import type { Config } from "../config/types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
 import {
   currentCyclePurchases,
   persistLedger,
   recordAugmentationInstall,
-} from "../orchestrator/ledger";
-import type { LedgerIo, NsPort } from "../orchestrator/ns";
+} from "../orchestrator/ledger.ts";
+import type { LedgerIo, NsPort } from "../orchestrator/ns.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Ledger,
   Observation,
-} from "../orchestrator/types";
+} from "../orchestrator/types.ts";
 
 export const RED_PILL = "The Red Pill";
 export const DAEDALUS = "Daedalus";

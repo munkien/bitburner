@@ -1,16 +1,16 @@
-import type { Config } from "../config/types";
-import { planRooting, portBudget } from "../economy/rooting";
-import { planProgression } from "../progression/planner";
-import { effectiveReserve } from "./budget";
-import { isBitnodeComplete } from "./ledger";
+import type { Config } from "../config/types.ts";
+import { planRooting, portBudget } from "../economy/rooting.ts";
+import { planProgression } from "../progression/planner.ts";
+import { effectiveReserve } from "./budget.ts";
+import { isBitnodeComplete } from "./ledger.ts";
 import {
   DAEDALUS,
   RED_PILL,
   evaluateDaedalusGate,
   planRedPill,
   redPillInstalled,
-} from "../completion/daedalus";
-import { WORLD_DAEMON, evaluateWorldDaemon } from "../completion/worldDaemon";
+} from "../completion/daedalus.ts";
+import { WORLD_DAEMON, evaluateWorldDaemon } from "../completion/worldDaemon.ts";
 import type {
   Action,
   Decision,
@@ -18,8 +18,8 @@ import type {
   Observation,
   Phase,
   ServerObservation,
-} from "./types";
-import type { Ledger } from "./types";
+} from "./types.ts";
+import type { Ledger } from "./types.ts";
 
 type Thresholds = Readonly<Record<string, number | string | boolean>>;
 

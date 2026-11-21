@@ -11,10 +11,10 @@
  * the same). The plan is pure; `rootWithPlan` performs the game writes.
  */
 
-import type { Config } from "../config/types";
-import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
-import type { NsPort } from "../orchestrator/ns";
-import type { ServerObservation } from "../orchestrator/types";
+import type { Config } from "../config/types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import type { NsPort } from "../orchestrator/ns.ts";
+import type { ServerObservation } from "../orchestrator/types.ts";
 
 export type PortAction = "brutessh" | "ftpcrack" | "relaysmtp" | "httpworm" | "sqlinject";
 

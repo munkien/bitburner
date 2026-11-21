@@ -8,7 +8,7 @@
  * Run this instead of `main.ts` when the bridge is active:
  *   run supervisor.ts
  */
-import type { NsPort } from "./orchestrator/ns";
+import type { NsPort } from "./orchestrator/ns.ts";
 
 export const RESTART_REQUEST_PATH = "/data/restart.request.json";
 export const RESTART_ACK_PATH = "/data/restart.ack.json";

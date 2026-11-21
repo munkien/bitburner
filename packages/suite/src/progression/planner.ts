@@ -7,15 +7,15 @@
  * models the mandatory re-climb after an augmentation reset.
  */
 
-import type { Config } from "../config/types";
-import type { Ledger, Observation, Phase } from "../orchestrator/types";
+import type { Config } from "../config/types.ts";
+import type { Ledger, Observation, Phase } from "../orchestrator/types.ts";
 import {
   augmentationCapReached,
   evaluateNextAugmentation,
   pendingAugmentations,
   planInstall,
-} from "./augmentations";
-import { nextRepTarget, type FactionWorkPlan } from "./factions";
+} from "./augmentations.ts";
+import { nextRepTarget, type FactionWorkPlan } from "./factions.ts";
 
 export type ProgressionIntent =
   | {

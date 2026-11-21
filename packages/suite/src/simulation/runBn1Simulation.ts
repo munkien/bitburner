@@ -1,9 +1,9 @@
-import type { Config } from "../config/types";
-import { runOrchestrator, type BatchLauncher } from "../orchestrator/index";
-import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs";
-import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures";
-import type { Ledger, OrchestratorEvent, Status } from "../orchestrator/types";
-import type { WatchdogSnapshot } from "../orchestrator/watchdog";
+import type { Config } from "../config/types.ts";
+import { runOrchestrator, type BatchLauncher } from "../orchestrator/index.ts";
+import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs.ts";
+import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures.ts";
+import type { Ledger, OrchestratorEvent, Status } from "../orchestrator/types.ts";
+import type { WatchdogSnapshot } from "../orchestrator/watchdog.ts";
 
 /**
  * Headless driver for one BN1 run. Wires the real orchestrator to the fake NS so

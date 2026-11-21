@@ -7,13 +7,13 @@
  * a faction with nothing left to buy.
  */
 
-import type { Config } from "../config/types";
+import type { Config } from "../config/types.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Observation,
   WorkType,
-} from "../orchestrator/types";
+} from "../orchestrator/types.ts";
 
 /** Work types in preference order. Hacking suits a hacking-only suite. */
 export const WORK_TYPE_PREFERENCE: readonly WorkType[] = ["hacking", "field", "security"];

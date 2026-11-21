@@ -1,11 +1,11 @@
-import type { NsPort, ServerInfo } from "./ns";
+import type { NsPort, ServerInfo } from "./ns.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Observation,
   ServerObservation,
   HomeObservation,
-} from "./types";
+} from "./types.ts";
 
 export interface ObserveOptions {
   readonly now?: number;

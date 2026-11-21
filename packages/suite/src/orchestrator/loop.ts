@@ -1,11 +1,11 @@
-import type { Config } from "../config/types";
-import type { NsPort } from "./ns";
-import { observe } from "./observe";
-import { decide } from "./decide";
-import type { ActionExecutor, BatchLauncher, DestroyWorldDaemon } from "./act";
-import { createActionExecutor } from "./act";
-import { LEDGER_PATH, STATUS_PATH, loadLedger, persistLedger, withRunId } from "./ledger";
-import { createWatchdog, type WatchdogSnapshot } from "./watchdog";
+import type { Config } from "../config/types.ts";
+import type { NsPort } from "./ns.ts";
+import { observe } from "./observe.ts";
+import { decide } from "./decide.ts";
+import type { ActionExecutor, BatchLauncher, DestroyWorldDaemon } from "./act.ts";
+import { createActionExecutor } from "./act.ts";
+import { LEDGER_PATH, STATUS_PATH, loadLedger, persistLedger, withRunId } from "./ledger.ts";
+import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
 import type {
   Decision,
   Ledger,
@@ -14,7 +14,7 @@ import type {
   Phase,
   RunState,
   Status,
-} from "./types";
+} from "./types.ts";
 
 export interface PreviousTick {
   readonly money: number;

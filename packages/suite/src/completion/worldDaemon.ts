@@ -3,11 +3,11 @@
  * level floor, run the final hack, and complete BitNode 1 in the ledger.
  */
 
-import { markBitnodeComplete, DEFAULT_BITNODE } from "../orchestrator/ledger";
-import type { NsPort } from "../orchestrator/ns";
-import type { DestroyContext, DestroyOutcome } from "../orchestrator/act";
-import type { Ledger, Observation, ServerObservation } from "../orchestrator/types";
-import gates from "./data/gates";
+import { markBitnodeComplete, DEFAULT_BITNODE } from "../orchestrator/ledger.ts";
+import type { NsPort } from "../orchestrator/ns.ts";
+import type { DestroyContext, DestroyOutcome } from "../orchestrator/act.ts";
+import type { Ledger, Observation, ServerObservation } from "../orchestrator/types.ts";
+import gates from "./data/gates.ts";
 
 export const WORLD_DAEMON: string = gates.worldDaemonHost;
 export const WORLD_DAEMON_HACKING_FLOOR: number = gates.worldDaemonHackingLevel;

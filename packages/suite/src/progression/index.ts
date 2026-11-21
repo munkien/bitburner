@@ -10,8 +10,8 @@ export {
   priorityRank,
   repRemaining,
   repTargetFor,
-} from "./factions";
-export type { FactionWorkPlan, InviteReport, RepGoal } from "./factions";
+} from "./factions.ts";
+export type { FactionWorkPlan, InviteReport, RepGoal } from "./factions.ts";
 export {
   DAEDALUS,
   RED_PILL,
@@ -34,7 +34,7 @@ export {
   planInstall,
   postInstallReset,
   sellerFor,
-} from "./augmentations";
+} from "./augmentations.ts";
 export type {
   AugmentationEvaluation,
   AugmentationEvaluationState,
@@ -44,16 +44,16 @@ export type {
   InstallOutcome,
   PostInstallReset,
   PurchaseStep,
-} from "./augmentations";
+} from "./augmentations.ts";
 export {
   nextPhaseAfterInstall,
   planPostInstallProgression,
   planPostInstallReclimb,
   planProgression,
-} from "./planner";
+} from "./planner.ts";
 export type {
   DroppedField,
   PostInstallReclimbPlan,
   ProgressionIntent,
   ProgressionPlan,
-} from "./planner";
+} from "./planner.ts";

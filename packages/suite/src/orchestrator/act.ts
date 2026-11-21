@@ -1,16 +1,16 @@
-import type { Config } from "../config/types";
-import type { NsPort } from "./ns";
-import { effectiveReserve, evaluateSpend } from "./budget";
-import { planRooting, portBudget, rootWithPlan } from "../economy/rooting";
+import type { Config } from "../config/types.ts";
+import type { NsPort } from "./ns.ts";
+import { effectiveReserve, evaluateSpend } from "./budget.ts";
+import { planRooting, portBudget, rootWithPlan } from "../economy/rooting.ts";
 import {
   DEFAULT_BITNODE,
   persistLedger,
   recordAugmentationPurchase,
   recordMilestone,
-} from "./ledger";
-import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon";
-import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing";
-import { installLedgerFirst } from "../progression/augmentations";
+} from "./ledger.ts";
+import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
+import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
+import { installLedgerFirst } from "../progression/augmentations.ts";
 import type {
   Action,
   ActionResult,
@@ -19,8 +19,8 @@ import type {
   Decision,
   Observation,
   OrchestratorEvent,
-} from "./types";
-import type { Ledger } from "./types";
+} from "./types.ts";
+import type { Ledger } from "./types.ts";
 
 export interface BatchLaunchContext {
   readonly ns: NsPort;

@@ -1,4 +1,4 @@
-import type { Config } from "../config/types";
+import type { Config } from "../config/types.ts";
 
 export interface WatchdogSnapshot {
   readonly state: "running" | "stopped";

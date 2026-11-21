@@ -1,4 +1,4 @@
-import { N } from "./numbers";
+import { N } from "./numbers.ts";
 
 export interface Clock {
   /** Current simulated time in milliseconds. */

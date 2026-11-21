@@ -1,7 +1,7 @@
-import { createClock, type Clock } from "./clock";
-import { createFileSystem, type HomeFileSystem } from "./fileSystem";
-import type { Bn1Fixture } from "./fixtures";
-import { N } from "./numbers";
+import { createClock, type Clock } from "./clock.ts";
+import { createFileSystem, type HomeFileSystem } from "./fileSystem.ts";
+import type { Bn1Fixture } from "./fixtures.ts";
+import { N } from "./numbers.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {

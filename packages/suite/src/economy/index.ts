@@ -5,9 +5,14 @@ export {
   scoreTarget,
   securityExcess,
   bestTarget,
-} from "./scoring";
-export type { ScoringOptions, TargetScore } from "./scoring";
-export { createBatchAnalyzer, createBatchLauncher, launchHwgwBatch, planHwgwBatch } from "./batch";
+} from "./scoring.ts";
+export type { ScoringOptions, TargetScore } from "./scoring.ts";
+export {
+  createBatchAnalyzer,
+  createBatchLauncher,
+  launchHwgwBatch,
+  planHwgwBatch,
+} from "./batch.ts";
 export type {
   BatchAnalyzer,
   BatchDelays,
@@ -17,14 +22,14 @@ export type {
   BatchPlanInput,
   BatchThreads,
   WorkerRam,
-} from "./batch";
+} from "./batch.ts";
 export {
   PORT_PROGRAMS,
   planPortAcquisition,
   planRooting,
   portBudget,
   rootWithPlan,
-} from "./rooting";
+} from "./rooting.ts";
 export type {
   PortAction,
   PortPlan,
@@ -32,7 +37,7 @@ export type {
   RootingInput,
   RootingPlan,
   RootingResult,
-} from "./rooting";
+} from "./rooting.ts";
 export {
   FIRST_CLOUD_SIZE,
   homeRamUpgradeCount,
@@ -41,18 +46,18 @@ export {
   planHomeRamPurchase,
   purchaseHomeRam,
   purchaseNextCloudServer,
-} from "./purchasing";
+} from "./purchasing.ts";
 export type {
   CloudServerPurchaseInput,
   HomeRamPurchaseInput,
   PurchaseKind,
   PurchaseOutcome,
   PurchasePlan,
-} from "./purchasing";
+} from "./purchasing.ts";
 export {
   GROW_WORKER,
   HACK_WORKER,
   WEAKEN_WORKER,
   WORKER_SCRIPTS,
   isWorkerScript,
-} from "./workers/index";
+} from "./workers/index.ts";

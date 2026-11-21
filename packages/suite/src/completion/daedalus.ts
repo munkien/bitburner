@@ -6,16 +6,16 @@
  * by the action executor; this module only says which step is next and why.
  */
 
-import type { Config } from "../config/types";
-import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
-import { isInstalled } from "../orchestrator/ledger";
+import type { Config } from "../config/types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import { isInstalled } from "../orchestrator/ledger.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Ledger,
   Observation,
-} from "../orchestrator/types";
-import gates from "./data/gates";
+} from "../orchestrator/types.ts";
+import gates from "./data/gates.ts";
 
 export const RED_PILL: string = gates.redPill;
 export const DAEDALUS: string = gates.daedalus;

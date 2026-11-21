@@ -7,9 +7,9 @@
  * threshold in the reason. Nothing is clamped silently.
  */
 
-import type { Config } from "../config/types";
-import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
-import type { NsPort } from "../orchestrator/ns";
+import type { Config } from "../config/types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import type { NsPort } from "../orchestrator/ns.ts";
 
 /** First cloud server size. Later servers double this. */
 export const FIRST_CLOUD_SIZE = 8;

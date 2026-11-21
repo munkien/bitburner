@@ -1,6 +1,6 @@
 import { WebSocket, WebSocketServer } from "ws";
 import type { AddressInfo } from "node:net";
-import { N } from "./numbers";
+import { N } from "./numbers.ts";
 
 /** Extensions the game accepts for pushed files: script and text files. */
 const VALID_EXTENSION = /\.(js|jsx|ts|tsx|script|txt|json)$/;

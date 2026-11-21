@@ -6,8 +6,8 @@ export {
   installedAugmentationNames,
   planRedPill,
   redPillInstalled,
-} from "./daedalus";
-export type { DaedalusGate, RedPillStep } from "./daedalus";
+} from "./daedalus.ts";
+export type { DaedalusGate, RedPillStep } from "./daedalus.ts";
 export {
   WORLD_DAEMON,
   WORLD_DAEMON_HACKING_FLOOR,
@@ -15,5 +15,5 @@ export {
   destroyWorldDaemon,
   evaluateWorldDaemon,
   findPath,
-} from "./worldDaemon";
-export type { WorldDaemonState } from "./worldDaemon";
+} from "./worldDaemon.ts";
+export type { WorldDaemonState } from "./worldDaemon.ts";

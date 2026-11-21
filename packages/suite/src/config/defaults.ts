@@ -1,4 +1,4 @@
-import type { Config } from "./types";
+import type { Config } from "./types.ts";
 
 /**
  * In-game baseline configuration. This mirrors `packages/config-schema`'s
