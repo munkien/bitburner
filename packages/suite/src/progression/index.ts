@@ -32,6 +32,7 @@ export {
   pendingAugmentations,
   planAugmentationPurchase,
   planInstall,
+  postInstallReset,
   sellerFor,
 } from "./augmentations";
 export type {
@@ -41,6 +42,7 @@ export type {
   AugmentationPurchaseInput,
   AugmentationPurchasePlan,
   InstallOutcome,
+  PostInstallReset,
   PurchaseStep,
 } from "./augmentations";
 export {

@@ -68,7 +68,11 @@ describe("progression planner", () => {
   });
 
   it("routes to a budgeted purchase when rep and reserve both allow it", () => {
-    const plan = planProgression(cyberSecObservation(), progressionConfig(), createLedger("run", 0));
+    const plan = planProgression(
+      cyberSecObservation(),
+      progressionConfig(),
+      createLedger("run", 0),
+    );
 
     expect(plan.phase).toBe("augments");
     expect(plan.intent).toMatchObject({
@@ -90,6 +94,20 @@ describe("progression planner", () => {
     expect(plan.intent).toEqual({ kind: "farm", reason: expect.any(String) });
     expect(plan.nextGoal).toContain("afford");
     expect(plan.nextGoal).toContain(GEN1);
+  });
+
+  it("refuses to purchase when the cap is reached even with nothing pending", () => {
+    const observation = cyberSecObservation();
+    const ledger = createLedger("run", 0);
+    const config = progressionConfig({
+      spending: { ...makeConfig().spending, reserve: 0, augmentations: { cap: 0 } },
+    });
+
+    const plan = planProgression(observation, config, ledger);
+
+    expect(plan.phase).toBe("money");
+    expect(plan.intent).toMatchObject({ kind: "farm" });
+    expect(plan.reason).toMatch(/cap reached/i);
   });
 
   it("routes to install when the configured augmentation cap is reached", () => {

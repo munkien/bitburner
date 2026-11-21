@@ -72,9 +72,20 @@ export function planProgression(
   ledger: Ledger,
 ): ProgressionPlan {
   const pending = pendingAugmentations(observation, ledger);
+  const capped = augmentationCapReached(observation, ledger, config);
 
-  if (pending.length > 0 && augmentationCapReached(observation, ledger, config)) {
-    return installPlanStep(observation, ledger);
+  if (capped) {
+    if (pending.length > 0) {
+      return installPlanStep(observation, ledger);
+    }
+    const reason = "augmentation cap reached this cycle; refusing to buy more before an install";
+    return {
+      phase: "money",
+      target: null,
+      nextGoal: reason,
+      reason,
+      intent: { kind: "farm", reason },
+    };
   }
 
   const evaluation = evaluateNextAugmentation(observation, config, ledger);

@@ -6,7 +6,11 @@
 
 import type { Config } from "bitburner4-config-schema";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget";
-import { currentCyclePurchases, persistLedger, recordAugmentationInstall } from "../orchestrator/ledger";
+import {
+  currentCyclePurchases,
+  persistLedger,
+  recordAugmentationInstall,
+} from "../orchestrator/ledger";
 import type { LedgerIo, NsPort } from "../orchestrator/ns";
 import type {
   AugmentationObservation,
@@ -66,11 +70,7 @@ export function planAugmentationPurchase(
   };
 }
 
-export type AugmentationEvaluationState =
-  | "purchasable"
-  | "needs-rep"
-  | "unaffordable"
-  | "none";
+export type AugmentationEvaluationState = "purchasable" | "needs-rep" | "unaffordable" | "none";
 
 export interface AugmentationEvaluation {
   readonly state: AugmentationEvaluationState;
@@ -117,9 +117,9 @@ export function evaluateNextAugmentation(
   const faction =
     step.kind === "purchase"
       ? (observation.factions.find((candidate) => candidate.name === step.faction) ?? null)
-      : (augmentation === null
-          ? null
-          : (sellerFor(augmentation, observation.factions) ?? null));
+      : augmentation === null
+        ? null
+        : (sellerFor(augmentation, observation.factions) ?? null);
   const purchase =
     step.kind === "purchase" || step.kind === "needMoney"
       ? planAugmentationPurchase({
@@ -238,7 +238,12 @@ export type PurchaseStep =
       readonly repRequirement: number;
       readonly reason: string;
     }
-  | { readonly kind: "needMoney"; readonly name: string; readonly price: number; readonly reason: string }
+  | {
+      readonly kind: "needMoney";
+      readonly name: string;
+      readonly price: number;
+      readonly reason: string;
+    }
   | { readonly kind: "none"; readonly reason: string };
 
 /**
@@ -331,7 +336,11 @@ export function installLedgerFirst(
 ): InstallOutcome {
   const names = installTargets(requested, observation, ledger);
   if (names.length === 0) {
-    return { ok: false, reason: "nothing to install: all requested augmentations are installed", ledger };
+    return {
+      ok: false,
+      reason: "nothing to install: all requested augmentations are installed",
+      ledger,
+    };
   }
   const next = recordAugmentationInstall(ledger, names, now);
   if (!persistLedger(ns, next)) {
@@ -343,4 +352,26 @@ export function installLedgerFirst(
   }
   ns.singularity.installAugmentations();
   return { ok: true, names, ledger: next };
+}
+
+export interface PostInstallReset {
+  readonly phase: "money";
+  readonly installed: readonly string[];
+  readonly requiresObservation: true;
+  readonly reason: string;
+}
+
+/**
+ * The reset boundary after a successful install. Money, hacking progress,
+ * servers, running scripts and faction reputation are gone; the caller must
+ * observe again and resume in the money phase. Nothing from before the reset
+ * is allowed to survive in memory.
+ */
+export function postInstallReset(names: readonly string[]): PostInstallReset {
+  return {
+    phase: "money",
+    installed: [...new Set(names)].sort((a, b) => a.localeCompare(b)),
+    requiresObservation: true,
+    reason: "augmentation reset: re-derive all game state and resume in the money phase",
+  };
 }
