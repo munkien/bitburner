@@ -7,7 +7,7 @@ import { markBitnodeComplete, DEFAULT_BITNODE } from "../orchestrator/ledger";
 import type { NsPort } from "../orchestrator/ns";
 import type { DestroyContext, DestroyOutcome } from "../orchestrator/act";
 import type { Ledger, Observation, ServerObservation } from "../orchestrator/types";
-import gates from "./data/gates.json";
+import gates from "./data/gates";
 
 export const WORLD_DAEMON: string = gates.worldDaemonHost;
 export const WORLD_DAEMON_HACKING_FLOOR: number = gates.worldDaemonHackingLevel;

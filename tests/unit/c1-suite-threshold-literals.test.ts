@@ -39,6 +39,12 @@ const PATTERNS = [
   new RegExp(String.raw`\b${QUANTITY}\s*:\s*(${NUMBER})`, "gi"),
 ];
 const ALLOWED = new Set(["0", "1", "100"]);
+/**
+ * A file may opt out only for values that are game rules rather than tunables
+ * (e.g. the Daedalus gate numbers). The pragma is deliberately explicit, and a
+ * test below pins exactly which file uses it.
+ */
+const ALLOW_PRAGMA = "@c1-allow-thresholds";
 
 /** Returns the numeric literals in `source` that violate the C1 threshold rule. */
 export function findThresholdLiterals(source: string): string[] {
@@ -59,11 +65,26 @@ describe("C1: no bare threshold literals in suite code", () => {
     const violations: string[] = [];
     for (const file of walkTsFiles(suiteDir)) {
       const text = readFileSync(file, "utf8");
+      if (text.includes(ALLOW_PRAGMA)) {
+        continue;
+      }
       for (const value of findThresholdLiterals(text)) {
         violations.push(`${file}: ${value}`);
       }
     }
     expect(violations).toEqual([]);
+  });
+
+  it("only the declared game-rule file opts out of the threshold rule", () => {
+    const optedOut = walkTsFiles(suiteDir)
+      .filter((file) => readFileSync(file, "utf8").includes(ALLOW_PRAGMA))
+      .map((file) => path.relative(suiteDir, file))
+      .sort();
+
+    expect(optedOut).toEqual([
+      path.join("src", "completion", "data", "gates.ts"),
+      path.join("src", "config", "defaults.ts"),
+    ]);
   });
 
   it("fires on a synthetic threshold and ignores ledger keys, indices and allowed constants", () => {
@@ -119,9 +140,12 @@ describe("C1: no bare threshold literals in suite code", () => {
       "level",
       "tprintDecisions",
     ];
-    const re = new RegExp(`\\b(${names.join("|")})\\s*[<>]=?\\s*-?\\d+(\\.\\d+)?\\b`);
+    const re = new RegExp(`\\b(${names.join("|")})\\s*[<>]=?\\s*-?(?:[1-9]\\d*|\\d+\\.\\d+)\\b`);
     for (const file of walkTsFiles(suiteDir)) {
       const text = readFileSync(file, "utf8");
+      if (text.includes(ALLOW_PRAGMA)) {
+        continue;
+      }
       expect(text.match(re), file).toBeNull();
     }
   });

@@ -15,7 +15,7 @@ import type {
   Ledger,
   Observation,
 } from "../orchestrator/types";
-import gates from "./data/gates.json";
+import gates from "./data/gates";
 
 export const RED_PILL: string = gates.redPill;
 export const DAEDALUS: string = gates.daedalus;

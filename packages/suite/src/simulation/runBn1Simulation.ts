@@ -51,10 +51,13 @@ export interface SimulationResult {
 }
 
 /** Launch a batch against the fixture: money flows to the player, the server refills. */
-function createSimulationLauncher(fake: FakeNsHandle, stats: {
-  launched: number;
-  overBudget: { target: string; ram: number }[];
-}): BatchLauncher {
+function createSimulationLauncher(
+  fake: FakeNsHandle,
+  stats: {
+    launched: number;
+    overBudget: { target: string; ram: number }[];
+  },
+): BatchLauncher {
   return (request) => {
     const server = fake.inspect().servers.find((s) => s.hostname === request.target);
     if (server === undefined) {
@@ -85,10 +88,9 @@ export async function runBn1Simulation(
   if (options.forceUnmockedCall !== undefined) {
     // Resolving a dotted path on the proxy throws UnmockedNsCall for unknown members.
     const path = options.forceUnmockedCall.split(".");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let cursor: any = fake.ns;
+    let cursor: unknown = fake.ns;
     for (const part of path) {
-      cursor = cursor[part];
+      cursor = (cursor as Record<string, unknown>)[part];
     }
     if (typeof cursor === "function") {
       cursor();

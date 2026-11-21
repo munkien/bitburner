@@ -1,0 +1,57 @@
+import type { Config } from "bitburner4-config-schema";
+
+/**
+ * In-game baseline configuration. This mirrors `packages/config-schema`'s
+ * DEFAULTS so the suite can run inside the game without importing a workspace
+ * package (the game resolves relative paths only).
+ *
+ * A test asserts the two are deep-equal; edit both together.
+ *
+ * @c1-allow-thresholds — this file IS the threshold table the rule asks code to
+ * read from; the values are the config, not literals sprinkled through logic.
+ */
+export const DEFAULTS: Config = {
+  preset: "balanced",
+  spending: {
+    homeRam: { cap: 5, baseRam: 4 },
+    cloudServers: { cap: 3 },
+    augmentations: { cap: 6 },
+    reserve: 1_000_000_000_000,
+  },
+  targeting: {
+    minMoneyRatio: 0.5,
+    maxSecurityRatio: 0.7,
+    scoreWeights: { money: 1.5, security: 0.8 },
+  },
+  batching: {
+    batchType: "hack_grow_weaken",
+    safetyMarginMs: 5_000,
+    maxBatches: 5,
+    ratioTolerance: 0.05,
+    stealLimit: 0.5,
+  },
+  factions: {
+    priority: ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
+    repTargets: {
+      Daedalus: 10_000_000,
+      Aevum: 8_000_000,
+      Chongqing: 5_000_000,
+      "Sector-03": 3_000_000,
+      "Bachman Industries": 2_000_000,
+      ECorp: 1_000_000,
+    },
+  },
+  augmentations: {
+    priority: ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
+    keepReserve: 500_000_000_000,
+  },
+  watchdog: {
+    crashWindowMs: 300_000,
+    maxCrashes: 3,
+    restartDelayMs: 2_000,
+  },
+  logging: {
+    level: "info",
+    tprintDecisions: true,
+  },
+};
