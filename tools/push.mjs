@@ -73,7 +73,9 @@ function checkImports(files) {
         );
         continue;
       }
-      problems.push(`${path.relative(root, file)} imports "${target}" which does not resolve to a file`);
+      problems.push(
+        `${path.relative(root, file)} imports "${target}" which does not resolve to a file`,
+      );
     }
   }
   return problems;
