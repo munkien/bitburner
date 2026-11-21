@@ -21,7 +21,7 @@ Scope:
 
 API notes (v3.0.1, verified): `hasWseAccount`, `hasTixApiAccess`, `purchaseWseAccount`, `purchaseTixApi`, `getSymbols`, `getPrice`, `getAskPrice`, `getBidPrice`, `getForecast`, `getVolatility`, `getMaxShares`, `getPurchaseCost`, `getSaleGain`, `getPosition`, `buyStock`, `sellStock`, `buyShort`, `sellShort`, `placeOrder`, `cancelOrder`, `getOrders`, `getConstants`, `nextUpdate`. v3 added the order-book calls; a limit-order strategy can come later.
 
-**Trading policy decided 2026-11-21** — see : opportunity-count-driven position caps that auto-tune, "buy it all" once a single opportunity remains (still bounded by reserve and loss limits), shorts on by default with a durable fallback to long-only, and best-order sizing within caps.
+**Trading policy decided 2026-11-21** — see `stocks-policy.md`: opportunity-count-driven position caps that auto-tune, "buy it all" once a single opportunity remains (still bounded by reserve and loss limits), shorts on by default with a durable fallback to long-only, and best-order sizing within caps.
 
 ## Milestone 2.5 — Bridge and file sync (continue in parallel)
 
