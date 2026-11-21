@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { Config } from "../../packages/config-schema/src/index";
 import { decide } from "../../packages/suite/src/orchestrator/decide";
+import type { Ledger, Observation, Phase } from "../../packages/suite/src/orchestrator/types";
 import {
   createLedger,
   recordAugmentationInstall,
@@ -299,23 +301,111 @@ describe("orchestrator decide: phase postconditions", () => {
 });
 
 describe("orchestrator decide: time independence", () => {
-  it("returns the same decision for identical state at different now/tick values", () => {
-    const base = {
-      servers: [
-        makeServer({
-          hostname: "n00dles",
-          moneyAvailable: 1_750_000,
-          moneyMax: 1_750_000,
-        }),
-      ],
-    };
-    const early = makeObservation({ ...base, now: 1, tick: 0 });
-    const late = makeObservation({ ...base, now: 99_999_999, tick: 4_242 });
-    const config = makeConfig();
-    const ledger = createLedger("run", 0);
+  interface PhaseCase {
+    readonly phase: Phase;
+    readonly observation: Observation;
+    readonly config: Config;
+    readonly ledger: Ledger;
+  }
 
-    expect(decide(late, config, ledger)).toEqual(decide(early, config, ledger));
+  const cyberSecAug = makeAugmentation({
+    name: GEN1,
+    price: 70_000_000,
+    repRequirement: 10_000,
+    factions: ["CyberSec"],
   });
+  const progressionConfig = makeConfig({
+    factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+    augmentations: { priority: [GEN1], keepReserve: 0 },
+  });
+  const augmentConfig = makeConfig({
+    factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+    spending: { reserve: 0 },
+    augmentations: { priority: [GEN1], keepReserve: 0 },
+  });
+  const daedalusObservation = makeObservation({
+    factions: [makeFaction({ name: DAEDALUS, rep: 0, augmentations: [RED_PILL] })],
+    augmentations: [
+      makeAugmentation({
+        name: RED_PILL,
+        price: 0,
+        repRequirement: 2_500_000,
+        factions: [DAEDALUS],
+      }),
+    ],
+  });
+  const worldDaemonLedger = recordAugmentationInstall(createLedger("run", 0), [RED_PILL], NOW);
+  const worldDaemonObservation = makeObservation({
+    player: { money: 0, hackingLevel: 3_000, portOpeners: [] },
+    servers: [
+      makeServer({
+        hostname: WORLD_DAEMON,
+        hasAdminRights: true,
+        requiredHackingSkill: 3_000,
+      }),
+    ],
+    installedAugmentations: [RED_PILL],
+    ownedAugmentations: [RED_PILL],
+  });
+
+  const phaseCases: readonly PhaseCase[] = [
+    {
+      phase: "money",
+      observation: makeObservation(),
+      config: makeConfig(),
+      ledger: createLedger("run", 0),
+    },
+    {
+      phase: "rep",
+      observation: makeObservation({
+        player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
+        factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1] })],
+        augmentations: [cyberSecAug],
+      }),
+      config: progressionConfig,
+      ledger: createLedger("run", 0),
+    },
+    {
+      phase: "augments",
+      observation: makeObservation({
+        player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
+        factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
+        augmentations: [cyberSecAug],
+      }),
+      config: augmentConfig,
+      ledger: createLedger("run", 0),
+    },
+    {
+      phase: "redpill",
+      observation: daedalusObservation,
+      config: makeConfig(),
+      ledger: createLedger("run", 0),
+    },
+    {
+      phase: "worlddaemon",
+      observation: worldDaemonObservation,
+      config: makeConfig(),
+      ledger: worldDaemonLedger,
+    },
+  ];
+
+  for (const phaseCase of phaseCases) {
+    it(`is time independent in the ${phaseCase.phase} phase`, () => {
+      const early = decide(
+        { ...phaseCase.observation, now: 1, tick: 0 },
+        phaseCase.config,
+        phaseCase.ledger,
+      );
+      const late = decide(
+        { ...phaseCase.observation, now: 98_765_432_100, tick: 4_242 },
+        phaseCase.config,
+        phaseCase.ledger,
+      );
+
+      expect(early.phase).toBe(phaseCase.phase);
+      expect(late).toEqual(early);
+    });
+  }
 });
 
 describe("orchestrator decide: port openers and parking", () => {

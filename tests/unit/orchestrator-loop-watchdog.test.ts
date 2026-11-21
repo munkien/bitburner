@@ -10,7 +10,7 @@ import {
 } from "../../packages/suite/src/orchestrator/ledger";
 import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/loop";
 import { createWatchdog } from "../../packages/suite/src/orchestrator/watchdog";
-import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
+import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
 function setup() {
@@ -24,6 +24,23 @@ function batchLauncher(targets: string[]) {
     targets.push(request.target);
     return { launched: 1 };
   };
+}
+
+/** Fails only the durable ledger write, so status.json can still be observed. */
+function failLedgerWritesOnly(ns: FakeNs): FakeNs {
+  return new Proxy(ns, {
+    get(target, prop, receiver) {
+      if (prop === "write") {
+        return (path: string, data: string, mode?: "w" | "a"): void => {
+          if (path === LEDGER_PATH) {
+            throw new Error("simulated ledger write failure");
+          }
+          target.write(path, data, mode);
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  }) as FakeNs;
 }
 
 describe("orchestrator watchdog", () => {
@@ -126,7 +143,7 @@ describe("orchestrator loop", () => {
     });
 
     fake.mutate.setMoney(3_000);
-    await runTick({
+    const second = await runTick({
       ns: fake.ns,
       config: fixture.config,
       ledger: first.ledger,
@@ -148,14 +165,89 @@ describe("orchestrator loop", () => {
       incomePerSec: 2_000,
     });
     expect(typeof status.nextGoal).toBe("string");
-    expect(status.nextGoal).toEqual(expect.any(String));
+    const nextGoal = status.nextGoal as string;
+    expect(nextGoal.trim().length).toBeGreaterThan(0);
+    expect(nextGoal).toBe(second.decision.nextGoal);
+    expect(nextGoal).toMatch(/grow money and hacking|afford|reach|install|locate|destroy|await/);
+    expect(nextGoal).not.toBe("observe");
     expect(status.thresholds).toEqual(
       expect.objectContaining({ reserve: fixture.config.spending.reserve }),
     );
     expect(Array.isArray(status.warnings)).toBe(true);
+    expect(status.warnings).toEqual(second.status.warnings);
     expect((status.warnings as unknown[]).every((warning) => typeof warning === "string")).toBe(
       true,
     );
+  });
+
+  it("writes a parked Daedalus goal and warning to /data/status.json", async () => {
+    const fixture = loadBn1Fixture("fresh");
+    const daedalus = fixture.factions.find((faction) => faction.name === "Daedalus");
+    if (daedalus === undefined) {
+      throw new Error("fixture is missing Daedalus");
+    }
+    // Daedalus invited but offering no Red Pill: the decision must park.
+    daedalus.augmentations = daedalus.augmentations.filter((name) => name !== "The Red Pill");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+
+    const result = await runTick({
+      ns: fake.ns,
+      config: fixture.config,
+      ledger: createLedger("run-parked", 0),
+      runId: "run-parked",
+      tick: 0,
+      now: 4_000,
+      executor,
+    });
+
+    expect(result.decision.phase).toBe("redpill");
+    expect(result.decision.parked).toBe(true);
+    expect(result.decision.nextGoal).toBe("await a Red Pill offer from Daedalus");
+    expect(result.decision.warnings.join(" ")).toMatch(/no observed Red Pill/i);
+
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      phase: string;
+      nextGoal: string;
+      warnings: string[];
+    };
+    expect(status.phase).toBe("redpill");
+    expect(status.nextGoal).toBe(result.decision.nextGoal);
+    expect(status.warnings).toEqual(expect.arrayContaining([...result.decision.warnings]));
+    expect(status.warnings.join(" ")).toMatch(/no observed Red Pill/i);
+  });
+
+  it("writes a refused executor action warning to /data/status.json", async () => {
+    const fixture = loadBn1Fixture("fresh");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
+    expect(fake.ns.singularity.purchaseAugmentation("Daedalus", "The Red Pill")).toBe(true);
+    const ns = failLedgerWritesOnly(fake.ns);
+    const executor = createActionExecutor(ns, { config: fixture.config });
+
+    const result = await runTick({
+      ns,
+      config: fixture.config,
+      ledger: createLedger("run-refused", 0),
+      runId: "run-refused",
+      tick: 0,
+      now: 5_000,
+      executor,
+    });
+
+    expect(result.decision.phase).toBe("redpill");
+    expect(result.decision.actions[0]).toMatchObject({ type: "installAugmentations" });
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.status.warnings.join(" ")).toMatch(/durable ledger write/i);
+
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      nextGoal: string;
+      warnings: string[];
+    };
+    expect(status.nextGoal).toBe(result.decision.nextGoal);
+    expect(status.warnings.join(" ")).toMatch(/durable ledger write/i);
+    expect(fake.inspect().installedAugmentations).toEqual([]);
   });
 
   it("restarts after a crash, then writes a failed status when the budget is exhausted", async () => {

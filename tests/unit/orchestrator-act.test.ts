@@ -180,6 +180,56 @@ describe("orchestrator action executor", () => {
     expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
   });
 
+  it("opens all five port openers in canonical order before nuking", async () => {
+    const { fixture, fake } = setup();
+    const canonical = [
+      "BruteSSH.exe",
+      "FTPCrack.exe",
+      "relaySMTP.exe",
+      "HTTPWorm.exe",
+      "SQLInject.exe",
+    ];
+    for (const program of canonical) {
+      fake.mutate.giveProgram(program);
+    }
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const observation = makeObservation({
+      player: { money: 1_000, hackingLevel: 1, portOpeners: canonical },
+      servers: [
+        {
+          ...makeObservation().servers[0]!,
+          hostname: "CSEC",
+          requiredHackingSkill: 1,
+          numOpenPortsRequired: 5,
+        },
+      ],
+    });
+
+    const result = await executor.execute(
+      decision([{ type: "rootServer", target: "CSEC", reason: "five ports" }], "money"),
+      { observation, ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]?.ok).toBe(true);
+    expect(fake.calls.map((call) => call.method)).toEqual([
+      "brutessh",
+      "ftpcrack",
+      "relaysmtp",
+      "httpworm",
+      "sqlinject",
+      "nuke",
+    ]);
+    expect(fake.calls.map((call) => call.args)).toEqual([
+      ["CSEC"],
+      ["CSEC"],
+      ["CSEC"],
+      ["CSEC"],
+      ["CSEC"],
+      ["CSEC"],
+    ]);
+    expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
+  });
+
   it("refuses a purchase that would breach the configured reserve", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);

@@ -111,6 +111,27 @@ describe("orchestrator observe", () => {
     expect(observation.player.portOpeners).toEqual(["BruteSSH.exe"]);
   });
 
+  it("reports all five port openers in canonical order and excludes Formulas.exe", () => {
+    const { ns, mutate } = setup();
+    const canonical = [
+      "BruteSSH.exe",
+      "FTPCrack.exe",
+      "relaySMTP.exe",
+      "HTTPWorm.exe",
+      "SQLInject.exe",
+    ];
+    mutate.giveProgram("Formulas.exe");
+    // Seed in reverse so the observed order cannot come from the seeding order.
+    for (const program of [...canonical].reverse()) {
+      mutate.giveProgram(program);
+    }
+
+    const observation = observe(ns);
+
+    expect(observation.player.portOpeners).toEqual(canonical);
+    expect(observation.player.portOpeners).not.toContain("Formulas.exe");
+  });
+
   it("gets the player payload without a programs field", () => {
     const { ns } = setup();
     const player = ns.getPlayer() as unknown as Record<string, unknown>;
