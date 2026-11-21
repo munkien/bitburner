@@ -1,0 +1,64 @@
+import { N } from "./numbers";
+
+/** The only paths the suite may write: JSON files directly under /data. */
+const WRITABLE = /^\/data\/[^/]+\.json$/;
+
+export class ForbiddenWriteError extends Error {
+  readonly path: string;
+  constructor(path: string) {
+    super(`Write outside /data/*.json is forbidden: ${path}`);
+    this.name = "ForbiddenWriteError";
+    this.path = path;
+  }
+}
+
+export class ForbiddenDeletionError extends Error {
+  readonly path: string;
+  constructor(path: string) {
+    super(`File deletion is forbidden (Iron Law): ${path}`);
+    this.name = "ForbiddenDeletionError";
+    this.path = path;
+  }
+}
+
+export interface HomeFileSystem {
+  /** Reads a file; a missing file reads as the empty string, as `ns.read` does. */
+  read(path: string): string;
+  /** Writes (mode "w") or appends (mode "a"). Throws ForbiddenWriteError outside /data/*.json. */
+  write(path: string, data: string, mode?: "w" | "a"): void;
+  /** Always throws ForbiddenDeletionError and records the attempt. */
+  rm(path: string): never;
+  exists(path: string): boolean;
+  list(): string[];
+  /**
+   * Setup-only entry for harness code that stands in for the game or the push
+   * tooling (seeding scripts, the Remote API). Never exposed through the fake NS.
+   */
+  seed(path: string, data: string): void;
+  /** Paths for which a deletion was attempted. */
+  deletionAttempts(): string[];
+}
+
+export function createFileSystem(): HomeFileSystem {
+  const files = new Map<string, string>();
+  const attempts: string[] = [];
+  return {
+    read: (path) => files.get(path) ?? "",
+    write(path, data, mode = "w") {
+      if (!WRITABLE.test(path)) {
+        throw new ForbiddenWriteError(path);
+      }
+      files.set(path, mode === "a" ? (files.get(path) ?? "") + data : data);
+    },
+    rm(path) {
+      attempts.push(path);
+      throw new ForbiddenDeletionError(path);
+    },
+    exists: (path) => files.has(path),
+    list: () => [...files.keys()].sort(),
+    seed(path, data) {
+      files.set(path, data);
+    },
+    deletionAttempts: () => attempts.slice(N.zero),
+  };
+}

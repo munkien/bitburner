@@ -12,6 +12,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "integration",
+          include: ["tests/integration/**/*.test.ts"],
+          environment: "node",
+        },
+      },
+      {
+        test: {
           name: "sim",
           include: ["tests/sim/**/*.test.ts"],
           environment: "node",

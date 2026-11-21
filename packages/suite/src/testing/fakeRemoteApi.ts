@@ -1,0 +1,302 @@
+import { WebSocket, WebSocketServer } from "ws";
+import type { AddressInfo } from "node:net";
+import { N } from "./numbers";
+
+/** Extensions the game accepts for pushed files: script and text files. */
+const VALID_EXTENSION = /\.(js|jsx|ts|tsx|script|txt|json)$/;
+/** Static text served for getDefinitionFile. */
+const DEFINITION_FILE = "declare interface NS {}\n";
+const SAVE_IDENTIFIER = "fake-save-identifier";
+
+export const METHODS = [
+  "pushFile",
+  "getFile",
+  "getFileMetadata",
+  "deleteFile",
+  "getFileNames",
+  "getAllFiles",
+  "getAllFileMetadata",
+  "calculateRam",
+  "getDefinitionFile",
+  "getSaveFile",
+  "getAllServers",
+] as const;
+export type RemoteMethod = (typeof METHODS)[number];
+
+export interface FileMetadata {
+  filename: string;
+  atime: string;
+  btime: string;
+  mtime: string;
+}
+
+export interface RemoteServerInfo {
+  hostname: string;
+  hasAdminRights: boolean;
+  purchasedByPlayer: boolean;
+}
+
+export interface SaveFileResult {
+  identifier: string;
+  binary: boolean;
+  /** Base64 text of the save bytes when `binary` is true (JSON cannot carry raw bytes). */
+  save: string;
+}
+
+export interface FakeRemoteApiOptions {
+  servers?: RemoteServerInfo[];
+  /** Bytes returned by getSaveFile, as a binary save. */
+  saveBytes?: Uint8Array;
+  /** Per-line RAM cost used by calculateRam. */
+  ramPerLine?: number;
+}
+
+interface RemoteFile {
+  content: string;
+  atime: string;
+  btime: string;
+  mtime: string;
+}
+
+interface RpcRequest {
+  jsonrpc: string;
+  id: number | string | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+class RpcError extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export interface FakeRemoteApi {
+  /** Starts listening on a loopback ephemeral port and resolves the ws:// URL. */
+  start(): Promise<string>;
+  stop(): Promise<void>;
+  /** Files currently held for `server`, for assertions. */
+  fileNames(server: string): string[];
+}
+
+function stringParam(params: Record<string, unknown> | undefined, key: string): string {
+  const value = params?.[key];
+  if (typeof value !== "string") {
+    throw new RpcError(N.jsonRpcInvalidParams, `Missing or invalid param: ${key}`);
+  }
+  return value;
+}
+
+function checkFilename(filename: string): void {
+  if (!VALID_EXTENSION.test(filename)) {
+    throw new RpcError(
+      N.jsonRpcInvalidParams,
+      `Invalid file extension for ${filename}: expected a script or text file`,
+    );
+  }
+}
+
+/**
+ * A stand-in for the game's Remote API endpoint, speaking JSON-RPC over a
+ * WebSocket. Method names, parameter names and result shapes follow the game's
+ * documented envelopes. The file map below belongs to this simulated game
+ * endpoint only; it is never reachable from the fake NS.
+ */
+export function createFakeRemoteApi(options: FakeRemoteApiOptions = {}): FakeRemoteApi {
+  const servers = options.servers ?? [
+    { hostname: "home", hasAdminRights: true, purchasedByPlayer: false },
+  ];
+  const saveBytes = options.saveBytes ?? new Uint8Array([N.one, N.two]);
+  const ramPerLine = options.ramPerLine ?? N.one;
+  const store = new Map<string, Map<string, RemoteFile>>();
+  let tick = N.fileTimeStart;
+  let wss: WebSocketServer | undefined;
+
+  const filesOf = (server: string): Map<string, RemoteFile> => {
+    if (!servers.some((s) => s.hostname === server)) {
+      throw new RpcError(N.jsonRpcServerError, `Server not found: ${server}`);
+    }
+    let files = store.get(server);
+    if (!files) {
+      files = new Map();
+      store.set(server, files);
+    }
+    return files;
+  };
+  const fileOf = (server: string, filename: string): RemoteFile => {
+    const file = filesOf(server).get(filename);
+    if (!file) {
+      throw new RpcError(N.jsonRpcServerError, `File not found: ${filename} on ${server}`);
+    }
+    return file;
+  };
+  const stamp = (): string => new Date(tick++ * N.thousand).toISOString();
+  const metadata = (filename: string, file: RemoteFile): FileMetadata => ({
+    filename,
+    atime: file.atime,
+    btime: file.btime,
+    mtime: file.mtime,
+  });
+
+  const handlers: Record<RemoteMethod, (params?: Record<string, unknown>) => unknown> = {
+    pushFile(params) {
+      const filename = stringParam(params, "filename");
+      const content = stringParam(params, "content");
+      const files = filesOf(stringParam(params, "server"));
+      checkFilename(filename);
+      const now = stamp();
+      const existing = files.get(filename);
+      files.set(filename, {
+        content,
+        atime: now,
+        btime: existing?.btime ?? now,
+        mtime: now,
+      });
+      return "OK";
+    },
+    getFile: (params) =>
+      fileOf(stringParam(params, "server"), stringParam(params, "filename")).content,
+    getFileMetadata(params) {
+      const filename = stringParam(params, "filename");
+      return metadata(filename, fileOf(stringParam(params, "server"), filename));
+    },
+    deleteFile(params) {
+      const filename = stringParam(params, "filename");
+      const files = filesOf(stringParam(params, "server"));
+      fileOf(stringParam(params, "server"), filename);
+      files.delete(filename);
+      return "OK";
+    },
+    getFileNames: (params) => [...filesOf(stringParam(params, "server")).keys()].sort(),
+    getAllFiles: (params) =>
+      [...filesOf(stringParam(params, "server")).entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([filename, file]) => ({ filename, content: file.content })),
+    getAllFileMetadata: (params) =>
+      [...filesOf(stringParam(params, "server")).entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([filename, file]) => metadata(filename, file)),
+    calculateRam(params) {
+      const content = fileOf(
+        stringParam(params, "server"),
+        stringParam(params, "filename"),
+      ).content;
+      return content.split("\n").filter((line) => line.trim()).length * ramPerLine;
+    },
+    getDefinitionFile: () => DEFINITION_FILE,
+    getSaveFile: (): SaveFileResult => ({
+      identifier: SAVE_IDENTIFIER,
+      binary: true,
+      save: Buffer.from(saveBytes).toString("base64"),
+    }),
+    getAllServers: () => servers.map((s) => ({ ...s })),
+  };
+
+  const respond = (raw: string): unknown => {
+    let request: RpcRequest;
+    try {
+      request = JSON.parse(raw) as RpcRequest;
+    } catch {
+      return {
+        jsonrpc: N.jsonRpcVersion,
+        id: null,
+        error: { code: N.jsonRpcInvalidRequest, message: "Invalid JSON" },
+      };
+    }
+    try {
+      if (!(METHODS as readonly string[]).includes(request.method)) {
+        throw new RpcError(N.jsonRpcMethodNotFound, `Method not found: ${request.method}`);
+      }
+      const result = handlers[request.method as RemoteMethod](request.params);
+      return { jsonrpc: N.jsonRpcVersion, id: request.id, result };
+    } catch (error) {
+      if (!(error instanceof RpcError)) {
+        throw error;
+      }
+      return {
+        jsonrpc: N.jsonRpcVersion,
+        id: request.id,
+        error: { code: error.code, message: error.message },
+      };
+    }
+  };
+
+  return {
+    start: () =>
+      new Promise((resolve, reject) => {
+        const server = new WebSocketServer({ host: N.loopbackHost, port: N.loopbackPort });
+        wss = server;
+        server.on("connection", (socket) => {
+          socket.on("message", (data) => {
+            socket.send(JSON.stringify(respond(String(data))));
+          });
+        });
+        server.once("error", reject);
+        server.once("listening", () => {
+          resolve(`ws://${N.loopbackHost}:${String((server.address() as AddressInfo).port)}`);
+        });
+      }),
+    stop: () =>
+      new Promise((resolve) => {
+        if (!wss) {
+          resolve();
+          return;
+        }
+        for (const client of wss.clients) {
+          client.terminate();
+        }
+        wss.close(() => {
+          resolve();
+        });
+      }),
+    fileNames: (server) => [...filesOf(server).keys()].sort(),
+  };
+}
+
+export interface RemoteClient {
+  /** Sends one request and resolves its `result`; rejects with the server's error message. */
+  call(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  close(): Promise<void>;
+}
+
+/** Minimal test client for the fake endpoint: one in-flight request at a time per id. */
+export function connectRemoteClient(url: string): Promise<RemoteClient> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url);
+    const waiting = new Map<number, (message: Record<string, unknown>) => void>();
+    let nextId = N.one;
+    socket.on("message", (data) => {
+      const message = JSON.parse(String(data)) as Record<string, unknown>;
+      const done = waiting.get(message["id"] as number);
+      waiting.delete(message["id"] as number);
+      done?.(message);
+    });
+    socket.once("error", reject);
+    socket.once("open", () => {
+      resolve({
+        call: (method, params) =>
+          new Promise((ok, fail) => {
+            const id = nextId++;
+            waiting.set(id, (message) => {
+              const error = message["error"] as { code: number; message: string } | undefined;
+              if (error) {
+                fail(Object.assign(new Error(error.message), { code: error.code }));
+              } else {
+                ok(message["result"]);
+              }
+            });
+            socket.send(JSON.stringify({ jsonrpc: N.jsonRpcVersion, id, method, params }));
+          }),
+        close: () =>
+          new Promise((done) => {
+            socket.once("close", () => {
+              done();
+            });
+            socket.close();
+          }),
+      });
+    });
+  });
+}

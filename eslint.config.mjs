@@ -12,7 +12,8 @@
 // (type-checked, requires the TS JavaScript API) is unavailable under TS
 // 7.0.2 in this toolchain.
 
-import { createRequire } from "node:module";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import * as espree from "espree";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
@@ -28,6 +29,28 @@ if (major < 7) {
   }
 }
 const recommendedConfigs = recommended ? [recommended].flat() : [];
+
+// Under TypeScript 7 no typescript-eslint parser is available, so TS sources are
+// parsed by stripping erasable type syntax with Node's built-in stripper (it
+// keeps byte positions) and handing the JavaScript to espree. Suite sources
+// must therefore stay within erasable TypeScript (no enums, no parameter
+// properties). Recorded as a deviation in the F1 journal.
+const strippedTsParser = {
+  meta: { name: "node-strip-types-espree" },
+  parseForESLint(code, options) {
+    const stripped = stripTypeScriptTypes(code, { mode: "strip" });
+    const ast = espree.parse(stripped, {
+      ...options,
+      ecmaVersion: "latest",
+      sourceType: "module",
+      range: true,
+      loc: true,
+      tokens: true,
+      comment: true,
+    });
+    return { ast };
+  },
+};
 
 const C1_RULE = "no-threshold-literals";
 
@@ -46,7 +69,7 @@ const noThresholdLiterals = {
   },
   create(context) {
     const filename = context.filename ?? context.physicalFilename ?? "";
-    if (!filename.startsWith("packages/suite")) {
+    if (!filename.replaceAll("\\", "/").includes("/packages/suite/")) {
       return {};
     }
     return {
@@ -77,6 +100,7 @@ export default [
   ...recommendedConfigs,
   {
     files: ["packages/suite/**/*.ts"],
+    languageOptions: major >= 7 ? { parser: strippedTsParser } : {},
     plugins: {
       local: {
         rules: { [C1_RULE]: noThresholdLiterals },

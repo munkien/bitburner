@@ -1,0 +1,578 @@
+import { createClock, type Clock } from "./clock";
+import { createFileSystem, type HomeFileSystem } from "./fileSystem";
+import type { Bn1Fixture } from "./fixtures";
+import { N } from "./numbers";
+
+/** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
+export class UnmockedNsCall extends Error {
+  readonly method: string;
+  constructor(method: string) {
+    super(`UnmockedNsCall: ns.${method} is not implemented by the fake NS`);
+    this.name = "UnmockedNsCall";
+    this.method = method;
+  }
+}
+
+export interface FakeProcess {
+  pid: number;
+  filename: string;
+  host: string;
+  threads: number;
+  args: unknown[];
+}
+
+export interface CallRecord {
+  method: string;
+  args: unknown[];
+}
+
+export interface FakeNsOptions {
+  fixture: Bn1Fixture;
+  clock?: Clock;
+  fs?: HomeFileSystem;
+  /** RAM cost per script filename. A script missing from this table is an error, not zero. */
+  scriptRam?: Record<string, number>;
+  /** Called after a script is accepted by exec/run; lets a simulation run the worker. */
+  onExec?: (proc: FakeProcess) => void;
+}
+
+interface ServerState {
+  hostname: string;
+  maxMoney: number;
+  money: number;
+  growth: number;
+  minSecurity: number;
+  security: number;
+  requiredHackingLevel: number;
+  numOpenPortsRequired: number;
+  openPortCount: number;
+  maxRam: number;
+  hackTime: number;
+  neighbors: string[];
+  hasAdminRights: boolean;
+  purchasedByPlayer: boolean;
+  files: Map<string, string>;
+}
+
+interface WorkOptions {
+  threads?: number;
+  additionalMsec?: number;
+}
+
+const PORT_OPENERS = {
+  brutessh: "BruteSSH.exe",
+  ftpcrack: "FTPCrack.exe",
+  relaysmtp: "relaySMTP.exe",
+  httpworm: "HTTPWorm.exe",
+  sqlinject: "SQLInject.exe",
+} as const;
+
+const HOME = "home";
+
+function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
+  const { fixture } = options;
+  const clock = options.clock ?? createClock();
+  const fs = options.fs ?? createFileSystem();
+  const scriptRam = options.scriptRam ?? {};
+
+  const startMoney = fixture.player.money;
+  const startHacking = fixture.player.hacking;
+  const player = {
+    money: startMoney,
+    hacking: startHacking,
+    programs: [...fixture.player.programs],
+    multipliers: { ...fixture.player.multipliers },
+  };
+
+  const servers = new Map<string, ServerState>();
+  const addServer = (s: Omit<ServerState, "files" | "openPortCount">): void => {
+    servers.set(s.hostname, { ...s, openPortCount: N.zero, files: new Map() });
+  };
+  addServer({
+    hostname: HOME,
+    maxMoney: N.zero,
+    money: N.zero,
+    growth: N.zero,
+    minSecurity: N.one,
+    security: N.one,
+    requiredHackingLevel: N.one,
+    numOpenPortsRequired: N.zero,
+    maxRam: fixture.home.maxRam,
+    hackTime: N.zero,
+    neighbors: [...fixture.home.neighbors],
+    hasAdminRights: true,
+    purchasedByPlayer: false,
+  });
+  for (const s of fixture.servers) {
+    addServer({
+      ...s,
+      neighbors: [...s.neighbors],
+      hasAdminRights: false,
+      purchasedByPlayer: false,
+    });
+  }
+
+  const procs: FakeProcess[] = [];
+  let nextPid = N.pidStart;
+  const logs: string[] = [];
+  const purchasedAugs: string[] = [];
+  const installedAugs: string[] = [];
+  const factionState = new Map(fixture.factions.map((f) => [f.name, { ...f }]));
+  let working: { faction: string; type: string } | undefined;
+  let workTimer: number | undefined;
+
+  const server = (host: string): ServerState => {
+    const found = servers.get(host);
+    if (!found) {
+      throw new Error(`No such server: ${host}`);
+    }
+    return found;
+  };
+  const faction = (name: string) => {
+    const found = factionState.get(name);
+    if (!found) {
+      throw new Error(`No such faction: ${name}`);
+    }
+    return found;
+  };
+  const augmentation = (name: string) => {
+    const found = fixture.augmentations.find((a) => a.name === name);
+    if (!found) {
+      throw new Error(`No such augmentation: ${name}`);
+    }
+    return found;
+  };
+  const delay = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      clock.schedule(ms, resolve);
+    });
+  const usedRam = (host: string): number =>
+    procs
+      .filter((p) => p.host === host)
+      .reduce((sum, p) => sum + ramOf(p.filename, host) * p.threads, N.zero);
+  const ramOf = (script: string, host: string): number => {
+    if (!Object.hasOwn(scriptRam, script)) {
+      throw new Error(`Harness has no RAM cost for script ${script} (host ${host})`);
+    }
+    return scriptRam[script] as number;
+  };
+  const readFile = (host: string, path: string): string | undefined =>
+    host === HOME ? (fs.exists(path) ? fs.read(path) : undefined) : server(host).files.get(path);
+  const hasFile = (host: string, path: string): boolean => readFile(host, path) !== undefined;
+
+  const hackPercent = (host: string): number => {
+    const s = server(host);
+    const skillShare = (player.hacking - (s.requiredHackingLevel - N.one)) / player.hacking;
+    const share = (((N.hundred - s.security) / N.hundred) * skillShare) / N.hackBalanceFactor;
+    return Math.max(N.zero, share * player.multipliers["hackingMoney"]!);
+  };
+  const growRate = (host: string): number =>
+    Math.min(N.growRateCap, N.one + (N.growBaseRate - N.one) / server(host).security);
+  const growExponent = (host: string): number =>
+    (server(host).growth / N.hundred) * player.multipliers["hackingGrow"]!;
+  const hackTime = (host: string): number => {
+    const s = server(host);
+    return (s.hackTime * s.security) / s.minSecurity / player.multipliers["hackingSpeed"]!;
+  };
+  const assertHackable = (host: string): ServerState => {
+    const s = server(host);
+    if (!s.hasAdminRights) {
+      throw new Error(`No root access on ${host}`);
+    }
+    if (player.hacking < s.requiredHackingLevel) {
+      throw new Error(`Hacking level too low for ${host}`);
+    }
+    return s;
+  };
+
+  const startWorkTimer = (): void => {
+    workTimer = clock.schedule(N.workTickMs, () => {
+      if (!working) {
+        return;
+      }
+      faction(working.faction).rep += N.workRepPerTick * player.multipliers["repGain"]!;
+      startWorkTimer();
+    });
+  };
+
+  const launch = (
+    script: string,
+    host: string,
+    threadsArg: number | { threads?: number } | undefined,
+    args: unknown[],
+  ): number => {
+    const threads = typeof threadsArg === "number" ? threadsArg : (threadsArg?.threads ?? N.one);
+    const target = server(host);
+    if (!hasFile(host, script) || threads < N.one) {
+      return N.zero;
+    }
+    if (usedRam(host) + ramOf(script, host) * threads > target.maxRam) {
+      return N.zero;
+    }
+    const proc: FakeProcess = { pid: nextPid++, filename: script, host, threads, args };
+    procs.push(proc);
+    options.onExec?.(proc);
+    return proc.pid;
+  };
+
+  const openPort = (program: string, host: string): boolean => {
+    if (!player.programs.includes(program)) {
+      throw new Error(`Port opener ${program} is not owned`);
+    }
+    server(host).openPortCount += N.one;
+    return true;
+  };
+
+  const workerThreads = (opts?: WorkOptions): number => opts?.threads ?? N.one;
+  const extra = (opts?: WorkOptions): number => opts?.additionalMsec ?? N.zero;
+
+  const methods = {
+    // --- topology and server queries ---
+    scan: (host: string = HOME): string[] => [...server(host).neighbors],
+    getServer: (host: string = HOME) => {
+      const s = server(host);
+      return {
+        hostname: s.hostname,
+        hasAdminRights: s.hasAdminRights,
+        purchasedByPlayer: s.purchasedByPlayer,
+        moneyAvailable: s.money,
+        moneyMax: s.maxMoney,
+        hackDifficulty: s.security,
+        minDifficulty: s.minSecurity,
+        requiredHackingSkill: s.requiredHackingLevel,
+        numOpenPortsRequired: s.numOpenPortsRequired,
+        openPortCount: s.openPortCount,
+        maxRam: s.maxRam,
+        ramUsed: usedRam(host),
+        cpuCores: host === HOME ? fixture.home.cpuCores : N.one,
+      };
+    },
+    getServerMoneyAvailable: (host: string): number => server(host).money,
+    getServerMaxMoney: (host: string): number => server(host).maxMoney,
+    getServerSecurityLevel: (host: string): number => server(host).security,
+    getServerMinSecurityLevel: (host: string): number => server(host).minSecurity,
+    getServerRequiredHackingLevel: (host: string): number => server(host).requiredHackingLevel,
+    getServerMaxRam: (host: string): number => server(host).maxRam,
+    getServerUsedRam: (host: string): number => usedRam(host),
+    getHackingLevel: (): number => player.hacking,
+    getPlayer: () => ({
+      money: player.money,
+      skills: { hacking: player.hacking },
+      hacking: player.hacking,
+      programs: [...player.programs],
+      mults: { ...player.multipliers },
+    }),
+
+    // --- rooting ---
+    nuke: (host: string): boolean => {
+      const s = server(host);
+      if (s.openPortCount < s.numOpenPortsRequired) {
+        throw new Error(`Not enough open ports on ${host} to nuke`);
+      }
+      s.hasAdminRights = true;
+      return true;
+    },
+    brutessh: (host: string): boolean => openPort(PORT_OPENERS.brutessh, host),
+    ftpcrack: (host: string): boolean => openPort(PORT_OPENERS.ftpcrack, host),
+    relaysmtp: (host: string): boolean => openPort(PORT_OPENERS.relaysmtp, host),
+    httpworm: (host: string): boolean => openPort(PORT_OPENERS.httpworm, host),
+    sqlinject: (host: string): boolean => openPort(PORT_OPENERS.sqlinject, host),
+
+    // --- scripts and processes ---
+    scp: (files: string | string[], destination: string, source: string = HOME): boolean => {
+      const list = typeof files === "string" ? [files] : files;
+      const dest = server(destination);
+      server(source);
+      const contents = list.map((path) => {
+        const content = readFile(source, path);
+        if (content === undefined) {
+          throw new Error(`scp: ${path} does not exist on ${source}`);
+        }
+        return [path, content] as const;
+      });
+      for (const [path, content] of contents) {
+        if (destination === HOME) {
+          fs.seed(path, content);
+        } else {
+          dest.files.set(path, content);
+        }
+      }
+      return true;
+    },
+    exec: (
+      script: string,
+      host: string,
+      threads?: number | { threads?: number },
+      ...args: unknown[]
+    ): number => launch(script, host, threads, args),
+    run: (script: string, threads?: number | { threads?: number }, ...args: unknown[]): number =>
+      launch(script, HOME, threads, args),
+    ps: (host: string = HOME) =>
+      procs
+        .filter((p) => p.host === host)
+        .map((p) => ({ pid: p.pid, filename: p.filename, threads: p.threads, args: [...p.args] })),
+    kill: (pid: number): boolean => {
+      const index = procs.findIndex((p) => p.pid === pid);
+      if (index < N.zero) {
+        return false;
+      }
+      procs.splice(index, N.one);
+      return true;
+    },
+    getScriptRam: (script: string, host: string = HOME): number => ramOf(script, host),
+
+    // --- purchased servers ---
+    purchaseServer: (hostname: string, ram: number): string => {
+      const cost = ram * N.purchasedServerCostPerGb;
+      const owned = [...servers.values()].filter((s) => s.purchasedByPlayer).length;
+      if (
+        servers.has(hostname) ||
+        owned >= N.maxPurchasedServers ||
+        !Number.isInteger(Math.log2(ram)) ||
+        cost > player.money
+      ) {
+        return "";
+      }
+      player.money -= cost;
+      addServer({
+        hostname,
+        maxMoney: N.zero,
+        money: N.zero,
+        growth: N.zero,
+        minSecurity: N.one,
+        security: N.one,
+        requiredHackingLevel: N.one,
+        numOpenPortsRequired: N.zero,
+        maxRam: ram,
+        hackTime: N.zero,
+        neighbors: [HOME],
+        hasAdminRights: true,
+        purchasedByPlayer: true,
+      });
+      server(HOME).neighbors.push(hostname);
+      return hostname;
+    },
+    getPurchasedServers: (): string[] =>
+      [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
+    deleteServer: (hostname: string): boolean => {
+      const s = servers.get(hostname);
+      if (!s?.purchasedByPlayer || procs.some((p) => p.host === hostname)) {
+        return false;
+      }
+      servers.delete(hostname);
+      const home = server(HOME);
+      home.neighbors = home.neighbors.filter((n) => n !== hostname);
+      return true;
+    },
+
+    // --- hacking actions ---
+    hack: async (host: string, opts?: WorkOptions): Promise<number> => {
+      assertHackable(host);
+      await delay(hackTime(host) + extra(opts));
+      const s = server(host);
+      const stolen = Math.min(s.money, s.money * hackPercent(host) * workerThreads(opts));
+      s.money -= stolen;
+      player.money += stolen;
+      s.security += N.hackSecurityPerThread * workerThreads(opts);
+      return stolen;
+    },
+    grow: async (host: string, opts?: WorkOptions): Promise<number> => {
+      assertHackable(host);
+      await delay(hackTime(host) * N.growTimeFactor + extra(opts));
+      const s = server(host);
+      const before = s.money;
+      const threads = workerThreads(opts);
+      s.money = Math.min(
+        s.maxMoney,
+        (before + threads) * growRate(host) ** (threads * growExponent(host)),
+      );
+      s.security += N.growSecurityPerThread * threads;
+      return s.money / Math.max(before, N.one);
+    },
+    weaken: async (host: string, opts?: WorkOptions): Promise<number> => {
+      assertHackable(host);
+      await delay(hackTime(host) * N.weakenTimeFactor + extra(opts));
+      const s = server(host);
+      const reduced = Math.min(s.security - s.minSecurity, N.weakenPerThread * workerThreads(opts));
+      s.security -= reduced;
+      return reduced;
+    },
+    getHackTime: (host: string): number => hackTime(host),
+    getGrowTime: (host: string): number => hackTime(host) * N.growTimeFactor,
+    getWeakenTime: (host: string): number => hackTime(host) * N.weakenTimeFactor,
+    hackAnalyze: (host: string): number => hackPercent(host),
+    hackAnalyzeSecurity: (threads: number): number => N.hackSecurityPerThread * threads,
+    growthAnalyze: (host: string, multiplier: number): number => {
+      if (multiplier < N.one || !server(host).growth) {
+        throw new RangeError(`growthAnalyze: cannot compute for ${host} x${String(multiplier)}`);
+      }
+      return Math.log(multiplier) / (Math.log(growRate(host)) * growExponent(host));
+    },
+    growthAnalyzeSecurity: (threads: number): number => N.growSecurityPerThread * threads,
+    weakenAnalyze: (threads: number): number => N.weakenPerThread * threads,
+
+    // --- files (home only) ---
+    read: (path: string): string => fs.read(path),
+    write: (path: string, data: string, mode?: "w" | "a"): void => {
+      fs.write(path, data, mode);
+    },
+    rm: (path: string): boolean => fs.rm(path),
+    fileExists: (path: string, host: string = HOME): boolean => hasFile(host, path),
+
+    // --- output and time ---
+    tprint: (...args: unknown[]): void => {
+      logs.push(args.map(String).join(" "));
+    },
+    print: (...args: unknown[]): void => {
+      logs.push(args.map(String).join(" "));
+    },
+    sleep: (ms: number): Promise<void> => delay(ms),
+    asleep: (ms: number): Promise<void> => delay(ms),
+
+    // --- factions and augmentations ---
+    getFactionRep: (name: string): number => faction(name).rep,
+    getFactionFavor: (name: string): number => faction(name).favor,
+    workForFaction: (name: string, type: string): boolean => {
+      if (!faction(name).invited) {
+        return false;
+      }
+      if (workTimer !== undefined) {
+        clock.cancel(workTimer);
+      }
+      working = { faction: name, type };
+      startWorkTimer();
+      return true;
+    },
+    getAugmentationsFromFaction: (name: string): string[] => [...faction(name).augmentations],
+    getAugmentationRepReq: (name: string): number => augmentation(name).repReq,
+    getAugmentationPrice: (name: string): number => augmentation(name).price,
+    getAugmentationPrereq: (name: string): string[] => [...augmentation(name).prereqs],
+    purchaseAugmentation: (factionName: string, name: string): boolean => {
+      const f = faction(factionName);
+      const aug = augmentation(name);
+      const owned = [...installedAugs, ...purchasedAugs];
+      if (
+        !f.invited ||
+        !f.augmentations.includes(name) ||
+        owned.includes(name) ||
+        f.rep < aug.repReq ||
+        player.money < aug.price ||
+        !aug.prereqs.every((p) => owned.includes(p))
+      ) {
+        return false;
+      }
+      player.money -= aug.price;
+      purchasedAugs.push(name);
+      return true;
+    },
+    installAugmentations: (callback?: string): void => {
+      installedAugs.push(...purchasedAugs.splice(N.zero));
+      player.money = startMoney;
+      player.hacking = startHacking;
+      procs.splice(N.zero);
+      working = undefined;
+      for (const f of factionState.values()) {
+        f.rep = N.zero;
+      }
+      for (const s of [...servers.values()]) {
+        if (s.purchasedByPlayer) {
+          servers.delete(s.hostname);
+        }
+      }
+      server(HOME).neighbors = [...fixture.home.neighbors];
+      if (callback !== undefined) {
+        launch(callback, HOME, N.one, []);
+      }
+    },
+  };
+
+  const mutate = {
+    setHacking: (level: number): void => {
+      player.hacking = level;
+    },
+    setMoney: (amount: number): void => {
+      player.money = amount;
+    },
+    giveProgram: (program: string): void => {
+      player.programs.push(program);
+    },
+    setFaction: (
+      name: string,
+      patch: { rep?: number; favor?: number; invited?: boolean },
+    ): void => {
+      Object.assign(faction(name), patch);
+    },
+    setServer: (host: string, patch: { money?: number; security?: number }): void => {
+      Object.assign(server(host), patch);
+    },
+  };
+
+  const inspect = () => ({
+    money: player.money,
+    hacking: player.hacking,
+    procs: procs.map((p) => ({ ...p, args: [...p.args] })),
+    logs: [...logs],
+    purchasedAugmentations: [...purchasedAugs],
+    installedAugmentations: [...installedAugs],
+    servers: [...servers.values()].map((s) => ({
+      hostname: s.hostname,
+      money: s.money,
+      security: s.security,
+      hasAdminRights: s.hasAdminRights,
+      purchasedByPlayer: s.purchasedByPlayer,
+      maxRam: s.maxRam,
+    })),
+    factions: [...factionState.values()].map((f) => ({ ...f })),
+  });
+
+  return { methods, mutate, inspect, clock, fs, calls };
+}
+
+export type FakeNs = ReturnType<typeof createMethods>["methods"];
+
+export interface FakeNsHandle {
+  /** NS-shaped proxy. Any member not implemented throws UnmockedNsCall on access. */
+  ns: FakeNs;
+  clock: Clock;
+  fs: HomeFileSystem;
+  /** Every implemented call, in order, recorded before it executes. */
+  calls: readonly CallRecord[];
+  /** Test-only state setters (the game's own progression, which the fake does not simulate). */
+  mutate: ReturnType<typeof createMethods>["mutate"];
+  inspect: ReturnType<typeof createMethods>["inspect"];
+}
+
+/** Probed by promise resolution and test-runner pretty-printers; not NS members. */
+const INTROSPECTION = new Set(["then", "toJSON", "asymmetricMatch", "nodeType", "$$typeof"]);
+
+export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
+  const calls: CallRecord[] = [];
+  const parts = createMethods(options, calls);
+  const methods: Record<string, unknown> = parts.methods;
+  const reject = (prop: string | symbol): never => {
+    throw new UnmockedNsCall(String(prop));
+  };
+  const ns = new Proxy({} as FakeNs, {
+    get(_target, prop) {
+      if (typeof prop === "symbol" || INTROSPECTION.has(prop)) {
+        return undefined;
+      }
+      const member = Object.hasOwn(methods, prop) ? methods[prop] : reject(prop);
+      return (...args: unknown[]): unknown => {
+        calls.push({ method: prop, args });
+        return Reflect.apply(member as (...a: unknown[]) => unknown, undefined, args);
+      };
+    },
+    has: (_target, prop) => typeof prop === "string" && Object.hasOwn(methods, prop),
+    set: (_target, prop) => reject(prop),
+    deleteProperty: (_target, prop) => reject(prop),
+  });
+  return {
+    ns,
+    clock: parts.clock,
+    fs: parts.fs,
+    calls,
+    mutate: parts.mutate,
+    inspect: parts.inspect,
+  };
+}

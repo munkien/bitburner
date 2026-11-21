@@ -1,0 +1,178 @@
+{
+  "_note": "BN1 fixture table. Server and augmentation values are approximations of the game's own data tables (hostnames, topology shape and relative magnitudes follow the game). Every value is pinned here as the single source for tests; review against the game's data when a job depends on exact numbers.",
+  "player": {
+    "hacking": 1,
+    "money": 1000,
+    "programs": [],
+    "multipliers": {
+      "hacking": 1,
+      "hackingMoney": 1,
+      "hackingGrow": 1,
+      "hackingSpeed": 1,
+      "repGain": 1
+    }
+  },
+  "home": {
+    "hostname": "home",
+    "maxRam": 4,
+    "cpuCores": 1,
+    "neighbors": [
+      "n00dles",
+      "foodnstuff",
+      "sigma-cosmetics",
+      "joesguns",
+      "hong-fang-tea",
+      "harakiri-sushi"
+    ]
+  },
+  "servers": [
+    {
+      "hostname": "n00dles",
+      "maxMoney": 1100000,
+      "money": 825000,
+      "growth": 3000,
+      "minSecurity": 1,
+      "security": 1,
+      "requiredHackingLevel": 1,
+      "numOpenPortsRequired": 0,
+      "maxRam": 4,
+      "hackTime": 17000,
+      "neighbors": ["home"]
+    },
+    {
+      "hostname": "foodnstuff",
+      "maxMoney": 2000000,
+      "money": 1500000,
+      "growth": 5000,
+      "minSecurity": 3,
+      "security": 3,
+      "requiredHackingLevel": 1,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 25000,
+      "neighbors": ["home"]
+    },
+    {
+      "hostname": "sigma-cosmetics",
+      "maxMoney": 2300000,
+      "money": 1725000,
+      "growth": 3000,
+      "minSecurity": 3,
+      "security": 3,
+      "requiredHackingLevel": 5,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 30000,
+      "neighbors": ["home", "nectar-net"]
+    },
+    {
+      "hostname": "joesguns",
+      "maxMoney": 2500000,
+      "money": 1875000,
+      "growth": 20,
+      "minSecurity": 5,
+      "security": 5,
+      "requiredHackingLevel": 10,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 40000,
+      "neighbors": ["home", "CSEC"]
+    },
+    {
+      "hostname": "hong-fang-tea",
+      "maxMoney": 3000000,
+      "money": 2250000,
+      "growth": 20,
+      "minSecurity": 5,
+      "security": 5,
+      "requiredHackingLevel": 30,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 55000,
+      "neighbors": ["home"]
+    },
+    {
+      "hostname": "harakiri-sushi",
+      "maxMoney": 4000000,
+      "money": 3000000,
+      "growth": 40,
+      "minSecurity": 5,
+      "security": 5,
+      "requiredHackingLevel": 40,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 60000,
+      "neighbors": ["home"]
+    },
+    {
+      "hostname": "nectar-net",
+      "maxMoney": 2750000,
+      "money": 2062500,
+      "growth": 25,
+      "minSecurity": 5,
+      "security": 5,
+      "requiredHackingLevel": 20,
+      "numOpenPortsRequired": 0,
+      "maxRam": 16,
+      "hackTime": 48000,
+      "neighbors": ["sigma-cosmetics"]
+    },
+    {
+      "hostname": "CSEC",
+      "maxMoney": 0,
+      "money": 0,
+      "growth": 0,
+      "minSecurity": 6,
+      "security": 6,
+      "requiredHackingLevel": 54,
+      "numOpenPortsRequired": 1,
+      "maxRam": 8,
+      "hackTime": 80000,
+      "neighbors": ["joesguns"]
+    }
+  ],
+  "factions": [
+    {
+      "name": "CyberSec",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": ["Cranial Signal Processors - Gen I", "Cranial Signal Processors - Gen II"]
+    },
+    {
+      "name": "Aevum",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": ["Embedded Netburner Module"]
+    },
+    {
+      "name": "Daedalus",
+      "rep": 0,
+      "favor": 0,
+      "invited": false,
+      "augmentations": ["Embedded Netburner Module", "The Red Pill"]
+    }
+  ],
+  "augmentations": [
+    {
+      "name": "Cranial Signal Processors - Gen I",
+      "price": 70000000,
+      "repReq": 10000,
+      "prereqs": []
+    },
+    {
+      "name": "Cranial Signal Processors - Gen II",
+      "price": 125000000,
+      "repReq": 18750,
+      "prereqs": ["Cranial Signal Processors - Gen I"]
+    },
+    { "name": "Embedded Netburner Module", "price": 250000000, "repReq": 15000, "prereqs": [] },
+    { "name": "The Red Pill", "price": 0, "repReq": 2500000, "prereqs": [] }
+  ],
+  "kinds": {
+    "fresh": {},
+    "fuzzedBalance": { "money": 7654321 },
+    "crashLoop": { "watchdog": { "crashWindowMs": 60000, "maxCrashes": 2, "restartDelayMs": 500 } }
+  }
+}
