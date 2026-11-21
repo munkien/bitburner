@@ -190,7 +190,29 @@ export function homeRamUpgradeCount(ns: Pick<NsPort, "getServerMaxRam">, config:
  */
 export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
   const balance = ns.getPlayer().money;
-  const cost = ns.getUpgradeHomeRamCost();
+  // v3.0.1 moved the cost/upgrade pair into ns.singularity, which is locked
+  // without Source-File 4. On a fresh BN1 there is no legal way to upgrade home
+  // RAM from a script, so say so instead of throwing every tick.
+  let cost: number;
+  try {
+    cost = ns.singularity.getUpgradeHomeRamCost();
+  } catch {
+    ns.print(
+      `[purchase] homeRam refused: singularity is locked (Source-File 4 required); cloud servers are the only legal RAM purchase`,
+    );
+    return {
+      plan: {
+        kind: "homeRam",
+        label: "home RAM upgrade",
+        allowed: false,
+        cost: 0,
+        balanceAfter: balance,
+        reason: "home RAM upgrade requires Source-File 4 (singularity locked)",
+      },
+      ok: false,
+      balance,
+    };
+  }
   const upgradesPurchased = homeRamUpgradeCount(ns, config);
   const plan = planHomeRamPurchase({ balance, upgradesPurchased, cost, config });
   ns.print(
@@ -199,7 +221,7 @@ export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
   if (!plan.allowed) {
     return { plan, ok: false, balance };
   }
-  const ok = ns.upgradeHomeRam();
+  const ok = ns.singularity.upgradeHomeRam();
   return { plan, ok, balance: ns.getPlayer().money };
 }
 

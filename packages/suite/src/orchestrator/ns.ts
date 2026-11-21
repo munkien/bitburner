@@ -59,6 +59,9 @@ export interface SingularityPort {
   purchaseTor(): boolean;
   /** Buy a program from the darkweb; it is installed on home as a file. */
   purchaseProgram(program: string): boolean;
+  /** v3.0.1 moved the home-RAM upgrade here; it is Source-File 4 locked. */
+  getUpgradeHomeRamCost(): number;
+  upgradeHomeRam(): boolean;
 }
 
 export interface NsPort {
@@ -96,8 +99,6 @@ export interface NsPort {
   kill(pid: number): boolean;
 
   // Purchased capacity.
-  getUpgradeHomeRamCost(): number;
-  upgradeHomeRam(): boolean;
   getPurchasedServerCost(ram: number): number;
   purchaseServer(hostname: string, ram: number): string;
   getPurchasedServers(): string[];

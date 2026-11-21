@@ -39,7 +39,7 @@ describe("economy purchasing", () => {
     fake.mutate.setMoney(1_000_000);
     const config = configWith({ reserve: 0, homeCap: 5 });
 
-    const cost = fake.ns.getUpgradeHomeRamCost();
+    const cost = fake.ns.singularity.getUpgradeHomeRamCost();
     // 4 GB pinned: 4 * 32000 * 1.58^log2(4) = 319539.2
     expect(cost).toBeCloseTo(319_539.2, 6);
     expect(cost).toBeCloseTo(gameHomeRamCost(4), 9);
@@ -58,13 +58,13 @@ describe("economy purchasing", () => {
     fake.mutate.setMoney(1_000_000_000);
 
     expect(fake.ns.getServerMaxRam("home")).toBe(4);
-    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(319_539.2, 6);
-    fake.ns.upgradeHomeRam();
+    expect(fake.ns.singularity.getUpgradeHomeRamCost()).toBeCloseTo(319_539.2, 6);
+    fake.ns.singularity.upgradeHomeRam();
     expect(fake.ns.getServerMaxRam("home")).toBe(8);
-    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(1_009_743.872, 6);
-    fake.ns.upgradeHomeRam();
+    expect(fake.ns.singularity.getUpgradeHomeRamCost()).toBeCloseTo(1_009_743.872, 6);
+    fake.ns.singularity.upgradeHomeRam();
     expect(fake.ns.getServerMaxRam("home")).toBe(16);
-    expect(fake.ns.getUpgradeHomeRamCost()).toBeCloseTo(3_190_790.63552, 5);
+    expect(fake.ns.singularity.getUpgradeHomeRamCost()).toBeCloseTo(3_190_790.63552, 5);
   });
 
   it("re-derives the upgrade count from home maxRam, ignoring no caller counter", () => {
@@ -73,9 +73,9 @@ describe("economy purchasing", () => {
     const config = configWith({ reserve: 0 });
     expect(homeRamUpgradeCount(fake.ns, config)).toBe(0);
     fake.mutate.setMoney(10_000_000);
-    fake.ns.upgradeHomeRam();
+    fake.ns.singularity.upgradeHomeRam();
     expect(homeRamUpgradeCount(fake.ns, config)).toBe(1);
-    fake.ns.upgradeHomeRam();
+    fake.ns.singularity.upgradeHomeRam();
     expect(homeRamUpgradeCount(fake.ns, config)).toBe(2);
   });
 
@@ -85,7 +85,7 @@ describe("economy purchasing", () => {
     fake.mutate.setMoney(500_000);
     const config = configWith({ reserve: 200_000, homeCap: 5 });
 
-    const cost = fake.ns.getUpgradeHomeRamCost();
+    const cost = fake.ns.singularity.getUpgradeHomeRamCost();
     const outcome = purchaseHomeRam(fake.ns, config);
 
     expect(outcome.plan.allowed).toBe(false);
@@ -219,5 +219,31 @@ describe("economy purchasing", () => {
     expect(cloudLog).toContain(`cap=1`);
     expect(cloudLog).toContain(`reserve=${effectiveReserve(cloudConfig)}`);
     expect(cloudLog.match(/cloudServer rule=cap\+reserve/g)).toHaveLength(2);
+  });
+});
+
+describe("home RAM when singularity is locked (fresh BN1)", () => {
+  it("refuses with a reason instead of throwing", () => {
+    const printed: string[] = [];
+    const ns = {
+      getPlayer: () => ({ money: 1_000, skills: { hacking: 1 }, mults: {} }),
+      getServerMaxRam: () => 8,
+      print: (line: string) => printed.push(line),
+      singularity: new Proxy(
+        {},
+        {
+          get: () => () => {
+            throw new Error("This singularity function requires Source-File 4");
+          },
+        },
+      ),
+    } as unknown as Parameters<typeof purchaseHomeRam>[0];
+
+    const outcome = purchaseHomeRam(ns, makeConfig());
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.plan.allowed).toBe(false);
+    expect(outcome.plan.reason).toMatch(/Source-File 4/);
+    expect(printed.join(" ")).toMatch(/singularity is locked/);
   });
 });

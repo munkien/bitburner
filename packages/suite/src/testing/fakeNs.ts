@@ -367,19 +367,6 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getPurchasedServers: (): string[] =>
       [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
-    // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
-    // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
-    getUpgradeHomeRamCost: (): number => homeRamUpgradeCost(server(HOME).maxRam),
-    upgradeHomeRam: (): boolean => {
-      const home = server(HOME);
-      const cost = homeRamUpgradeCost(home.maxRam);
-      if (player.money < cost) {
-        return false;
-      }
-      player.money -= cost;
-      home.maxRam *= N.two;
-      return true;
-    },
     deleteServer: (hostname: string): boolean => {
       const s = servers.get(hostname);
       if (!s?.purchasedByPlayer || procs.some((p) => p.host === hostname)) {
@@ -468,6 +455,20 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   // v3.0.1 namespaces the faction/augmentation API under ns.singularity.*.
   const singularity = {
+    // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
+    // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
+    getUpgradeHomeRamCost: (): number => homeRamUpgradeCost(server(HOME).maxRam),
+    upgradeHomeRam: (): boolean => {
+      const home = server(HOME);
+      const cost = homeRamUpgradeCost(home.maxRam);
+      if (player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      home.maxRam *= N.two;
+      return true;
+    },
+
     // Darkweb purchases. The fake models the TOR router as a prerequisite flag
     // (v3.0.1 `purchaseTor`); program prices are the fixture table, charged from
     // the player's money. Programs land on home as files, exactly as the game
