@@ -1,0 +1,362 @@
+import type { Config } from "bitburner4-config-schema";
+import type { NsPort } from "./ns";
+import { evaluateSpend } from "./budget";
+import {
+  DEFAULT_BITNODE,
+  persistLedger,
+  recordAugmentationInstall,
+  recordAugmentationPurchase,
+  recordMilestone,
+  markBitnodeComplete,
+} from "./ledger";
+import type {
+  Action,
+  ActionResult,
+  BatchLaunchRequest,
+  BatchLaunchResult,
+  Decision,
+  Observation,
+  OrchestratorEvent,
+} from "./types";
+import type { Ledger } from "./types";
+
+type PortKey = "brutessh" | "ftpcrack" | "relaysmtp" | "httpworm" | "sqlinject";
+
+export interface BatchLaunchContext {
+  readonly ns: NsPort;
+  readonly config: Config;
+  readonly observation: Observation;
+  readonly now: number;
+}
+
+export type BatchLauncher = (
+  request: BatchLaunchRequest,
+  context: BatchLaunchContext,
+) => Promise<BatchLaunchResult> | BatchLaunchResult;
+
+export interface DestroyContext {
+  readonly ns: NsPort;
+  readonly observation: Observation;
+  readonly now: number;
+}
+
+/** A hook the completion module may replace (e.g. to simulate the final hack). */
+export type DestroyWorldDaemon = (target: string, context: DestroyContext) => Promise<void> | void;
+
+export interface ActionExecutorOptions {
+  readonly config: Config;
+  /** Supplied by the economy module; a run without it must not pretend to hack. */
+  readonly batchLauncher?: BatchLauncher;
+  readonly destroyWorldDaemon?: DestroyWorldDaemon;
+}
+
+export interface ActionContext {
+  readonly observation: Observation;
+  readonly ledger: Ledger;
+  readonly now: number;
+}
+
+export interface ExecutionResult {
+  readonly ledger: Ledger;
+  readonly results: readonly ActionResult[];
+  readonly warnings: readonly string[];
+  readonly events: readonly OrchestratorEvent[];
+}
+
+export interface ActionExecutor {
+  execute(decision: Decision, context: ActionContext): Promise<ExecutionResult>;
+}
+
+function result(
+  action: Action["type"],
+  ok: boolean,
+  detail: string,
+  warning?: string,
+): ActionResult {
+  return warning === undefined ? { action, ok, detail } : { action, ok, detail, warning };
+}
+
+/**
+ * The only module allowed to mutate game state. It takes a `Decision` and
+ * executes each action in order. Irreversible actions persist the ledger
+ * first and refuse to run when persistence fails.
+ */
+export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions): ActionExecutor {
+  const portPrograms: readonly { readonly program: string; readonly key: PortKey }[] = [
+    { program: "BruteSSH.exe", key: "brutessh" },
+    { program: "FTPCrack.exe", key: "ftpcrack" },
+    { program: "relaySMTP.exe", key: "relaysmtp" },
+    { program: "HTTPWorm.exe", key: "httpworm" },
+    { program: "SQLInject.exe", key: "sqlinject" },
+  ];
+
+  const openPorts = (target: string, observation: Observation): string[] => {
+    const opened: string[] = [];
+    for (const { program, key } of portPrograms) {
+      if (!observation.player.programs.includes(program)) {
+        continue;
+      }
+      if (ns[key](target)) {
+        opened.push(program);
+      }
+    }
+    return opened;
+  };
+
+  const rootServer = (action: Extract<Action, { type: "rootServer" }>, context: ActionContext) => {
+    const opened = openPorts(action.target, context.observation);
+    const rooted = ns.nuke(action.target);
+    return rooted
+      ? result(action.type, true, `rooted ${action.target} after opening ${opened.length} port(s)`)
+      : result(
+          action.type,
+          false,
+          `nuke ${action.target} refused`,
+          `root failed for ${action.target}; the server may need more ports or a higher level`,
+        );
+  };
+
+  const purchase = (
+    action: Extract<Action, { type: "purchaseAugmentation" }>,
+    context: ActionContext,
+  ): { result: ActionResult; ledger: Ledger; event?: OrchestratorEvent } => {
+    if (
+      context.ledger.augmentations.some((augmentation) => augmentation.name === action.name) ||
+      context.observation.ownedAugmentations.includes(action.name)
+    ) {
+      return {
+        result: result(
+          action.type,
+          false,
+          `${action.name} is already recorded or owned`,
+          `purchase refused: ${action.name} is already recorded in the ledger or owned in the game`,
+        ),
+        ledger: context.ledger,
+      };
+    }
+    if (action.price !== undefined) {
+      const spend = evaluateSpend({
+        label: action.name,
+        balance: context.observation.player.money,
+        cost: action.price,
+        reserve: options.config.augmentations.keepReserve,
+      });
+      if (!spend.allowed) {
+        return {
+          result: result(action.type, false, spend.reason, spend.reason),
+          ledger: context.ledger,
+        };
+      }
+    }
+    const bought = ns.purchaseAugmentation(action.faction, action.name);
+    if (!bought) {
+      return {
+        result: result(
+          action.type,
+          false,
+          `purchase of ${action.name} refused`,
+          `purchase ${action.name} from ${action.faction} was refused by the game`,
+        ),
+        ledger: context.ledger,
+      };
+    }
+    const ledger = recordAugmentationPurchase(
+      context.ledger,
+      action.name,
+      action.faction,
+      context.now,
+    );
+    const persisted = persistLedger(ns, ledger);
+    return {
+      result: persisted
+        ? result(action.type, true, `purchased ${action.name} from ${action.faction}`)
+        : result(
+            action.type,
+            true,
+            `purchased ${action.name} from ${action.faction}`,
+            "purchase succeeded but the ledger write failed; the next tick reconciles from the game",
+          ),
+      ledger,
+      event: { type: "augmentationPurchased", name: action.name, at: context.now },
+    };
+  };
+
+  const install = (
+    action: Extract<Action, { type: "installAugmentations" }>,
+    context: ActionContext,
+  ): { result: ActionResult; ledger: Ledger; events: readonly OrchestratorEvent[] } => {
+    const pending = new Set<string>(action.names);
+    for (const name of context.observation.ownedAugmentations) {
+      if (!context.observation.installedAugmentations.includes(name)) {
+        pending.add(name);
+      }
+    }
+    for (const augmentation of context.ledger.augmentations) {
+      if (augmentation.installedAt === null) {
+        pending.add(augmentation.name);
+      }
+    }
+    const names = [...pending].sort((a, b) => a.localeCompare(b));
+    const ledger = recordAugmentationInstall(context.ledger, names, context.now);
+    if (!persistLedger(ns, ledger)) {
+      return {
+        result: result(
+          action.type,
+          false,
+          "ledger write failed before install",
+          "refusing to install augmentations without a durable ledger write",
+        ),
+        ledger: context.ledger,
+        events: [],
+      };
+    }
+    ns.installAugmentations();
+    return {
+      result: result(action.type, true, `installed ${names.length} augmentation(s)`),
+      ledger,
+      events: [{ type: "augmentationInstalled", names, at: context.now }],
+    };
+  };
+
+  const destroy = async (
+    action: Extract<Action, { type: "hackWorldDaemon" }>,
+    context: ActionContext,
+  ): Promise<{ result: ActionResult; ledger: Ledger; events: readonly OrchestratorEvent[] }> => {
+    const engaged = recordMilestone(context.ledger, "world_daemon_engaged", context.now);
+    if (!persistLedger(ns, engaged)) {
+      return {
+        result: result(
+          action.type,
+          false,
+          "ledger write failed before the final hack",
+          "refusing to destroy the BitNode without a durable ledger write",
+        ),
+        ledger: context.ledger,
+        events: [],
+      };
+    }
+    if (options.destroyWorldDaemon !== undefined) {
+      await options.destroyWorldDaemon(action.target, {
+        ns,
+        observation: context.observation,
+        now: context.now,
+      });
+    } else {
+      await ns.hack(action.target);
+    }
+    const destroyed = recordMilestone(engaged, "world_daemon_destroyed", context.now);
+    const completed = markBitnodeComplete(destroyed, DEFAULT_BITNODE, context.now);
+    const persisted = persistLedger(ns, completed);
+    return {
+      result: persisted
+        ? result(action.type, true, `destroyed ${action.target}`)
+        : result(
+            action.type,
+            true,
+            `destroyed ${action.target}`,
+            "BitNode destruction succeeded but the completion ledger write failed",
+          ),
+      ledger: completed,
+      events: [
+        { type: "worldDaemonDestroyed", target: action.target, at: context.now },
+        { type: "bitnodeCompleted", bitnode: DEFAULT_BITNODE, at: context.now },
+      ],
+    };
+  };
+
+  const executeOne = async (
+    action: Action,
+    context: ActionContext,
+    phase: Decision["phase"],
+  ): Promise<{
+    result: ActionResult;
+    ledger: Ledger;
+    events: readonly OrchestratorEvent[];
+  }> => {
+    switch (action.type) {
+      case "rootServer":
+        return { result: rootServer(action, context), ledger: context.ledger, events: [] };
+      case "runBatches": {
+        if (options.batchLauncher === undefined) {
+          throw new Error(
+            "ActionExecutor: runBatches has no batch launcher; the economy module is not wired",
+          );
+        }
+        const launched = await options.batchLauncher(
+          { target: action.target, phase, reason: action.reason },
+          {
+            ns,
+            config: options.config,
+            observation: context.observation,
+            now: context.now,
+          },
+        );
+        const warning = launched.warnings === undefined ? undefined : launched.warnings.join("; ");
+        return {
+          result: result(
+            action.type,
+            true,
+            `launched ${launched.launched} batch(es) against ${action.target}`,
+            warning,
+          ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
+      case "workForFaction": {
+        const working = ns.workForFaction(action.faction, action.workType);
+        return {
+          result: working
+            ? result(action.type, true, `working for ${action.faction}`)
+            : result(
+                action.type,
+                false,
+                `work for ${action.faction} refused`,
+                `workForFaction(${action.faction}) returned false`,
+              ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
+      case "purchaseAugmentation": {
+        const outcome = purchase(action, context);
+        return {
+          result: outcome.result,
+          ledger: outcome.ledger,
+          events: outcome.event === undefined ? [] : [outcome.event],
+        };
+      }
+      case "installAugmentations": {
+        const outcome = install(action, context);
+        return { result: outcome.result, ledger: outcome.ledger, events: outcome.events };
+      }
+      case "hackWorldDaemon":
+        return destroy(action, context);
+      case "idle":
+        return {
+          result: result(action.type, true, action.reason),
+          ledger: context.ledger,
+          events: [],
+        };
+    }
+  };
+
+  return {
+    async execute(decision, context) {
+      let ledger = context.ledger;
+      const results: ActionResult[] = [];
+      const warnings: string[] = [];
+      const events: OrchestratorEvent[] = [];
+      for (const action of decision.actions) {
+        const outcome = await executeOne(action, { ...context, ledger }, decision.phase);
+        ledger = outcome.ledger;
+        results.push(outcome.result);
+        events.push(...outcome.events);
+        if (outcome.result.warning !== undefined) {
+          warnings.push(outcome.result.warning);
+        }
+      }
+      return { ledger, results, warnings, events };
+    },
+  };
+}

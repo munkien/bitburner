@@ -1,0 +1,197 @@
+/**
+ * Shared types for the orchestrator.
+ *
+ * The observation is the only description of the game a decision may read.
+ * It is built by `observe.ts` from `ns.*` calls, handed to the pure `decide`,
+ * and executed by `act.ts`. Nothing in this module touches the game.
+ */
+
+/** The phases defined by spec § 7. `idle` is the "nothing to do" state. */
+export type Phase = "money" | "rep" | "augments" | "redpill" | "worlddaemon" | "idle";
+
+export type RunState = "running" | "failed" | "complete" | "stopped";
+
+/** A snapshot of one server, taken through `getServer`. */
+export interface ServerObservation {
+  readonly hostname: string;
+  readonly hasAdminRights: boolean;
+  readonly purchasedByPlayer: boolean;
+  readonly moneyAvailable: number;
+  readonly moneyMax: number;
+  readonly hackDifficulty: number;
+  readonly minDifficulty: number;
+  readonly requiredHackingSkill: number;
+  readonly numOpenPortsRequired: number;
+  readonly openPortCount: number;
+  readonly maxRam: number;
+  readonly ramUsed: number;
+  readonly cpuCores: number;
+}
+
+/** An invited faction, with the reputation the game reports for it. */
+export interface FactionObservation {
+  readonly name: string;
+  readonly rep: number;
+  readonly favor: number;
+  readonly augmentations: readonly string[];
+}
+
+/** An augmentation offered by at least one invited faction. */
+export interface AugmentationObservation {
+  readonly name: string;
+  readonly price: number;
+  readonly repRequirement: number;
+  readonly prerequisites: readonly string[];
+  readonly factions: readonly string[];
+}
+
+export interface PlayerObservation {
+  readonly money: number;
+  readonly hackingLevel: number;
+  readonly programs: readonly string[];
+}
+
+export interface HomeObservation {
+  readonly hostname: string;
+  readonly maxRam: number;
+  readonly usedRam: number;
+  readonly cores: number;
+}
+
+/**
+ * Immutable, tick-local view of the game. `decide` receives exactly this and
+ * must return the same decision for the same observation, config and ledger.
+ */
+export interface Observation {
+  readonly tick: number;
+  readonly now: number;
+  readonly player: PlayerObservation;
+  readonly home: HomeObservation;
+  readonly servers: readonly ServerObservation[];
+  readonly factions: readonly FactionObservation[];
+  readonly augmentations: readonly AugmentationObservation[];
+  /** Augmentations installed in the game (persist across augmentation resets). */
+  readonly installedAugmentations: readonly string[];
+  /** Installed plus purchased-but-not-yet-installed augmentations. */
+  readonly ownedAugmentations: readonly string[];
+}
+
+/** Ledger entry for one augmentation. `installedAt` is null until installed. */
+export interface LedgerAugmentation {
+  readonly name: string;
+  readonly faction: string;
+  readonly installedAt: number | null;
+  readonly purchasedAt?: number;
+}
+
+export interface LedgerBitnode {
+  readonly status: "in_progress" | "complete" | "failed";
+  readonly startedAt: number;
+  readonly completedAt: number | null;
+}
+
+export interface LedgerMilestone {
+  readonly id: string;
+  readonly at: number;
+}
+
+/**
+ * Durable campaign ledger. Unknown fields written by a newer suite are
+ * preserved verbatim on every rewrite (`[key: string]: unknown`).
+ */
+export interface Ledger {
+  readonly version: number;
+  readonly bitnodes: Readonly<Record<string, LedgerBitnode>>;
+  readonly augmentations: readonly LedgerAugmentation[];
+  readonly milestones: readonly LedgerMilestone[];
+  readonly lastRunId: string;
+  readonly lastInstallAt?: number;
+  readonly [key: string]: unknown;
+}
+
+/** Everything that can appear in `/data/status.json`. */
+export interface Status {
+  readonly updatedAt: number;
+  readonly runId: string;
+  readonly phase: Phase;
+  readonly target: string;
+  readonly hackingLevel: number;
+  readonly money: number;
+  readonly incomePerSec: number;
+  readonly nextGoal: string;
+  readonly thresholds: Readonly<Record<string, number | string | boolean>>;
+  readonly warnings: readonly string[];
+  /** Run lifecycle; spec § 5.2 is the data shape, this is the control field. */
+  readonly runState: RunState;
+}
+
+/** A decision is a pure description of what the executor should do next. */
+export type Action =
+  | { readonly type: "rootServer"; readonly target: string; readonly reason: string }
+  | { readonly type: "runBatches"; readonly target: string; readonly reason: string }
+  | {
+      readonly type: "workForFaction";
+      readonly faction: string;
+      readonly workType: "hacking";
+      readonly reason: string;
+    }
+  | {
+      readonly type: "purchaseAugmentation";
+      readonly faction: string;
+      readonly name: string;
+      readonly price?: number;
+      readonly reason: string;
+    }
+  | {
+      readonly type: "installAugmentations";
+      readonly names: readonly string[];
+      readonly reason: string;
+    }
+  | { readonly type: "hackWorldDaemon"; readonly target: string; readonly reason: string }
+  | { readonly type: "idle"; readonly reason: string };
+
+export interface Decision {
+  readonly phase: Phase;
+  readonly target: string | null;
+  readonly nextGoal: string;
+  /** One line carrying the rule and threshold that justify the decision (C3). */
+  readonly reason: string;
+  readonly actions: readonly Action[];
+  readonly warnings: readonly string[];
+  readonly thresholds: Readonly<Record<string, number | string | boolean>>;
+  /** True when the phase cannot advance because required state is unknown. */
+  readonly parked: boolean;
+}
+
+export interface ActionResult {
+  readonly action: Action["type"];
+  readonly ok: boolean;
+  readonly detail: string;
+  readonly warning?: string;
+}
+
+export type OrchestratorEvent =
+  | { readonly type: "phaseChanged"; readonly from: Phase; readonly to: Phase; readonly at: number }
+  | { readonly type: "augmentationPurchased"; readonly name: string; readonly at: number }
+  | {
+      readonly type: "augmentationInstalled";
+      readonly names: readonly string[];
+      readonly at: number;
+    }
+  | { readonly type: "worldDaemonDestroyed"; readonly target: string; readonly at: number }
+  | { readonly type: "bitnodeCompleted"; readonly bitnode: string; readonly at: number }
+  | { readonly type: "watchdogRestart"; readonly restarts: number; readonly at: number }
+  | { readonly type: "watchdogStopped"; readonly crashes: number; readonly at: number }
+  | { readonly type: "exception"; readonly message: string; readonly at: number };
+
+/** Result of one irreducible worker launch (HWGW batches are an economy concern). */
+export interface BatchLaunchRequest {
+  readonly target: string;
+  readonly phase: Phase;
+  readonly reason: string;
+}
+
+export interface BatchLaunchResult {
+  readonly launched: number;
+  readonly warnings?: readonly string[];
+}

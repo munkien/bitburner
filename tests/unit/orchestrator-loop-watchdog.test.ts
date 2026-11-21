@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
+import {
+  STATUS_PATH,
+  createLedger,
+  persistLedger,
+} from "../../packages/suite/src/orchestrator/ledger";
+import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/loop";
+import { createWatchdog } from "../../packages/suite/src/orchestrator/watchdog";
+import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
+import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+
+function setup() {
+  const fixture = loadBn1Fixture("fresh");
+  const fake = createFakeNs({ fixture, scriptRam: {} });
+  return { fixture, fake };
+}
+
+function batchLauncher(targets: string[]) {
+  return (request: { target: string }) => {
+    targets.push(request.target);
+    return { launched: 1 };
+  };
+}
+
+describe("orchestrator watchdog", () => {
+  it("restarts up to maxCrashes, then stops with a crash-budget reason", () => {
+    const watchdog = createWatchdog({
+      crashWindowMs: 60_000,
+      maxCrashes: 2,
+      restartDelayMs: 500,
+    });
+
+    const first = watchdog.recordCrash(1_000);
+    expect(first).toMatchObject({ action: "restart", restarts: 1, delayMs: 500 });
+    const second = watchdog.recordCrash(2_000);
+    expect(second).toMatchObject({ action: "restart", restarts: 2, delayMs: 500 });
+    const third = watchdog.recordCrash(3_000);
+    expect(third.action).toBe("stop");
+    expect(third.reason).toMatch(/crash budget/i);
+    expect(watchdog.snapshot()).toMatchObject({ state: "stopped", restarts: 2 });
+    expect(watchdog.recordCrash(4_000).action).toBe("stop");
+  });
+
+  it("forgets crashes that fall outside crashWindowMs", () => {
+    const watchdog = createWatchdog({
+      crashWindowMs: 10_000,
+      maxCrashes: 1,
+      restartDelayMs: 100,
+    });
+    expect(watchdog.recordCrash(0).action).toBe("restart");
+    expect(watchdog.heartbeat(10_000).recentCrashes).toBe(1);
+    expect(watchdog.recordCrash(10_001).action).toBe("restart");
+  });
+});
+
+describe("orchestrator loop", () => {
+  it("writes /data/status.json on every tick and never reads it back into a decision", async () => {
+    const { fixture, fake } = setup();
+    const targets: string[] = [];
+    const executor = createActionExecutor(fake.ns, {
+      config: fixture.config,
+      batchLauncher: batchLauncher(targets),
+    });
+
+    const first = await runTick({
+      ns: fake.ns,
+      config: fixture.config,
+      ledger: createLedger("run-1", 0),
+      runId: "run-1",
+      tick: 0,
+      now: 1_000,
+      executor,
+    });
+    const firstStatus = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(firstStatus).toMatchObject({
+      updatedAt: 1_000,
+      runId: "run-1",
+      phase: "money",
+      target: "foodnstuff",
+      runState: "running",
+    });
+    expect(firstStatus).toHaveProperty("hackingLevel", 1);
+    expect(firstStatus).toHaveProperty("money", 1_000);
+    expect(firstStatus).toHaveProperty("thresholds");
+
+    const second = await runTick({
+      ns: fake.ns,
+      config: fixture.config,
+      ledger: first.ledger,
+      runId: "run-1",
+      tick: 1,
+      now: 2_000,
+      executor,
+      previous: { money: 1_000, at: 1_000, phase: first.decision.phase },
+    });
+    const secondStatus = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(second.status.target).toBe("foodnstuff");
+    expect(secondStatus.updatedAt).toBe(2_000);
+    expect(secondStatus.phase).toBe("money");
+    expect(targets).toEqual(["foodnstuff"]);
+    expect(fake.inspect().servers.find((s) => s.hostname === "foodnstuff")?.hasAdminRights).toBe(
+      true,
+    );
+  });
+
+  it("restarts after a crash, then writes a failed status when the budget is exhausted", async () => {
+    const { fixture, fake } = setup();
+    const crashFixture = loadBn1Fixture("crashLoop");
+    const sleeps: number[] = [];
+
+    const result = await runOrchestrator({
+      ns: fake.ns,
+      config: crashFixture.config,
+      runId: "run-crash",
+      now: () => 1_000,
+      maxTicks: 10,
+      shouldCrash: () => true,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+    expect(result.stoppedBecause).toBe("watchdogBudget");
+    expect(result.watchdog.restarts).toBe(crashFixture.config.watchdog.maxCrashes);
+    expect(result.status.runState).toBe("failed");
+    expect(result.status.warnings.join(" ")).toMatch(/crash budget/i);
+    expect(sleeps).toEqual([
+      crashFixture.config.watchdog.restartDelayMs,
+      crashFixture.config.watchdog.restartDelayMs,
+    ]);
+    expect(result.events.filter((event) => event.type === "watchdogRestart")).toHaveLength(
+      crashFixture.config.watchdog.maxCrashes,
+    );
+
+    const onDisk = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(onDisk.runState).toBe("failed");
+    expect(String(onDisk.warnings)).toMatch(/crash budget/i);
+    // fixture loaded only to prove the fresh fake can run the same ns surface
+    expect(fixture.kind).toBe("fresh");
+  });
+
+  it("runs ticks to maxTicks and leaves a running status", async () => {
+    const { fixture, fake } = setup();
+    const targets: string[] = [];
+    const result = await runOrchestrator({
+      ns: fake.ns,
+      config: fixture.config,
+      runId: "run-2",
+      now: () => 5_000,
+      maxTicks: 2,
+      batchLauncher: batchLauncher(targets),
+    });
+
+    expect(result.stoppedBecause).toBe("maxTicks");
+    expect(result.ticks).toBe(2);
+    expect(result.status.runState).toBe("running");
+    expect(targets).toEqual(["foodnstuff"]);
+    expect(JSON.parse(fake.fs.read(STATUS_PATH))).toMatchObject({
+      runId: "run-2",
+      phase: "money",
+      runState: "running",
+    });
+  });
+
+  it("persists a resumed ledger under a new run id", async () => {
+    const { fixture, fake } = setup();
+    const initial = createLedger("old-run", 1);
+    expect(persistLedger(fake.ns, initial)).toBe(true);
+
+    const result = await runOrchestrator({
+      ns: fake.ns,
+      config: fixture.config,
+      initialLedger: initial,
+      runId: "new-run",
+      now: () => 2_000,
+      maxTicks: 1,
+      batchLauncher: batchLauncher([]),
+    });
+
+    expect(result.ledger.lastRunId).toBe("new-run");
+    expect(result.ledger.milestones).toEqual([]);
+    expect(result.ledger.bitnodes["1"].startedAt).toBe(1);
+  });
+});

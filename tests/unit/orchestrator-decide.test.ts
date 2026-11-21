@@ -1,0 +1,294 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { decide } from "../../packages/suite/src/orchestrator/decide";
+import {
+  createLedger,
+  recordAugmentationInstall,
+  recordAugmentationPurchase,
+} from "../../packages/suite/src/orchestrator/ledger";
+import {
+  DAEDALUS,
+  GEN1,
+  RED_PILL,
+  WORLD_DAEMON,
+  deepFreeze,
+  makeAugmentation,
+  makeConfig,
+  makeFaction,
+  makeObservation,
+  makeServer,
+} from "./orchestrator-fixtures";
+
+const NOW = 1_000;
+
+describe("orchestrator decide: purity", () => {
+  it("returns the same decision for the same observation, config and ledger", () => {
+    const observation = makeObservation();
+    const config = makeConfig();
+    const ledger = createLedger("run-1", 0);
+    const first = decide(observation, config, ledger);
+    const second = decide(observation, config, ledger);
+    expect(second).toEqual(first);
+  });
+
+  it("does not mutate its inputs", () => {
+    const observation = deepFreeze(makeObservation());
+    const config = deepFreeze(structuredClone(makeConfig()));
+    const ledger = deepFreeze(createLedger("run-1", 0));
+    expect(() => decide(observation, config, ledger)).not.toThrow();
+    expect(observation.servers[0]?.hasAdminRights).toBe(false);
+  });
+
+  it("has no NS access in its source", () => {
+    const source = readFileSync(
+      new URL("../../packages/suite/src/orchestrator/decide.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).not.toMatch(/\bns\.[A-Za-z_]/);
+    expect(source).not.toMatch(/from "\.\/ns"/);
+    expect(source).not.toMatch(/from "\.\/observe"/);
+  });
+
+  it("never reads /data/status.json", () => {
+    const source = readFileSync(
+      new URL("../../packages/suite/src/orchestrator/decide.ts", import.meta.url),
+      "utf8",
+    );
+    expect(source).not.toContain("status.json");
+    expect(source).not.toContain("STATUS_PATH");
+  });
+});
+
+describe("orchestrator decide: phase postconditions", () => {
+  it("starts in money and roots the easiest reachable server", () => {
+    const decision = decide(makeObservation(), makeConfig(), createLedger("run", 0));
+    expect(decision.phase).toBe("money");
+    expect(decision.actions).toEqual([
+      expect.objectContaining({ type: "rootServer", target: "n00dles" }),
+    ]);
+    expect(decision.parked).toBe(false);
+  });
+
+  it("farms a rooted, in-level server in the money phase", () => {
+    const observation = makeObservation({
+      servers: [
+        makeServer({
+          hostname: "n00dles",
+          hasAdminRights: true,
+          moneyAvailable: 1_750_000,
+          moneyMax: 1_750_000,
+        }),
+        makeServer({ hostname: "foodnstuff", moneyAvailable: 10, moneyMax: 50_000_000 }),
+      ],
+    });
+    const decision = decide(observation, makeConfig(), createLedger("run", 0));
+    expect(decision.phase).toBe("money");
+    expect(decision.actions[0]).toMatchObject({ type: "runBatches", target: "n00dles" });
+  });
+
+  it("enters rep when the next augmentation's reputation is unmet", () => {
+    const observation = makeObservation({
+      player: { money: 1_000_000_000, hackingLevel: 10, programs: [] },
+      factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1] })],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    });
+    const decision = decide(observation, config, createLedger("run", 0));
+    expect(decision.phase).toBe("rep");
+    expect(decision.nextGoal).toContain("10000");
+    expect(decision.actions[0]).toMatchObject({ type: "workForFaction", faction: "CyberSec" });
+  });
+
+  it("enters augments and buys when rep and reserve allow it", () => {
+    const observation = makeObservation({
+      player: { money: 1_000_000_000, hackingLevel: 10, programs: [] },
+      factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    });
+    const decision = decide(observation, config, createLedger("run", 0));
+    expect(decision.phase).toBe("augments");
+    expect(decision.actions[0]).toMatchObject({
+      type: "purchaseAugmentation",
+      faction: "CyberSec",
+      name: GEN1,
+    });
+    expect(decision.thresholds).toMatchObject({ keepReserve: 0, augmentationCap: 6 });
+  });
+
+  it("stays in money while the augmentation is unaffordable", () => {
+    const observation = makeObservation({
+      player: { money: 1_000, hackingLevel: 10, programs: [] },
+      factions: [makeFaction({ name: "CyberSec", rep: 10_000, augmentations: [GEN1] })],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 10_000 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    });
+    const decision = decide(observation, config, createLedger("run", 0));
+    expect(decision.phase).toBe("money");
+    expect(decision.nextGoal).toContain("afford");
+  });
+
+  it("installs once the configured augmentation cap is reached", () => {
+    const observation = makeObservation({ ownedAugmentations: [GEN1] });
+    const ledger = recordAugmentationPurchase(createLedger("run", 0), GEN1, "CyberSec", NOW);
+    const config = makeConfig({
+      spending: { ...makeConfig().spending, augmentations: { cap: 1 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    });
+    const decision = decide(observation, config, ledger);
+    expect(decision.phase).toBe("augments");
+    expect(decision.actions[0]).toEqual(
+      expect.objectContaining({ type: "installAugmentations", names: [GEN1] }),
+    );
+  });
+
+  it("enters redpill when Daedalus is invited and grinds the missing rep", () => {
+    const observation = makeObservation({
+      factions: [makeFaction({ name: DAEDALUS, rep: 0, augmentations: [RED_PILL] })],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+    const decision = decide(observation, makeConfig(), createLedger("run", 0));
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({ type: "workForFaction", faction: DAEDALUS });
+  });
+
+  it("buys The Red Pill when Daedalus rep and the reserve are met", () => {
+    const observation = makeObservation({
+      factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [RED_PILL] })],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+    const config = makeConfig({ augmentations: { priority: [RED_PILL], keepReserve: 0 } });
+    const decision = decide(observation, config, createLedger("run", 0));
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({
+      type: "purchaseAugmentation",
+      faction: DAEDALUS,
+      name: RED_PILL,
+    });
+  });
+
+  it("installs The Red Pill once purchased", () => {
+    const observation = makeObservation({
+      factions: [makeFaction({ name: DAEDALUS, rep: 2_500_000, augmentations: [RED_PILL] })],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+      ownedAugmentations: [RED_PILL],
+    });
+    const ledger = recordAugmentationPurchase(createLedger("run", 0), RED_PILL, DAEDALUS, NOW);
+    const decision = decide(observation, makeConfig(), ledger);
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({ type: "installAugmentations" });
+  });
+
+  it("enters worlddaemon after The Red Pill is installed and hacks the daemon", () => {
+    const observation = makeObservation({
+      player: { money: 0, hackingLevel: 3_000, programs: [] },
+      servers: [
+        makeServer({
+          hostname: WORLD_DAEMON,
+          hasAdminRights: true,
+          requiredHackingSkill: 3_000,
+        }),
+      ],
+      installedAugmentations: [RED_PILL],
+      ownedAugmentations: [RED_PILL],
+    });
+    const ledger = recordAugmentationInstall(createLedger("run", 0), [RED_PILL], NOW);
+    const decision = decide(observation, makeConfig(), ledger);
+    expect(decision.phase).toBe("worlddaemon");
+    expect(decision.actions[0]).toMatchObject({ type: "hackWorldDaemon", target: WORLD_DAEMON });
+  });
+
+  it("parks in worlddaemon while the hacking floor is unmet", () => {
+    const observation = makeObservation({
+      player: { money: 1, hackingLevel: 2_999, programs: [] },
+      servers: [
+        makeServer({
+          hostname: WORLD_DAEMON,
+          hasAdminRights: true,
+          requiredHackingSkill: 3_000,
+        }),
+        makeServer({ hostname: "n00dles", hasAdminRights: true, moneyMax: 1_750_000 }),
+      ],
+      installedAugmentations: [RED_PILL],
+      ownedAugmentations: [RED_PILL],
+    });
+    const ledger = recordAugmentationInstall(createLedger("run", 0), [RED_PILL], NOW);
+    const decision = decide(observation, makeConfig(), ledger);
+    expect(decision.phase).toBe("worlddaemon");
+    expect(decision.nextGoal).toContain("3000");
+    expect(decision.actions[0]).toMatchObject({ type: "runBatches" });
+  });
+
+  it("reports completion from the ledger without leaving the worlddaemon phase", () => {
+    const ledger = recordAugmentationInstall(createLedger("run", 0), [RED_PILL], NOW);
+    const completed = {
+      ...ledger,
+      bitnodes: {
+        ...ledger.bitnodes,
+        "1": { status: "complete" as const, startedAt: 0, completedAt: NOW },
+      },
+    };
+    const decision = decide(makeObservation(), makeConfig(), completed);
+    expect(decision.phase).toBe("worlddaemon");
+    expect(decision.actions[0]).toMatchObject({ type: "idle" });
+    expect(decision.nextGoal).toBe("BN1 complete");
+  });
+
+  it("parks loudly when no server can be rooted or farmed", () => {
+    const decision = decide(makeObservation({ servers: [] }), makeConfig(), createLedger("run", 0));
+    expect(decision.parked).toBe(true);
+    expect(decision.actions[0]).toMatchObject({ type: "idle" });
+    expect(decision.warnings.join(" ")).toMatch(/no money target/i);
+  });
+});

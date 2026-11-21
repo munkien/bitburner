@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
+import {
+  LEDGER_PATH,
+  createLedger,
+  recordAugmentationPurchase,
+} from "../../packages/suite/src/orchestrator/ledger";
+import type { Decision } from "../../packages/suite/src/orchestrator/types";
+import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
+import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { GEN1, WORLD_DAEMON, makeConfig, makeObservation } from "./orchestrator-fixtures";
+
+function setup() {
+  const fixture = loadBn1Fixture("fresh");
+  const fake = createFakeNs({ fixture, scriptRam: {} });
+  return { fixture, fake };
+}
+
+function decision(actions: Decision["actions"], phase: Decision["phase"] = "augments"): Decision {
+  return {
+    phase,
+    target: null,
+    nextGoal: "test",
+    reason: "test decision",
+    actions,
+    warnings: [],
+    thresholds: {},
+    parked: false,
+  };
+}
+
+function failingWrite(ns: FakeNs): FakeNs {
+  return new Proxy(ns, {
+    get(target, prop, receiver) {
+      if (prop === "write") {
+        return (): void => {
+          throw new Error("disk full");
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  }) as FakeNs;
+}
+
+describe("orchestrator action executor", () => {
+  it("writes the ledger before installing augmentations", async () => {
+    const { fixture, fake } = setup();
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const observation = makeObservation({ ownedAugmentations: [GEN1] });
+
+    const result = await executor.execute(
+      decision([
+        {
+          type: "installAugmentations",
+          names: [GEN1],
+          reason: "install before the reset",
+        },
+      ]),
+      { observation, ledger: createLedger("run", 0), now: 9_000 },
+    );
+
+    expect(result.results[0]).toMatchObject({ ok: true, action: "installAugmentations" });
+    const methods = fake.calls.map((call) => call.method);
+    expect(methods).toEqual(["write", "installAugmentations"]);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      augmentations: { name: string; installedAt: number | null }[];
+    };
+    expect(onDisk.augmentations).toEqual([
+      expect.objectContaining({ name: GEN1, installedAt: 9_000 }),
+    ]);
+    expect(result.events).toEqual([{ type: "augmentationInstalled", names: [GEN1], at: 9_000 }]);
+  });
+
+  it("refuses to install when the ledger write fails", async () => {
+    const { fixture, fake } = setup();
+    const executor = createActionExecutor(failingWrite(fake.ns), { config: fixture.config });
+    const observation = makeObservation({ ownedAugmentations: [GEN1] });
+
+    const result = await executor.execute(
+      decision([{ type: "installAugmentations", names: [GEN1], reason: "install" }]),
+      { observation, ledger: createLedger("run", 0), now: 9_000 },
+    );
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/durable ledger write/i);
+    expect(fake.calls.some((call) => call.method === "installAugmentations")).toBe(false);
+    expect(fake.inspect().installedAugmentations).toEqual([]);
+  });
+
+  it("records a purchase in the ledger and emits an event", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setMoney(1_000_000_000);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const ledger = createLedger("run", 0);
+
+    const result = await executor.execute(
+      decision([
+        {
+          type: "purchaseAugmentation",
+          faction: "CyberSec",
+          name: GEN1,
+          reason: "affordable",
+        },
+      ]),
+      { observation: makeObservation(), ledger, now: 7_000 },
+    );
+
+    expect(result.results[0]?.ok).toBe(true);
+    expect(result.ledger.augmentations).toEqual([
+      expect.objectContaining({ name: GEN1, faction: "CyberSec", installedAt: null }),
+    ]);
+    expect(result.events).toEqual([{ type: "augmentationPurchased", name: GEN1, at: 7_000 }]);
+    expect(fake.inspect().purchasedAugmentations).toEqual([GEN1]);
+    expect(JSON.parse(fake.fs.read(LEDGER_PATH))).toEqual(result.ledger);
+  });
+
+  it("does not double-buy an augmentation already recorded and owned", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setMoney(1_000_000_000);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const ledger = recordAugmentationPurchase(createLedger("run", 0), GEN1, "CyberSec", 1);
+    const observation = makeObservation({ ownedAugmentations: [GEN1] });
+
+    const result = await executor.execute(
+      decision([
+        { type: "purchaseAugmentation", faction: "CyberSec", name: GEN1, reason: "retry" },
+      ]),
+      { observation, ledger, now: 8_000 },
+    );
+
+    // The game refuses the repeat; the executor reports it instead of swallowing it.
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/refused/i);
+    expect(fake.inspect().purchasedAugmentations).toEqual([]);
+  });
+
+  it("opens owned ports and nukes the target", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setHacking(54);
+    fake.mutate.giveProgram("BruteSSH.exe");
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const observation = makeObservation({
+      player: { money: 1_000, hackingLevel: 54, programs: ["BruteSSH.exe"] },
+      servers: [
+        {
+          ...makeObservation().servers[0]!,
+          hostname: "CSEC",
+          requiredHackingSkill: 54,
+          numOpenPortsRequired: 1,
+        },
+      ],
+    });
+
+    const result = await executor.execute(
+      decision([{ type: "rootServer", target: "CSEC", reason: "one port" }], "money"),
+      { observation, ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]?.ok).toBe(true);
+    expect(fake.calls.map((call) => call.method)).toEqual(["brutessh", "nuke"]);
+    expect(fake.inspect().servers.find((s) => s.hostname === "CSEC")?.hasAdminRights).toBe(true);
+  });
+
+  it("refuses a purchase that would breach the configured reserve", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000_000);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    const executor = createActionExecutor(fake.ns, {
+      config: makeConfig({ augmentations: { priority: [GEN1], keepReserve: 500_000_000_000 } }),
+    });
+
+    const result = await executor.execute(
+      decision([
+        {
+          type: "purchaseAugmentation",
+          faction: "CyberSec",
+          name: GEN1,
+          price: 70_000_000,
+          reason: "too expensive for the reserve",
+        },
+      ]),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/below reserve/i);
+    expect(fake.inspect().purchasedAugmentations).toEqual([]);
+  });
+
+  it("fails loudly when runBatches has no economy launcher", async () => {
+    const { fixture, fake } = setup();
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    await expect(
+      executor.execute(
+        decision([{ type: "runBatches", target: "n00dles", reason: "farm" }], "money"),
+        { observation: makeObservation(), ledger: createLedger("run", 0), now: 1 },
+      ),
+    ).rejects.toThrow(/batch launcher/i);
+  });
+
+  it("persists the ledger before destroying the world daemon and records completion", async () => {
+    const { fixture, fake } = setup();
+    const order: string[] = [];
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "write") {
+          return (...args: [string, string, ("w" | "a")?]): void => {
+            order.push("ledger-write");
+            target.write(...args);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const executor = createActionExecutor(ns, {
+      config: fixture.config,
+      destroyWorldDaemon: () => {
+        order.push("destroy");
+      },
+    });
+    const observation = makeObservation();
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation, ledger: createLedger("run", 0), now: 12_000 },
+    );
+
+    expect(order[0]).toBe("ledger-write");
+    expect(order).toContain("destroy");
+    expect(order.indexOf("ledger-write")).toBeLessThan(order.indexOf("destroy"));
+    expect(result.ledger.bitnodes["1"]).toEqual({
+      status: "complete",
+      startedAt: 0,
+      completedAt: 12_000,
+    });
+    expect(result.events.map((event) => event.type)).toEqual([
+      "worldDaemonDestroyed",
+      "bitnodeCompleted",
+    ]);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string }>;
+    };
+    expect(onDisk.bitnodes["1"]?.status).toBe("complete");
+  });
+});

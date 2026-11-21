@@ -445,8 +445,12 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     asleep: (ms: number): Promise<void> => delay(ms),
 
     // --- factions and augmentations ---
+    getFactionInvitations: (): string[] =>
+      [...factionState.values()].filter((f) => f.invited).map((f) => f.name),
     getFactionRep: (name: string): number => faction(name).rep,
     getFactionFavor: (name: string): number => faction(name).favor,
+    getOwnedAugmentations: (purchased: boolean = false): string[] =>
+      purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs],
     workForFaction: (name: string, type: string): boolean => {
       if (!faction(name).invited) {
         return false;
