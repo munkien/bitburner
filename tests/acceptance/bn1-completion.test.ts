@@ -19,9 +19,7 @@ describe("BN1 headless milestone acceptance", () => {
   it("reaches w0r1d_d43m0n and marks BN1 complete in the ledger", async () => {
     const result = await runBn1Simulation(loadBn1Fixture("fresh"));
 
-    expect(result.events).toContainEqual(
-      expect.objectContaining({ type: "worldDaemonDestroyed" }),
-    );
+    expect(result.events).toContainEqual(expect.objectContaining({ type: "worldDaemonDestroyed" }));
     expect(result.ledger.bitnodes["1"].status).toBe("complete");
     expect(result.ledger.bitnodes["1"].completedAt).not.toBeNull();
     expect(result.finalPhase).toBe("worlddaemon");
@@ -108,5 +106,8 @@ describe("BN1 headless milestone acceptance", () => {
 });
 
 function withHomeRamCap(config: Awaited<ReturnType<typeof loadBn1Fixture>>["config"], cap: number) {
-  return { ...config, spending: { ...config.spending, homeRam: { ...config.spending.homeRam, cap } } };
+  return {
+    ...config,
+    spending: { ...config.spending, homeRam: { ...config.spending.homeRam, cap } },
+  };
 }

@@ -1,0 +1,8 @@
+# Never reformat run artifacts, doctrine, or repo metadata.
+.tenet/
+node_modules/
+coverage/
+package-lock.json
+dist/
+.idea/
+.vscode/
