@@ -1,5 +1,6 @@
 /**
- * The stock executor: the only module that writes through `ns.stock.*`.
+ * The stock executor: the only module that writes trades through `ns.stock.*`.
+ * Access-tier purchases are the one exception, owned by `access.ts`.
  *
  * Responsibilities:
  *

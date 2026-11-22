@@ -142,8 +142,9 @@ export interface NsPort {
   singularity: SingularityPort;
 
   // The stock-market namespace (v3.0.1 `ns.stock`). The suite never touches
-  // another stock surface: `stocks/observe.ts` is the only reader and
-  // `stocks/execute.ts` the only writer. A module without access no-ops.
+  // another stock surface: `stocks/observe.ts` is the only reader,
+  // `stocks/execute.ts` the only trade writer and `stocks/access.ts` the only
+  // access-ladder writer. A module without access no-ops.
   stock: StockPort;
 
   // Writes. Only act.ts may call these.

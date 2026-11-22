@@ -7,7 +7,8 @@
  * exception that could wedge the orchestrator. Unknown game state is recorded
  * in `reason` instead of silently becoming zero.
  *
- * Writes never happen here. `execute.ts` is the only stock writer.
+ * Writes never happen here. `execute.ts` is the only trade writer; `access.ts`
+ * is the only access-ladder writer.
  */
 
 import type { NsPort } from "../orchestrator/ns.ts";

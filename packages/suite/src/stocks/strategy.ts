@@ -2,8 +2,8 @@
  * The pure stock strategy.
  *
  * Same observation, config and ledger always produce the same decision. There
- * is no `ns`, no clock and no module state here; `execute.ts` is the only
- * writer and `observe.ts` the only reader.
+ * is no `ns`, no clock and no module state here; `execute.ts` is the only trade
+ * writer and `observe.ts` the only reader. `access.ts` only buys access tiers.
  *
  * Scope of this file is spec § 7.2 (viability), § 7.3 (allocation) and the
  * tuned-threshold lookup from § 7.7. Exit and halt *evaluation* land in S5;
