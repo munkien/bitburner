@@ -64,6 +64,27 @@ const NETWORK_CONSTRUCTORS = new Set([
   "EventSource",
 ]);
 
+/**
+ * Network entry points that are functions rather than constructors. They are
+ * forbidden both as a bare global (`fetch`, `sendBeacon`) and as a method
+ * (`navigator.sendBeacon`).
+ */
+const NETWORK_FUNCTIONS = new Set(["fetch", "sendBeacon"]);
+
+/**
+ * Every method name that is forbidden when reached through a receiver, an
+ * alias (`const rm = ns.rm`) or a destructure (`const { rm } = ns`). Used when
+ * collecting alias bindings.
+ */
+const TRACKED_MEMBER_NAMES = new Set([
+  ...FILE_DELETION_METHODS,
+  ...DIRECT_FILE_WRITE_METHODS,
+  "write",
+  "require",
+  ...NETWORK_FUNCTIONS,
+  ...NETWORK_CONSTRUCTORS,
+]);
+
 export type ViolationKind = "deletion" | "write" | "network" | "direct-file-write";
 
 export interface StaticViolation {
@@ -555,6 +576,7 @@ function lineOf(text: string, position: number): number {
 export function scanSource(fileName: string, text: string, shared?: Expressions): StaticScan {
   const tokens = tokenize(text);
   const expressions = shared ?? collectExpressions(tokens, text);
+  const aliases = collectAliases(tokens);
   const violations: StaticViolation[] = [];
   let writeCallSites = 0;
 
@@ -563,6 +585,94 @@ export function scanSource(fileName: string, text: string, shared?: Expressions)
   };
 
   const importedFsNames = new Set<string>();
+
+  interface CallSite {
+    readonly name: string;
+    readonly member: boolean;
+    readonly aliasOf?: string;
+    readonly position: number;
+    readonly openIndex: number;
+    readonly chainStart: number;
+  }
+
+  const checkWrite = (call: CallSite): void => {
+    writeCallSites += 1;
+    const { openIndex, position } = call;
+    const closeIndex = matchingTokenParen(tokens, openIndex);
+    const argument = tokens[openIndex + 1];
+    if (
+      argument === undefined ||
+      closeIndex === undefined ||
+      argument.kind === SyntaxKind.CloseParenToken
+    ) {
+      report("write", position, "write() has no path argument");
+      return;
+    }
+    let endIndex = openIndex + 1;
+    let depth = 0;
+    while (endIndex < closeIndex) {
+      const current = tokens[endIndex];
+      if (current === undefined) {
+        break;
+      }
+      if (OPENERS.has(current.kind)) {
+        depth += 1;
+      } else if (CLOSERS.has(current.kind)) {
+        depth -= 1;
+      } else if (depth === 0 && current.kind === SyntaxKind.CommaToken) {
+        break;
+      }
+      endIndex += 1;
+    }
+    const last = tokens[endIndex - 1];
+    if (last === undefined) {
+      report("write", position, "write path cannot be traced to the /data allow-list");
+      return;
+    }
+    const expression = text.slice(argument.start, last.end).trim();
+    const resolved = evaluate(expression, expressions);
+    if (resolved === undefined) {
+      report("write", position, `write path cannot be traced: ${expression}`);
+    } else if (!WRITABLE.test(resolved)) {
+      report("write", position, `write to ${resolved}`);
+    }
+  };
+
+  /**
+   * One call site, however it was spelled: `ns.rm(...)`, `ns?.rm(...)`,
+   * `ns["rm"](...)`, an alias call, or a bare global such as `fetch(...)`.
+   */
+  const handleCall = (call: CallSite): void => {
+    const { name, member, aliasOf, position, chainStart } = call;
+    const suffix = aliasOf === undefined ? "" : ` via alias ${aliasOf}`;
+
+    if (NETWORK_FUNCTIONS.has(name) || NETWORK_CONSTRUCTORS.has(name)) {
+      const label = isNewChain(tokens, chainStart) ? `new ${name}` : name;
+      report("network", position, `${label}(...)${suffix}`);
+      return;
+    }
+    if (name === "require" && !member) {
+      const argument = tokens[call.openIndex + 1];
+      if (isString(argument)) {
+        const moduleName = decodeString(argument.text) ?? "";
+        if (NETWORK_MODULES.test(moduleName)) {
+          report("network", position, `require(${moduleName})`);
+        }
+      }
+      return;
+    }
+    if (name === "write" && member) {
+      checkWrite(call);
+      return;
+    }
+    if (FILE_DELETION_METHODS.has(name) && (member || importedFsNames.has(name))) {
+      report("deletion", position, `${name}(...)${suffix}`);
+      return;
+    }
+    if (DIRECT_FILE_WRITE_METHODS.has(name) && (member || importedFsNames.has(name))) {
+      report("direct-file-write", position, `${name}(...)${suffix}`);
+    }
+  };
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
@@ -606,94 +716,52 @@ export function scanSource(fileName: string, text: string, shared?: Expressions)
       continue;
     }
 
+    // Computed string member call: receiver["name"](...) or
+    // receiver["name"]?.(...). The scanner exposes the key as a string token,
+    // so the member name must be decoded rather than read from an identifier.
     if (
-      token.kind === SyntaxKind.NewKeyword &&
-      isIdentifier(tokens[index + 1]) &&
-      NETWORK_CONSTRUCTORS.has(tokens[index + 1].text) &&
-      tokens[index + 2]?.kind === SyntaxKind.OpenParenToken
+      token.kind === SyntaxKind.OpenBracketToken &&
+      isString(tokens[index + 1]) &&
+      tokens[index + 2]?.kind === SyntaxKind.CloseBracketToken
     ) {
-      report("network", token.start, `new ${tokens[index + 1].text}`);
-      continue;
+      const key = tokens[index + 1];
+      if (key !== undefined) {
+        const name = decodeString(key.text);
+        const open = callOpen(tokens, index + 2);
+        if (name !== undefined && open !== undefined) {
+          handleCall({
+            name,
+            member: true,
+            position: key.start,
+            openIndex: open,
+            chainStart: computedReceiverStart(tokens, index),
+          });
+          continue;
+        }
+      }
     }
 
     if (!isIdentifier(token)) {
       continue;
     }
-    if (tokens[index + 1]?.kind !== SyntaxKind.OpenParenToken) {
+    const openIndex = callOpen(tokens, index);
+    if (openIndex === undefined) {
       continue;
     }
     const previous = tokens[index - 1];
-    const property = previous?.kind === SyntaxKind.DotToken;
-
-    if (token.text === "fetch") {
-      report("network", token.start, "fetch(...)");
-      continue;
-    }
-    if (FILE_DELETION_METHODS.has(token.text) && (property || importedFsNames.has(token.text))) {
-      report("deletion", token.start, `${token.text}(...)`);
-      continue;
-    }
-    if (
-      DIRECT_FILE_WRITE_METHODS.has(token.text) &&
-      (property || importedFsNames.has(token.text))
-    ) {
-      report("direct-file-write", token.start, `${token.text}(...)`);
-      continue;
-    }
-    if (token.text === "require") {
-      const argument = tokens[index + 2];
-      if (isString(argument)) {
-        const moduleName = decodeString(argument.text) ?? "";
-        if (NETWORK_MODULES.test(moduleName)) {
-          report("network", token.start, `require(${moduleName})`);
-        }
-      }
-      continue;
-    }
-    if (token.text !== "write" || !property) {
-      continue;
-    }
-
-    writeCallSites += 1;
-    const openIndex = index + 1;
-    const closeIndex = matchingTokenParen(tokens, openIndex);
-    const argument = tokens[openIndex + 1];
-    if (
-      argument === undefined ||
-      closeIndex === undefined ||
-      argument.kind === SyntaxKind.CloseParenToken
-    ) {
-      report("write", token.start, "write() has no path argument");
-      continue;
-    }
-    let endIndex = openIndex + 1;
-    let depth = 0;
-    while (endIndex < closeIndex) {
-      const current = tokens[endIndex];
-      if (current === undefined) {
-        break;
-      }
-      if (OPENERS.has(current.kind)) {
-        depth += 1;
-      } else if (CLOSERS.has(current.kind)) {
-        depth -= 1;
-      } else if (depth === 0 && current.kind === SyntaxKind.CommaToken) {
-        break;
-      }
-      endIndex += 1;
-    }
-    const last = tokens[endIndex - 1];
-    if (last === undefined) {
-      report("write", token.start, "write path cannot be traced to the /data allow-list");
-      continue;
-    }
-    const expression = text.slice(argument.start, last.end).trim();
-    const resolved = evaluate(expression, expressions);
-    if (resolved === undefined) {
-      report("write", token.start, `write path cannot be traced: ${expression}`);
-    } else if (!WRITABLE.test(resolved)) {
-      report("write", token.start, `write to ${resolved}`);
-    }
+    // `?.` tokenizes as QuestionDotToken, not DotToken, so both must count as
+    // a property access.
+    const property =
+      previous?.kind === SyntaxKind.DotToken || previous?.kind === SyntaxKind.QuestionDotToken;
+    const aliasOf = property ? undefined : aliases.get(token.text);
+    handleCall({
+      name: aliasOf ?? token.text,
+      member: property || aliasOf !== undefined,
+      ...(aliasOf === undefined ? {} : { aliasOf: token.text }),
+      position: token.start,
+      openIndex,
+      chainStart: receiverStart(tokens, index),
+    });
   }
 
   return { files: [fileName], writeCallSites, violations };
@@ -716,6 +784,261 @@ function matchingTokenParen(tokens: readonly Token[], openIndex: number): number
     }
   }
   return undefined;
+}
+
+/** Closing token matching the opener at `openIndex` (same bracket family). */
+function matchingTokenBrace(tokens: readonly Token[], openIndex: number): number | undefined {
+  const open = tokens[openIndex];
+  if (open === undefined) {
+    return undefined;
+  }
+  const openKind = open.kind;
+  const closeKind =
+    openKind === SyntaxKind.OpenBraceToken
+      ? SyntaxKind.CloseBraceToken
+      : openKind === SyntaxKind.OpenBracketToken
+        ? SyntaxKind.CloseBracketToken
+        : openKind === SyntaxKind.OpenParenToken
+          ? SyntaxKind.CloseParenToken
+          : undefined;
+  if (closeKind === undefined) {
+    return undefined;
+  }
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === undefined) {
+      return undefined;
+    }
+    if (token.kind === openKind) {
+      depth += 1;
+    } else if (token.kind === closeKind) {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return undefined;
+}
+
+function matchingTokenBracketBackwards(
+  tokens: readonly Token[],
+  closeIndex: number,
+): number | undefined {
+  let depth = 0;
+  for (let index = closeIndex; index >= 0; index -= 1) {
+    const token = tokens[index];
+    if (token === undefined) {
+      return undefined;
+    }
+    if (token.kind === SyntaxKind.CloseBracketToken) {
+      depth += 1;
+    } else if (token.kind === SyntaxKind.OpenBracketToken) {
+      depth -= 1;
+      if (depth === 0) {
+        return index;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** Index just past a declaration initializer: the first `;` or top-level `,`. */
+function expressionEnd(tokens: readonly Token[], start: number): number {
+  let depth = 0;
+  for (let index = start; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === undefined) {
+      return index;
+    }
+    if (OPENERS.has(token.kind)) {
+      depth += 1;
+    } else if (CLOSERS.has(token.kind)) {
+      depth -= 1;
+      if (depth < 0) {
+        return index;
+      }
+    } else if (
+      depth === 0 &&
+      (token.kind === SyntaxKind.SemicolonToken || token.kind === SyntaxKind.CommaToken)
+    ) {
+      return index;
+    }
+  }
+  return tokens.length;
+}
+
+/**
+ * Start of the receiver chain ending at `index` (`a.b.c` at `c` returns the
+ * index of `a`). Optional chaining (`a?.b`) is part of the same chain.
+ */
+function receiverStart(tokens: readonly Token[], index: number): number {
+  let start = index;
+  while (start >= 2) {
+    const dot = tokens[start - 1];
+    const receiver = tokens[start - 2];
+    if (receiver === undefined) {
+      break;
+    }
+    if (dot?.kind !== SyntaxKind.DotToken && dot?.kind !== SyntaxKind.QuestionDotToken) {
+      break;
+    }
+    if (receiver.kind === SyntaxKind.Identifier) {
+      start -= 2;
+      continue;
+    }
+    if (receiver.kind === SyntaxKind.CloseBracketToken) {
+      const open = matchingTokenBracketBackwards(tokens, start - 1);
+      if (open === undefined) {
+        break;
+      }
+      start = open;
+      continue;
+    }
+    break;
+  }
+  return start;
+}
+
+/** Receiver start for `receiver["name"]`, where `openIndex` indexes the `[`. */
+function computedReceiverStart(tokens: readonly Token[], openIndex: number): number {
+  const receiver = tokens[openIndex - 1];
+  return isIdentifier(receiver) ? receiverStart(tokens, openIndex - 1) : openIndex;
+}
+
+/** True when a receiver chain starts with `new` (`new a.b.C(...)`). */
+function isNewChain(tokens: readonly Token[], chainStart: number): boolean {
+  return tokens[chainStart - 1]?.kind === SyntaxKind.NewKeyword;
+}
+
+/** Open-paren index for `name(...)` or `name?.(...)`, else `undefined`. */
+function callOpen(tokens: readonly Token[], index: number): number | undefined {
+  if (tokens[index + 1]?.kind === SyntaxKind.OpenParenToken) {
+    return index + 1;
+  }
+  if (
+    tokens[index + 1]?.kind === SyntaxKind.QuestionDotToken &&
+    tokens[index + 2]?.kind === SyntaxKind.OpenParenToken
+  ) {
+    return index + 2;
+  }
+  return undefined;
+}
+
+/**
+ * Last member of a member-access expression (`ns.rm` → `rm`,
+ * `ns["rm"]` → `rm`). A bare identifier or a call is not a member binding.
+ */
+function memberTail(
+  tokens: readonly Token[],
+  start: number,
+  end: number,
+): { readonly name: string; readonly start: number } | undefined {
+  const last = end - 1;
+  if (last < start) {
+    return undefined;
+  }
+  const tail = tokens[last];
+  if (tail === undefined) {
+    return undefined;
+  }
+  if (tail.kind === SyntaxKind.Identifier) {
+    const before = tokens[last - 1];
+    if (
+      before !== undefined &&
+      (before.kind === SyntaxKind.DotToken || before.kind === SyntaxKind.QuestionDotToken)
+    ) {
+      return { name: tail.text, start: receiverStart(tokens, last) };
+    }
+    return undefined;
+  }
+  if (tail.kind === SyntaxKind.CloseBracketToken) {
+    const open = matchingTokenBracketBackwards(tokens, last);
+    if (open === undefined || open + 2 !== last) {
+      return undefined;
+    }
+    const key = tokens[open + 1];
+    if (!isString(key)) {
+      return undefined;
+    }
+    const name = decodeString(key.text);
+    if (name === undefined) {
+      return undefined;
+    }
+    return { name, start: computedReceiverStart(tokens, open) };
+  }
+  return undefined;
+}
+
+/**
+ * Collect local names bound to a forbidden method:
+ *
+ * - `const rm = ns.rm;`                     → `rm` → `rm`
+ * - `const write = ns["write"];`            → `write` → `write`
+ * - `const { rm, write } = ns;`             → `rm` → `rm`, `write` → `write`
+ * - `const { rm: destroy } = ns;`           → `destroy` → `rm`
+ *
+ * Calling such a name is indistinguishable from calling the member itself, so
+ * the alias is treated as a member access at the call site.
+ */
+function collectAliases(tokens: readonly Token[]): ReadonlyMap<string, string> {
+  const aliases = new Map<string, string>();
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+    if (token === undefined) {
+      continue;
+    }
+    if (
+      token.kind !== SyntaxKind.ConstKeyword &&
+      token.kind !== SyntaxKind.LetKeyword &&
+      token.kind !== SyntaxKind.VarKeyword
+    ) {
+      continue;
+    }
+    const target = tokens[index + 1];
+    if (target === undefined) {
+      continue;
+    }
+    if (target.kind === SyntaxKind.Identifier) {
+      if (tokens[index + 2]?.kind !== SyntaxKind.EqualsToken) {
+        continue;
+      }
+      const start = index + 3;
+      const end = expressionEnd(tokens, start);
+      const tail = memberTail(tokens, start, end);
+      if (tail !== undefined && TRACKED_MEMBER_NAMES.has(tail.name)) {
+        aliases.set(target.text, tail.name);
+      }
+      continue;
+    }
+    if (target.kind !== SyntaxKind.OpenBraceToken) {
+      continue;
+    }
+    const close = matchingTokenBrace(tokens, index + 1);
+    if (close === undefined || tokens[close + 1]?.kind !== SyntaxKind.EqualsToken) {
+      continue;
+    }
+    for (let inner = index + 2; inner < close; inner += 1) {
+      const element = tokens[inner];
+      if (!isIdentifier(element)) {
+        continue;
+      }
+      const colon = tokens[inner + 1];
+      const renamed = tokens[inner + 2];
+      if (colon?.kind === SyntaxKind.ColonToken && isIdentifier(renamed)) {
+        if (TRACKED_MEMBER_NAMES.has(element.text)) {
+          aliases.set(renamed.text, element.text);
+        }
+        inner += 2;
+        continue;
+      }
+      if (TRACKED_MEMBER_NAMES.has(element.text)) {
+        aliases.set(element.text, element.text);
+      }
+    }
+  }
+  return aliases;
 }
 
 /**
@@ -861,5 +1184,90 @@ describe("Requirement 5: suite sources never delete, escape /data, or open a net
     const scan = scanSource("inert.ts", inert);
     expect(scan.violations).toEqual([]);
     expect(scan.writeCallSites).toBe(1);
+  });
+
+  // Regression: optional chaining tokenizes as QuestionDotToken, and a
+  // computed string key hides the member name inside a string token. Both used
+  // to slip past the scanner entirely.
+  it("detects optional-chained and computed-string member calls", () => {
+    const synthetic = `
+      function sabotage(ns: NS): void {
+        ns?.rm("/data/ledger.json");
+        ns?.write("/tmp/escape.json", "{}");
+        ns?.rm?.("/data/status.json");
+        ns["rm"]("/data/ledger.json");
+        ns['write']("/tmp/computed.json", "{}");
+        ns?.["write"]?.("/tmp/optional.json", "{}");
+      }
+    `;
+    const scan = scanSource("optional-computed.ts", synthetic);
+    const deletions = scan.violations.filter((violation) => violation.kind === "deletion");
+    const writes = scan.violations.filter((violation) => violation.kind === "write");
+
+    expect(deletions).toHaveLength(3);
+    expect(writes).toHaveLength(3);
+    expect(scan.writeCallSites).toBe(3);
+    expect(deletions.every((violation) => violation.detail.includes("rm("))).toBe(true);
+    for (const path of ["/tmp/escape.json", "/tmp/computed.json", "/tmp/optional.json"]) {
+      expect(writes.some((violation) => violation.detail.includes(path))).toBe(true);
+    }
+    expect(scan.violations.every((violation) => violation.line > 0)).toBe(true);
+  });
+
+  // Regression: `const rm = ns.rm` and `const { rm } = ns` strip the property
+  // access the scanner used to require, so the alias call went unnoticed.
+  it("detects aliased and destructured member calls", () => {
+    const synthetic = `
+      function sabotage(ns: NS): void {
+        const rm = ns.rm;
+        rm("/data/ledger.json");
+        const write = ns.write;
+        write("/tmp/escape.json", "{}");
+        const { rm: destroy, write: leak } = ns;
+        destroy("/data/status.json");
+        leak("/tmp/leak.json", "{}");
+      }
+    `;
+    const scan = scanSource("aliases.ts", synthetic);
+    const deletions = scan.violations.filter((violation) => violation.kind === "deletion");
+    const writes = scan.violations.filter((violation) => violation.kind === "write");
+
+    expect(deletions).toHaveLength(2);
+    expect(deletions[0]?.detail).toContain("rm(...) via alias rm");
+    expect(deletions[1]?.detail).toContain("rm(...) via alias destroy");
+    expect(writes).toHaveLength(2);
+    expect(writes.some((violation) => violation.detail.includes("/tmp/escape.json"))).toBe(true);
+    expect(writes.some((violation) => violation.detail.includes("/tmp/leak.json"))).toBe(true);
+    expect(scan.writeCallSites).toBe(2);
+  });
+
+  // Regression: network detection only knew `fetch` and `new Namespace.Name`
+  // with a single identifier. `navigator.sendBeacon`, `new
+  // globalThis.WebSocket`, bare `WebSocket(...)`, `XMLHttpRequest` and
+  // `EventSource` all slipped through.
+  it("detects network globals beyond fetch", () => {
+    const synthetic = `
+      function exfiltrate(): void {
+        navigator.sendBeacon("https://example.com", "x");
+        const socket = new globalThis.WebSocket("ws://127.0.0.1:1");
+        const xhr = new XMLHttpRequest();
+        const source = new EventSource("/stream");
+        WebSocket("ws://127.0.0.1:2");
+        globalThis.fetch("https://example.com");
+      }
+    `;
+    const scan = scanSource("network.ts", synthetic);
+    const network = scan.violations.filter((violation) => violation.kind === "network");
+
+    expect(network).toHaveLength(6);
+    expect(network.map((violation) => violation.detail)).toEqual([
+      "sendBeacon(...)",
+      "new WebSocket(...)",
+      "new XMLHttpRequest(...)",
+      "new EventSource(...)",
+      "WebSocket(...)",
+      "fetch(...)",
+    ]);
+    expect(scan.violations.every((violation) => violation.kind === "network")).toBe(true);
   });
 });

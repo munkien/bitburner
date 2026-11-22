@@ -135,6 +135,10 @@ describe("BN1 headless milestone acceptance", () => {
     // money phase from game state and must not replay the install.
     const next = await runBn1Simulation(fixture, { session: result.session, maxTicks: 2 });
     expect(next.finalPhase).toBe("money");
+    // A resume that never ran (or bailed after zero ticks) would otherwise
+    // pass on the money phase the previous session already left behind.
+    expect(next.ticks).toBe(2);
+    expect(next.status.runId).not.toBe(result.status.runId);
     expect(
       next.calls.filter((call) => call.method === "singularity.installAugmentations"),
     ).toHaveLength(1);
@@ -199,14 +203,40 @@ describe("BN1 headless milestone acceptance", () => {
         `${name} purchased more than once across the restart`,
       ).toHaveLength(1);
     }
+
+    // Install calls carry no arguments, so map each call to the payload the
+    // matching `augmentationInstalled` event reports (both are emitted in the
+    // same order). A correct run installs each augmentation exactly once, so
+    // the payloads are non-empty and pairwise disjoint; executing the install
+    // twice and emitting two events would repeat the same names and fail here
+    // even though the call and event counts still match.
     const installCalls = second.calls.filter(
       (call) => call.method === "singularity.installAugmentations",
     );
-    const installEvents = [...first.events, ...second.events].filter(
-      (event) => event.type === "augmentationInstalled",
+    const installEvents = [...first.events, ...second.events].flatMap((event) =>
+      event.type === "augmentationInstalled" ? [event.names] : [],
     );
     expect(installCalls.length).toBe(installEvents.length);
     expect(installCalls.length).toBeGreaterThan(1);
+
+    const installedAcrossEvents = new Set<string>();
+    for (const [installIndex, names] of installEvents.entries()) {
+      expect(
+        names.length,
+        `install #${installIndex + 1} reported no augmentation payload`,
+      ).toBeGreaterThan(0);
+      for (const name of names) {
+        expect(
+          installedAcrossEvents.has(name),
+          `${name} was installed twice (install #${installIndex + 1})`,
+        ).toBe(false);
+        installedAcrossEvents.add(name);
+      }
+    }
+    const ledgerInstalledNames = second.ledger.augmentations
+      .filter((augmentation) => augmentation.installedAt !== null)
+      .map((augmentation) => augmentation.name);
+    expect([...installedAcrossEvents].sort()).toEqual([...ledgerInstalledNames].sort());
   });
 
   // Scenario 7
