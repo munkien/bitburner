@@ -582,6 +582,53 @@ describe("orchestrator action executor", () => {
     expect(next.actions).toContainEqual(expect.objectContaining({ type: "hackWorldDaemon" }));
   });
 
+  it("returns the pre-commit ledger when a custom hook reports success and its completion write fails", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setHacking(3_000);
+    fake.mutate.setInstalled(["The Red Pill"]);
+    for (const server of fixture.servers) {
+      fake.mutate.setServer(server.hostname, { hasAdminRights: true });
+    }
+    // The engaged write succeeds; the completion write (issued by the executor
+    // because this hook never calls commit) is the failing one.
+    const executor = createActionExecutor(failingWriteAfter(fake.ns, 1), {
+      config: fixture.config,
+      destroyWorldDaemon: () => ({ destroyed: true, reason: "custom boundary" }),
+    });
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation: observe(fake.ns), ledger: createLedger("run", 0), now: 12_000 },
+    );
+
+    // The hook claimed success but the completion never reached disk: the
+    // returned ledger must match disk, not the in-memory completion `commit()`
+    // built before its failed write.
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(
+      /not recording a BitNode completion that is not durable/i,
+    );
+    expect(result.events).toEqual([]);
+    expect(result.ledger.bitnodes["1"]).toMatchObject({
+      status: "in_progress",
+      completedAt: null,
+    });
+    expect(result.ledger.milestones.some((m) => m.id === "world_daemon_destroyed")).toBe(false);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]).toMatchObject({ status: "in_progress", completedAt: null });
+
+    // The next tick re-derives from the durable state and retries instead of
+    // idling on a completion the disk never recorded.
+    const next = decide(observe(fake.ns), fixture.config, result.ledger);
+    expect(next.reason).not.toMatch(/BitNode 1 as complete/i);
+    expect(next.actions).toContainEqual(expect.objectContaining({ type: "hackWorldDaemon" }));
+  });
+
   it("writes exactly one completion when a custom hook signals success without committing", async () => {
     const { fixture, fake } = setup();
     const writes: string[] = [];
