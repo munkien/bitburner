@@ -6,8 +6,9 @@
  * - shorts: the first `buyShort` is the probe; an SF8 L2 refusal sets
  *   `ledger.stocks.shortsDisabled` once, longs keep trading and a resumed
  *   ledger never probes again;
- * - order book: long entries are maker limits at `bid × (1 − offset)` (short
- *   entries are always market orders); an SF8 L3 refusal sets
+ * - order book: long entries are marketable limits at the current ask (short
+ *   entries are always market orders); any order still open in the same cycle is
+ *   cancelled immediately so nothing rests across ticks; an SF8 L3 refusal sets
  *   `orderBookDisabled` once and the entry falls back to a market order;
  * - tracked submissions carry `submittedAt`, are reconciled against
  *   `getOrders()` and are cancelled after two stock updates;
@@ -35,6 +36,7 @@ import type { StockFixture, StockTick } from "../../packages/suite/src/testing/s
 
 const RESERVE = 1_000_000_000;
 const BALANCE = 100_000_000_000;
+const COMMISSION = 100_000;
 const NOW = 1_000;
 
 function stockConfig(overrides: Partial<Config["stocks"]> = {}): Config {
@@ -261,15 +263,17 @@ describe("order book: available", () => {
     );
   }
 
-  it("submits maker limits at bid×(1−offset), records submittedAt and does not use a market order", () => {
+  it("places a marketable long limit at the ask, logs cap=1 and fills in the same cycle", () => {
     const handle = bookMarket();
     const config = stockConfig();
     const observation = observeStocks(handle.ns, { now: NOW });
     const decision = decideStocks(observation, config, ledger());
     const [entry] = entries(decision.actions);
     expect(entry).toBeDefined();
-    const expectedPrice = 9.99 * (1 - config.stocks.limitOffsetFraction);
-    expect(entry?.limitPrice).toBeCloseTo(expectedPrice, 10);
+    // |V| = 1: the applied cap is 1, and the limit is the current ask so the
+    // order is marketable (spec § 7.6).
+    expect(entry?.capFraction).toBe(1);
+    expect(entry?.limitPrice).toBe(10.01);
 
     const { port, calls } = countingPort(handle.stock);
     const execution = executeStocks(decision, nsFor(port, BALANCE), config, ledger(), {
@@ -283,85 +287,145 @@ describe("order book: available", () => {
     ]);
     expect(execution.executed[0]?.detail).toMatch(/limit buy/);
 
-    // The ledger carries our submission with the timestamp the game omits.
-    expect(execution.ledger.openOrders).toEqual([
-      {
-        symbol: "ECP",
-        shares: entry?.shares,
-        price: expectedPrice,
-        type: "Limit Buy Order",
-        position: "L",
-        submittedAt: NOW,
-      },
-    ]);
-    expect(handle.stock.inspect().openOrders.ECP).toEqual([
-      {
-        shares: entry?.shares,
-        price: expectedPrice,
-        type: "Limit Buy Order",
-        position: "L",
-      },
-    ]);
-    // A maker order waits for the price to cross: no fill on this tick.
-    expect(handle.stock.inspect().positions).toContainEqual(
-      expect.objectContaining({ symbol: "ECP", longShares: 0 }),
-    );
-    // C3 carries the expected edge, the cap and the shared reserve.
+    // It fills inside placeOrder: no submission is left in the ledger and none
+    // rests in the book.
+    expect(execution.ledger.openOrders ?? []).toEqual([]);
+    expect(handle.stock.inspect().openOrders).toEqual({});
+    const position = handle.stock.inspect().positions.find((item) => item.symbol === "ECP");
+    expect(position?.longShares).toBe(entry?.shares);
+
+    // C3 carries the expected edge, the applied cap and the shared reserve. The
+    // applied cap is 1 (|V| = 1), never the 0.5 configured ceiling.
     const line = execution.logs.find((log) => /side=limit-long/.test(log)) ?? "";
     expect(line).toMatch(/symbol=ECP/);
-    expect(line).toMatch(/shares=\d+/);
-    expect(line).toMatch(/price=9\.97002/);
+    expect(line).toMatch(new RegExp(`shares=${String(entry?.shares)}`));
+    expect(line).toMatch(/price=10\.01/);
     expect(line).toMatch(/edge=0\.3/);
-    expect(line).toMatch(/cap=/);
+    expect(line).toMatch(/cap=1(?: |$)/);
+    expect(line).not.toMatch(/cap=0\.5/);
     expect(line).toMatch(/reserve=1000000000/);
   });
 
-  it("keeps the reserve intact when a resting long maker fills at a lower price", () => {
+  it("fills a marketable long limit exactly once with no resting order", () => {
+    const handle = bookMarket();
+    const config = stockConfig();
+    const decision = decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger());
+    const [entry] = entries(decision.actions);
+    if (entry === undefined) {
+      throw new Error("the book-capable market must plan one entry");
+    }
+    const { port, calls } = countingPort(handle.stock);
+
+    const execution = executeStocks(decision, nsFor(port, BALANCE), config, ledger(), {
+      now: NOW,
+    });
+
+    const after = handle.stock.inspect();
+    expect(calls.placeOrder).toBe(1);
+    // A marketable limit executes inside placeOrder exactly once.
+    expect(after.trades).toHaveLength(1);
+    expect(after.trades[0]).toEqual(
+      expect.objectContaining({
+        symbol: "ECP",
+        side: "buy",
+        shares: entry.shares,
+        executionPrice: 10.01,
+        commission: 100_000,
+      }),
+    );
+    expect(after.positions.find((item) => item.symbol === "ECP")?.longShares).toBe(entry.shares);
+    // The reservation is exact: shares × ask + commission, charged once.
+    expect(after.money).toBe(BALANCE - entry.shares * 10.01 - 100_000);
+    expect(after.money).toBeGreaterThanOrEqual(RESERVE);
+    // Nothing rests, in the ledger or in the book.
+    expect(execution.ledger.openOrders ?? []).toEqual([]);
+    expect(after.openOrders).toEqual({});
+  });
+
+  it("cancels a non-marketable long limit in the same cycle with no position or cash change", () => {
+    const handle = bookMarket();
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const order: OpenOrder = {
+      symbol: "ECP",
+      shares: 100,
+      price: 9.5,
+      type: "Limit Buy Order",
+      position: "L",
+      submittedAt: NOW,
+    };
+    const decision: StockDecision = {
+      actions: [{ kind: "placeLimit", order, capFraction: 1 }],
+      halt: "none",
+      tuning: {},
+      edges: { ECP: 0.3 },
+    };
+
+    const execution = executeStocks(decision, nsFor(port, BALANCE), config, ledger(), {
+      now: NOW,
+    });
+
+    // The order is placed but the market price (10) never crossed the 9.5
+    // limit, so it is still open: the executor cancels it at once.
+    expect(calls.placeOrder).toBe(1);
+    expect(calls.cancelOrder).toBe(1);
+    expect(calls.buyStock).toBe(0);
+    const after = handle.stock.inspect();
+    expect(after.openOrders).toEqual({});
+    expect(after.trades).toHaveLength(0);
+    expect(after.money).toBe(BALANCE);
+    expect(after.positions.find((item) => item.symbol === "ECP")?.longShares).toBe(0);
+    // The submission is removed from the ledger; nothing rests.
+    expect(execution.ledger.openOrders ?? []).toEqual([]);
+    expect(execution.executed).toEqual([
+      expect.objectContaining({ action: "placeLimit", ok: false, symbol: "ECP" }),
+    ]);
+    expect(execution.executed[0]?.detail).toMatch(/unfilled.*cancelled in the same cycle/);
+    expect(
+      execution.logs.some((line) =>
+        /side=limit-long.*reason=unfilled.*cancelled in the same cycle/.test(line),
+      ),
+    ).toBe(true);
+  });
+
+  it("keeps the shared reserve intact when a limit and a market entry fill in one cycle", () => {
     const fixture = stockFixture({
-      name: "book-long-fill",
+      name: "book-cross-cycle-reserve",
       orderBookAvailable: true,
       shortsAvailable: true,
       symbols: {
-        ECP: {
-          ticks: [
-            tick({ forecast: 0.8 }),
-            // The price falls through the resting buy limit; v3.0.1 fills at
-            // the current (lower) price, so the fill can never cost more than
-            // the reserved notional.
-            tick({ price: 9.5, ask: 9.51, bid: 9.49, forecast: 0.8 }),
-          ],
-        },
+        AAA: { ticks: [tick({ forecast: 0.8 })] },
+        BBB: { ticks: [tick({ forecast: 0.8 })] },
       },
     });
     const handle = marketForFixture(fixture);
     const config = stockConfig();
-    const observation = observeStocks(handle.ns, { now: NOW });
-    const decision = decideStocks(observation, config, ledger());
-    const [entry] = entries(decision.actions);
-    expect(entry).toBeDefined();
+    const shares = Math.floor(((BALANCE - RESERVE) / 2 - COMMISSION) / 10.01);
+    const decision: StockDecision = {
+      actions: [
+        { kind: "enterLong", symbol: "AAA", shares, limitPrice: 10.01, capFraction: 0.5 },
+        { kind: "enterLong", symbol: "BBB", shares, limitPrice: null, capFraction: 0.5 },
+      ],
+      halt: "none",
+      tuning: {},
+    };
+    const { port, calls } = countingPort(handle.stock);
 
-    const first = executeStocks(decision, handle.ns, config, ledger(), { now: NOW });
-    expect(first.ledger.openOrders).toHaveLength(1);
-    expect(handle.stock.inspect().openOrders.ECP).toHaveLength(1);
-    // Submitting rests the order: no cash moves yet.
-    expect(handle.stock.inspect().money).toBe(fixture.balance);
-
-    handle.stock.advance();
-    const afterFill = handle.stock.inspect();
-    expect(afterFill.positions.find((position) => position.symbol === "ECP")?.longShares).toBe(
-      entry?.shares,
-    );
-    expect(afterFill.money).toBeGreaterThanOrEqual(RESERVE);
-    expect(afterFill.money).toBeGreaterThan(
-      fixture.balance - (entry?.shares ?? 0) * (entry?.limitPrice ?? 0) - 100_000,
-    );
-
-    // The next cycle reconciles: the filled order is gone, never cancelled.
-    const reconciled = executeStocks(emptyDecision(), handle.ns, config, first.ledger, {
-      now: NOW + 6_000,
+    const execution = executeStocks(decision, nsFor(port, BALANCE), config, ledger(), {
+      now: NOW,
     });
-    expect(reconciled.ledger.openOrders).toEqual([]);
-    expect(reconciled.ledger.orderBookDisabled).toBeUndefined();
+
+    expect(calls.placeOrder).toBe(1);
+    expect(calls.buyStock).toBe(1);
+    expect(execution.executed).toHaveLength(2);
+    expect(execution.executed.every((item) => item.ok)).toBe(true);
+    const after = handle.stock.inspect();
+    expect(after.money).toBeGreaterThanOrEqual(RESERVE);
+    expect(after.positions.find((item) => item.symbol === "AAA")?.longShares).toBe(shares);
+    expect(after.positions.find((item) => item.symbol === "BBB")?.longShares).toBe(shares);
+    // Both fills are same-cycle; nothing is left resting.
+    expect(after.openOrders).toEqual({});
+    expect(execution.ledger.openOrders ?? []).toEqual([]);
   });
 
   it("logs the applied capFraction on a placeLimit line, never the configured ceiling", () => {
@@ -484,42 +548,36 @@ describe("order book: available", () => {
     ]);
   });
 
-  it("reconciles against getOrders and cancels a stale order after two stock updates", () => {
+  it("cancels a leftover tracked order on the next cycle instead of letting it rest", () => {
     const handle = bookMarket();
     const config = stockConfig();
-    const first = executeStocks(
-      decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger()),
-      nsFor(handle.stock, BALANCE),
-      config,
-      ledger(),
-      { now: NOW },
-    );
-    const tracked = first.ledger.openOrders ?? [];
-    expect(tracked).toHaveLength(1);
+    // Plant a genuine resting order in the fake book (price below the market).
+    expect(handle.stock.placeOrder("ECP", 1_000, 9.5, "Limit Buy Order", "L")).toBe(true);
+    expect(handle.stock.inspect().openOrders.ECP).toHaveLength(1);
+    const order: OpenOrder = {
+      symbol: "ECP",
+      shares: 1_000,
+      price: 9.5,
+      type: "Limit Buy Order",
+      position: "L",
+      submittedAt: NOW,
+    };
+    const { port, calls } = countingPort(handle.stock);
 
-    // One stock update old: still live, no cancellation.
-    const { port: portOne, calls: oneCalls } = countingPort(handle.stock);
-    const afterOne = executeStocks(emptyDecision(), nsFor(portOne, BALANCE), config, first.ledger, {
-      now: NOW + 6_000,
-    });
-    expect(oneCalls.cancelOrder).toBe(0);
-    expect(afterOne.ledger.openOrders).toHaveLength(1);
-
-    // Two stock updates old (>= 2 × msPerStockUpdate): cancelled and dropped.
-    const { port: portTwo, calls: twoCalls } = countingPort(handle.stock);
-    const afterTwo = executeStocks(
+    const execution = executeStocks(
       emptyDecision(),
-      nsFor(portTwo, BALANCE),
+      nsFor(port, BALANCE),
       config,
-      afterOne.ledger,
-      {
-        now: NOW + 12_000,
-      },
+      ledger({ openOrders: [order] }),
+      { now: NOW + 6_000 },
     );
-    expect(twoCalls.cancelOrder).toBe(1);
-    expect(afterTwo.ledger.openOrders).toEqual([]);
+
+    // Nothing we place may rest, so a leftover is cancelled immediately.
+    expect(calls.getOrders).toBe(1);
+    expect(calls.cancelOrder).toBe(1);
+    expect(execution.ledger.openOrders).toEqual([]);
     expect(handle.stock.inspect().openOrders).toEqual({});
-    expect(afterTwo.logs.some((line) => /reason=stale/.test(line))).toBe(true);
+    expect(execution.logs.some((line) => /reason=leftover-no-rest/.test(line))).toBe(true);
   });
 
   it("drops tracked orders the game no longer reports instead of cancelling them", () => {
@@ -586,7 +644,7 @@ describe("order book: available", () => {
     expect(execution.logs.some((line) => /order book disabled/.test(line))).toBe(true);
   });
 
-  it("does not stack duplicate maker orders across market updates", () => {
+  it("settles each marketable entry in its cycle so no order ever stacks", () => {
     const handle = bookMarket();
     const config = stockConfig();
     const { port, calls } = countingPort(handle.stock);
@@ -603,23 +661,20 @@ describe("order book: available", () => {
       return execution;
     };
 
-    run(NOW);
+    const first = run(NOW);
     expect(calls.placeOrder).toBe(1);
-    expect(state.openOrders).toHaveLength(1);
+    expect(first.executed).toEqual([expect.objectContaining({ action: "enterLong", ok: true })]);
+    // The fill is same-cycle: nothing is tracked and nothing rests in the book.
+    expect(state.openOrders ?? []).toEqual([]);
+    expect(handle.stock.inspect().openOrders).toEqual({});
 
-    // The strategy re-emits the same target one update later; the executor must
-    // not stack a second identical order (which could fill past the cap).
+    // One update later the filled position leaves no allocatable capital, so no
+    // second order is emitted; either way there is no stack of pending orders.
     const second = run(NOW + 6_000);
+    expect(second.executed).toEqual([]);
     expect(calls.placeOrder).toBe(1);
-    expect(state.openOrders).toHaveLength(1);
-    expect(second.logs.some((line) => /maker order already pending/.test(line))).toBe(true);
-
-    // Two updates old: the stale order is cancelled and one fresh order takes
-    // its place, still exactly one live submission.
-    run(NOW + 12_000);
-    expect(calls.placeOrder).toBe(2);
-    expect(state.openOrders).toHaveLength(1);
-    expect(handle.stock.inspect().openOrders.ECP).toHaveLength(1);
+    expect(state.openOrders ?? []).toEqual([]);
+    expect(handle.stock.inspect().openOrders).toEqual({});
   });
 
   it("keeps exits on the market path even when the order book is available", () => {
@@ -662,31 +717,33 @@ describe("order book: available", () => {
   it("executes an explicit cancelOrder action and drops the tracked row", () => {
     const handle = bookMarket();
     const config = stockConfig();
-    const first = executeStocks(
-      decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger()),
-      nsFor(handle.stock, BALANCE),
-      config,
-      ledger(),
-      { now: NOW },
-    );
-    const order = first.ledger.openOrders?.[0];
-    if (order === undefined) {
-      throw new Error("the maker entry must be tracked");
-    }
+    // A genuine resting order in the fake book, but not in the ledger's tracked
+    // list, so only the explicit action can remove it.
+    expect(handle.stock.placeOrder("ECP", 1_000, 9.5, "Limit Buy Order", "L")).toBe(true);
+    const order: OpenOrder = {
+      symbol: "ECP",
+      shares: 1_000,
+      price: 9.5,
+      type: "Limit Buy Order",
+      position: "L",
+      submittedAt: NOW,
+    };
     const decision: StockDecision = {
       actions: [{ kind: "cancelOrder", order, reason: "test cancel" }],
       halt: "none",
       tuning: {},
     };
+    const { port, calls } = countingPort(handle.stock);
 
-    const execution = executeStocks(decision, nsFor(handle.stock, BALANCE), config, first.ledger, {
+    const execution = executeStocks(decision, nsFor(port, BALANCE), config, ledger(), {
       now: NOW,
     });
 
+    expect(calls.cancelOrder).toBe(1);
     expect(execution.executed).toEqual([
       expect.objectContaining({ action: "cancelOrder", ok: true, symbol: "ECP" }),
     ]);
-    expect(execution.ledger.openOrders).toEqual([]);
+    expect(execution.ledger.openOrders ?? []).toEqual([]);
     expect(handle.stock.inspect().openOrders).toEqual({});
   });
 });

@@ -125,9 +125,11 @@ export type StockAction =
       readonly symbol: string;
       readonly shares: number;
       /**
-       * Maker entry price when the order book is available; null means market.
-       * Long entries only: a short `Limit Buy Order` is a stop-buy whose fill
-       * price is unbounded above, so shorts are always market orders (spec § 7.6).
+       * Marketable limit price when the order book is available; null means
+       * market. Long entries only: the limit is the current ask, so the order
+       * fills immediately and the reservation is exact. A short `Limit Buy
+       * Order` is a stop-buy whose fill price is unbounded above, so shorts are
+       * always market orders (spec § 7.6).
        */
       readonly limitPrice: number | null;
       /**

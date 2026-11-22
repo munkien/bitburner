@@ -311,15 +311,14 @@ describe("decideStocks allocation", () => {
     const decision = decideStocks(observation, stockConfig(), ledger());
 
     const expectedShares = Math.floor((ALLOCATABLE - COMMISSION) / ASK);
-    // The market fixture has no order book, but the observation cannot know
-    // that without a probe: S6's executor refuses the maker entry and falls
-    // back. Sizing still uses ask, so the share count is the market oracle.
+    // A long limit entry is marketable at the current ask (spec § 7.6), so the
+    // reservation equals the market cost and grows no resting order.
     expect(decision.actions).toEqual([
       {
         kind: "enterLong",
         symbol: "ECP",
         shares: expectedShares,
-        limitPrice: 9.99 * (1 - 0.002),
+        limitPrice: ASK,
         capFraction: 1,
       },
     ]);
@@ -340,7 +339,7 @@ describe("decideStocks allocation", () => {
       expect(action).toMatchObject({
         kind: "enterLong",
         shares: expectedShares,
-        limitPrice: 9.99 * (1 - 0.002),
+        limitPrice: ASK,
       });
       expect(action.kind === "enterLong" && action.shares * ASK).toBeLessThanOrEqual(
         perSymbolBudget,
@@ -416,7 +415,7 @@ describe("decideStocks allocation", () => {
         kind: "enterLong",
         symbol: "ECP",
         shares: 100,
-        limitPrice: 9.98 * (1 - 0.002),
+        limitPrice: 10,
         capFraction: 1,
       },
     ]);
@@ -451,13 +450,14 @@ describe("decideStocks allocation", () => {
     expect(entries(decision.actions).map((action) => action.symbol)).toEqual(["BBB", "AAA", "CCC"]);
   });
 
-  it("emits maker limit entries for longs only when the order book is usable", () => {
+  it("emits marketable long limit entries only when the order book is usable", () => {
     const long = decideStocks(
       observation({ orderBookDisabled: false, quotes: [quote({ bid: 9.99, ask: ASK })] }),
       stockConfig(),
       ledger(),
     );
-    expect(entries(long.actions)[0]?.limitPrice).toBeCloseTo(9.99 * (1 - 0.002), 10);
+    // Marketable at the ask: the fill can never cost more than the reservation.
+    expect(entries(long.actions)[0]?.limitPrice).toBe(ASK);
 
     // A short limit buy is an unbounded stop-buy: shorts are always market.
     const short = decideStocks(
@@ -599,13 +599,15 @@ describe("decideStocks |V|, clamps and commission guards", () => {
     expect(tuned(0.5699).actions).toEqual([]);
   });
 
-  it("uses the configured limitOffsetFraction for long maker entries", () => {
+  it("uses the ask for marketable long limits regardless of limitOffsetFraction", () => {
     const long = decideStocks(
       observation({ orderBookDisabled: false, quotes: [quote({ bid: 9.99, ask: ASK })] }),
       stockConfig({ limitOffsetFraction: 0.01 }),
       ledger(),
     );
-    expect(entries(long.actions)[0]?.limitPrice).toBeCloseTo(9.99 * 0.99, 10);
+    // The offset is no longer a resting-price offset: long entries are
+    // marketable at the ask so nothing rests across ticks (spec § 7.6).
+    expect(entries(long.actions)[0]?.limitPrice).toBe(ASK);
 
     const short = decideStocks(
       observation({

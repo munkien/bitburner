@@ -198,20 +198,19 @@ function targetShares(
 }
 
 /**
- * Maker entries are long-only (spec § 7.6): a long `Limit Buy Order` fills at
- * `price <= limit`, so its cost is bounded by the limit. A short `Limit Buy
- * Order` fills at `price >= limit`, an unbounded stop-buy that could breach the
- * reserve between ticks, so shorts always use market `buyShort`.
+ * Limit entries are long-only and marketable (spec § 7.6).
+ *
+ * A long `Limit Buy Order` is placed at the current ask so it fills immediately
+ * at the ask; the reservation (`shares × ask + commission`) is therefore exact.
+ * No order may rest across ticks: a resting long could fill at an ask above its
+ * limit reservation, and a short limit buy is an unbounded stop-buy that could
+ * breach the reserve. Shorts always use the market `buyShort` path.
  */
-function limitPriceFor(
-  candidate: ViableCandidate,
-  observation: StockObservation,
-  offset: number,
-): number | null {
+function limitPriceFor(candidate: ViableCandidate, observation: StockObservation): number | null {
   if (observation.orderBookDisabled || candidate.side !== "long") {
     return null;
   }
-  const price = candidate.quote.bid * (1 - offset);
+  const price = candidate.quote.ask;
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
@@ -646,7 +645,6 @@ export function decideStocks(
   const capFraction =
     candidates.length === 1 ? 1 : clamp(1 / candidates.length, minFraction, maxFraction);
   const perSymbolBudget = capFraction * allocatable;
-  const offset = config.stocks.limitOffsetFraction;
 
   const actions: StockAction[] = [...exitActions];
   const notes: StockDecisionNote[] = [];
@@ -669,7 +667,7 @@ export function decideStocks(
       continue;
     }
     const budget = Math.min(perSymbolBudget, remainingCapital);
-    const limitPrice = limitPriceFor(candidate, observation, offset);
+    const limitPrice = limitPriceFor(candidate, observation);
     // Size against the worst of the market price and a maker limit so neither
     // the per-symbol cap nor the reserve can be breached by a fill.
     const sizingPrice = limitPrice === null ? marketPrice : Math.max(marketPrice, limitPrice);

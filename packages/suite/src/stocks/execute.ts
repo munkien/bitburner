@@ -5,10 +5,13 @@
  *
  * - Exits are always market orders (closing exposure must never wait for a
  *   fill), so a refused exit is reported and retried by the next decision.
- * - Long entries use the maker-style limit path when the order book is
- *   available and fall back to market orders otherwise. Short entries are
- *   always market `buyShort` orders: a short limit buy is an unbounded
- *   stop-buy and could breach the reserve between ticks (spec § 7.6).
+ * - Long entries use a marketable limit path when the order book is available
+ *   and fall back to market orders otherwise. A long limit is placed at the
+ *   current ask so it fills immediately; any submission still open when read
+ *   back in the same cycle is cancelled at once and treated as unfilled, so no
+ *   order ever rests across ticks (spec § 7.6). Short entries are always market
+ *   `buyShort` orders: a short limit buy is an unbounded stop-buy and could
+ *   breach the reserve between ticks.
  * - Two durable one-probe capabilities are handled here, because a refusal can
  *   only be discovered by calling the game:
  *     * shorts (`buyShort`) refused without BitNode-8 / Source-File 8 L2,
@@ -17,9 +20,9 @@
  *   The flag is durable, so a restart (which reloads the ledger) does not probe
  *   again. A refused probe never throws out of the tick.
  * - Our limit submissions carry `submittedAt` in `ledger.stocks.openOrders`
- *   because v3.0.1 `getOrders` reports no timestamp. They are reconciled against
- *   `getOrders` each cycle: orders absent from the book are dropped (filled or
- *   cancelled elsewhere) and orders two stock updates old are cancelled.
+ *   because v3.0.1 `getOrders` reports no timestamp. They are settled in the
+ *   same cycle (filled or cancelled); any order a previous process left behind
+ *   is reconciled against `getOrders` and cancelled before new entries.
  * - The ledger is persisted *before* an irreversible order when the caller
  *   provides a `persist` hook. If that write fails the order is refused, so the
  *   durable state can never disagree with a live order.
@@ -139,8 +142,10 @@ function updateDuration(stock: StockPort, options: StockExecutionOptions): numbe
  *
  * The game reports no timestamps, so the ledger owns `submittedAt`. An order
  * the game no longer reports has filled or been cancelled elsewhere and is
- * dropped; an order older than two stock updates is cancelled explicitly.
- * A `getOrders()`/`cancelOrder()` refusal is the order-book probe failing: the
+ * dropped. Orders are settled in the same cycle they are placed, so any tracked
+ * order still reported here is a leftover from a previous process/crash: it is
+ * cancelled immediately rather than allowed to rest (spec § 7.6). A
+ * `getOrders()`/`cancelOrder()` refusal is the order-book probe failing: the
  * durable flag is set and the tracked list is cleared so it is never retried.
  */
 function reconcileOrders(
@@ -204,18 +209,9 @@ function reconcileOrders(
     live.push(order);
   }
 
-  if (msPerStockUpdate === undefined) {
-    return { openOrders: live, orderBookDisabled: disabled, logs };
-  }
-
-  const maxAge = msPerStockUpdate * 2;
-  const kept: OpenOrder[] = [];
+  // A leftover order must never be handed to the next tick: it could fill at
+  // an ask above its reservation. Cancel it now, regardless of age.
   for (const order of live) {
-    const age = now - order.submittedAt;
-    if (!(age >= maxAge)) {
-      kept.push(order);
-      continue;
-    }
     let cancelled = false;
     let error: string | undefined;
     try {
@@ -240,16 +236,19 @@ function reconcileOrders(
         ],
       };
     }
+    const age = now - order.submittedAt;
+    const ageText =
+      msPerStockUpdate === undefined ? `${age}ms` : `${age}ms (${msPerStockUpdate}ms/update)`;
     // A false return means the order disappeared between `getOrders` and here:
     // treat it as filled/cancelled elsewhere and drop it either way.
     logs.push(
       `stocks: cancel symbol=${order.symbol} side=${order.type} shares=${order.shares} ` +
-        `price=${order.price} reason=stale age=${age}ms (${maxAge}ms = 2 stock updates)` +
+        `price=${order.price} reason=leftover-no-rest age=${ageText}` +
         (cancelled ? "" : "; already absent from the book"),
     );
   }
 
-  return { openOrders: kept, orderBookDisabled: disabled, logs };
+  return { openOrders: [], orderBookDisabled: disabled, logs };
 }
 
 /**
@@ -361,9 +360,9 @@ export function executeStocks(
 
   /**
    * The single entry gate (spec § 7.1/§ 7.3, Iron Law 5): every entry — market
-   * or maker, long or short — is evaluated against the live balance, the shared
-   * reserve and any cash already committed to live limit submissions at the
-   * moment it would hit the wire. Exits never pass through here.
+   * or limit, long or short — is evaluated against the live balance and the
+   * shared reserve at the moment it would hit the wire. Exits never pass
+   * through here.
    */
   const gateEntry = (
     label: string,
@@ -384,7 +383,7 @@ export function executeStocks(
     }
     const spend = evaluateSpend({
       label,
-      balance: balance - pendingNotional,
+      balance,
       cost,
       reserve,
     });
@@ -576,25 +575,75 @@ export function executeStocks(
     };
   }
 
-  const submittedOrders: OpenOrder[] = [];
+  /**
+   * Settle a long limit submission in the same cycle (spec § 7.6).
+   *
+   * A marketable long limit (placed at the ask) fills inside `placeOrder`. If
+   * the order is still reported by `getOrders`, cancel it immediately and treat
+   * the entry as unfilled: no order may rest across ticks, because a resting
+   * long can fill at an ask above its limit reservation and a short limit buy is
+   * an unbounded stop-buy. Returns whether the submission filled.
+   */
+  const settleLongLimit = (order: OpenOrder): { filled: boolean; reason: string } => {
+    let reported: Readonly<
+      Record<string, readonly { shares: number; price: number; type: string; position: string }[]>
+    >;
+    try {
+      reported = stock.getOrders();
+    } catch (error) {
+      const reason = messageOf(error);
+      // The book refuses reads after a successful placement: we cannot confirm
+      // or cancel the order, so durably disable the book and never call it again
+      // (spec § 7.6: no cancel/getOrders once disabled).
+      orderBookDisabled = orderBookDisabled ?? { reason, at: now };
+      return { filled: false, reason: `order book disabled after placeOrder: ${reason}` };
+    }
 
-  // Cash already spoken for by live limit submissions: a pending buy will
-  // consume cash when it fills. New entries must leave the reserve intact after
-  // those fills, or several makers could collectively dip below it.
-  let pendingNotional = 0;
-  for (const order of openOrders) {
-    pendingNotional += order.shares * order.price + (commission ?? 0);
-  }
+    const rows = reported[order.symbol] ?? [];
+    const stillOpen = rows.some(
+      (row) =>
+        row.shares === order.shares &&
+        row.price === order.price &&
+        row.type === order.type &&
+        row.position === order.position,
+    );
+    if (!stillOpen) {
+      return { filled: true, reason: "filled at the ask inside placeOrder" };
+    }
+
+    let cancelled = false;
+    let error: string | undefined;
+    try {
+      cancelled = stock.cancelOrder(
+        order.symbol,
+        order.shares,
+        order.price,
+        order.type,
+        order.position,
+      );
+    } catch (thrown) {
+      error = messageOf(thrown);
+    }
+    if (error !== undefined) {
+      orderBookDisabled = orderBookDisabled ?? { reason: error, at: now };
+      return { filled: false, reason: `still open after placeOrder; cancel refused: ${error}` };
+    }
+    if (!cancelled) {
+      // It vanished between `getOrders` and `cancelOrder`: it filled.
+      return { filled: true, reason: "filled between the same-cycle read and cancel" };
+    }
+    return { filled: false, reason: "still open after placeOrder; cancelled in the same cycle" };
+  };
 
   /**
-   * Attempt a long maker entry. Returns true when the submission was handled
-   * (placed or refused with a final result); false means the caller should
-   * fall back to a market order.
+   * Attempt a long limit entry. Returns true when the submission was handled
+   * (placed and settled, or refused with a final result); false means the caller
+   * should fall back to a market order.
    *
-   * Maker entries are long-only: a long `Limit Buy Order` fills at
-   * `price <= limit`, so the reservation bounds its cost. A short limit buy is
-   * an unbounded stop-buy and could breach the reserve between ticks, so every
-   * short entry is executed as a market `buyShort` instead (spec § 7.6).
+   * Limit entries are long-only and marketable: a long `Limit Buy Order` is
+   * placed at the current ask so the reservation (`shares × ask + commission`)
+   * is exact. A short limit buy is an unbounded stop-buy and could breach the
+   * reserve, so every short entry is executed as a market `buyShort` instead.
    */
   const tryMakerEntry = (action: PendingEntry, entry: MakerEntry, capFraction: number): boolean => {
     if (orderBookDisabled !== undefined) {
@@ -612,11 +661,11 @@ export function executeStocks(
     };
     const notional = entry.shares * entry.price + (commission ?? 0);
     // Every entry is re-gated at execution time against the live balance and
-    // the shared reserve. A limit submission also reserves its full notional
-    // until it fills or is cancelled.
+    // the shared reserve. The reservation is exact: the order is placed at the
+    // ask and settles in this same cycle.
     const gate = gateEntry(action.kind, entry.symbol, entry.shares, position, entry.price);
     const orderCost = Math.max(gate.cost, notional);
-    if (!gate.allowed || orderCost > gate.balance - reserve - pendingNotional) {
+    if (!gate.allowed || orderCost > gate.balance - reserve) {
       const reason =
         gate.reason ??
         `cost ${orderCost} would breach reserve ${reserve} from balance ${gate.balance}`;
@@ -670,7 +719,7 @@ export function executeStocks(
     if (error !== undefined) {
       // Durable one-probe transition: drop the phantom submission, remember the
       // reason and execute this entry as a market order.
-      openOrders = openOrders.slice(0, -1);
+      openOrders = openOrders.filter((tracked) => orderKey(tracked) !== orderKey(order));
       orderBookDisabled = { reason: error, at: now };
       persistBestEffort(snapshot());
       logs.push(
@@ -682,7 +731,7 @@ export function executeStocks(
     if (!placed) {
       // The call worked but rejected this order: not a capability refusal, so
       // no durable flag. Fall back to a market order for this entry.
-      openOrders = openOrders.slice(0, -1);
+      openOrders = openOrders.filter((tracked) => orderKey(tracked) !== orderKey(order));
       persistBestEffort(snapshot());
       logs.push(
         `stocks: limit entry not placed symbol=${entry.symbol} shares=${entry.shares} ` +
@@ -691,8 +740,33 @@ export function executeStocks(
       return false;
     }
 
-    submittedOrders.push(order);
-    pendingNotional += orderCost;
+    // Settle now: filled at the ask, or cancelled if it is somehow still open.
+    const settlement = settleLongLimit(order);
+    // Nothing rests: the submission leaves the tracked list either way.
+    openOrders = openOrders.filter((tracked) => orderKey(tracked) !== orderKey(order));
+    if (settlement.filled) {
+      traded = true;
+      cash = liveCash();
+    }
+    persistBestEffort(snapshot());
+
+    if (!settlement.filled) {
+      executed.push({
+        action: action.kind,
+        symbol: entry.symbol,
+        shares: entry.shares,
+        ok: false,
+        detail: `unfilled: ${settlement.reason}`,
+      });
+      logs.push(
+        `stocks: ${action.kind} symbol=${entry.symbol} side=${side} ` +
+          `shares=${entry.shares} price=${entry.price} edge=${edgeOf(decision, entry.symbol)} ` +
+          `cap=${capFraction} reserve=${reserve} balance=${liveCash()} ` +
+          `reason=unfilled (${settlement.reason})`,
+      );
+      return true;
+    }
+
     executed.push({
       action: action.kind,
       symbol: entry.symbol,
@@ -704,7 +778,7 @@ export function executeStocks(
     logs.push(
       `stocks: ${action.kind} symbol=${entry.symbol} side=${side} ` +
         `shares=${entry.shares} price=${entry.price} edge=${edgeOf(decision, entry.symbol)} ` +
-        `cap=${capFraction} reserve=${reserve} balance=${gate.balance}`,
+        `cap=${capFraction} reserve=${reserve} balance=${liveCash()}`,
     );
     return true;
   };
@@ -906,36 +980,12 @@ export function executeStocks(
 
       const long = action.kind === "enterLong";
       const limitPrice = action.limitPrice;
-      // Maker entries are long-only (spec § 7.6): a long limit buy's cost is
-      // bounded by its limit, so the reserve holds through the fill. Shorts
-      // always take the market path below.
-      const makerPossible =
+      // Limit entries are long-only and marketable at the ask (spec § 7.6), so
+      // the reservation is exact and nothing can remain resting. Shorts always
+      // take the market path below.
+      const limitPossible =
         long && orderBookDisabled === undefined && limitPrice !== null && finitePrice(limitPrice);
-      if (makerPossible && limitPrice !== null) {
-        // One pending maker per symbol and side: the strategy re-emits the same
-        // target every update, so submitting again would stack duplicate fills
-        // past the per-symbol cap. The stale-cancel pass above frees the slot
-        // after two updates, when a fresh order may be placed.
-        const pending = openOrders.some(
-          (order) =>
-            order.symbol === action.symbol &&
-            order.type === "Limit Buy Order" &&
-            order.position === "L",
-        );
-        if (pending) {
-          executed.push({
-            action: action.kind,
-            symbol: action.symbol,
-            shares: action.shares,
-            ok: false,
-            detail: "skipped: a maker order for this symbol/side is already pending",
-          });
-          logs.push(
-            `stocks: skip ${action.kind} symbol=${action.symbol} shares=${action.shares} ` +
-              `reason=maker order already pending at ${limitPrice}`,
-          );
-          continue;
-        }
+      if (limitPossible && limitPrice !== null) {
         const handled = tryMakerEntry(
           action,
           {
@@ -950,31 +1000,6 @@ export function executeStocks(
         }
       }
       runMarketEntry(action);
-    }
-  }
-
-  // Reconcile again after submissions: a marketable limit fills inside
-  // `placeOrder`, so it is absent from `getOrders` immediately. Dropping it now
-  // keeps the returned ledger truthful within the same tick.
-  if (submittedOrders.length > 0 && orderBookDisabled === undefined) {
-    const after = reconcileOrders(stock, openOrders, orderBookDisabled, now, msPerStockUpdate);
-    openOrders = after.openOrders;
-    orderBookDisabled = after.orderBookDisabled;
-    logs.push(...after.logs);
-    // Every submitted order that vanished filled inside placeOrder.
-    const liveCounts = new Map<string, number>();
-    for (const order of after.openOrders) {
-      const key = orderKey(order);
-      liveCounts.set(key, (liveCounts.get(key) ?? 0) + 1);
-    }
-    for (const order of submittedOrders) {
-      const key = orderKey(order);
-      const count = liveCounts.get(key) ?? 0;
-      if (count > 0) {
-        liveCounts.set(key, count - 1);
-      } else {
-        traded = true;
-      }
     }
   }
 
