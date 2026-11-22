@@ -1,15 +1,25 @@
 {
   "preset": "balanced",
   "spending": {
-    "homeRam": { "cap": 5, "baseRam": 4 },
-    "cloudServers": { "cap": 3 },
-    "augmentations": { "cap": 6 },
-    "reserve": 1000000000000
+    "homeRam": {
+      "cap": 5,
+      "baseRam": 4
+    },
+    "cloudServers": {
+      "cap": 3
+    },
+    "augmentations": {
+      "cap": 6
+    },
+    "reserve": 10000000000
   },
   "targeting": {
     "minMoneyRatio": 0.5,
     "maxSecurityRatio": 0.7,
-    "scoreWeights": { "money": 1.5, "security": 0.8 }
+    "scoreWeights": {
+      "money": 1.5,
+      "security": 0.8
+    }
   },
   "batching": {
     "batchType": "hack_grow_weaken",
@@ -19,7 +29,14 @@
     "stealLimit": 0.5
   },
   "factions": {
-    "priority": ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
+    "priority": [
+      "Daedalus",
+      "Aevum",
+      "Chongqing",
+      "Sector-03",
+      "Bachman Industries",
+      "ECorp"
+    ],
     "repTargets": {
       "Daedalus": 10000000,
       "Aevum": 8000000,
@@ -30,8 +47,13 @@
     }
   },
   "augmentations": {
-    "priority": ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
-    "keepReserve": 500000000000
+    "priority": [
+      "The Red Pill",
+      "Buffer Overflow",
+      "Deep Dive",
+      "Enhanced Processing"
+    ],
+    "keepReserve": 10000000000
   },
   "watchdog": {
     "crashWindowMs": 300000,
