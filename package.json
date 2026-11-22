@@ -12,7 +12,7 @@
   ],
   "scripts": {
     "typecheck": "tsc -b --noEmit",
-    "test": "vitest run --project unit --project integration --project sim --project prop",
+    "test": "vitest run --project unit --project integration --project sim --project prop --project bridge",
     "test:props": "vitest run --project prop",
     "test:sim": "vitest run --project sim",
     "test:acceptance": "vitest run --config vitest.acceptance.config.ts",

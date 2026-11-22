@@ -1,169 +1,243 @@
-import { WebSocketServer, type WebSocket } from "ws";
 import type { AddressInfo } from "node:net";
-import type { RfaRequest } from "./protocol";
+import { WebSocketServer, type WebSocket } from "ws";
+import { DEFAULT_REQUEST_TIMEOUT_MS, GameConnection } from "./connection";
+import type { BridgeMethod } from "./protocol";
+
+/** Localhost only (U9). */
+export const DEFAULT_BRIDGE_HOST = "127.0.0.1";
+/** Matches the game's documented example port. */
+export const DEFAULT_BRIDGE_PORT = 12_525;
+
+export interface BridgeServerOptions {
+  /** 0 asks the OS for an ephemeral port (tests, smoke runs). */
+  readonly port?: number;
+  readonly host?: string;
+  readonly requestTimeoutMs?: number;
+  /** Injectable clock; defaults to `Date.now`. */
+  readonly now?: () => number;
+}
+
+export interface BridgeState {
+  readonly listening: boolean;
+  readonly host: string;
+  readonly port: number;
+  readonly connected: boolean;
+  readonly lastSeenAt: number | null;
+  readonly connectCount: number;
+  readonly disconnectCount: number;
+  readonly reconnectCount: number;
+  readonly pendingRequests: number;
+}
 
 /**
  * The Remote API server the game dials into.
  *
- * - One accepted connection at a time (the game opens one socket). A new
- *   connection replaces the old one deliberately: after a reload the old socket
- *   may be half-open and would otherwise keep stealing requests.
- * - Every request carries a numeric id; responses are matched by id with a
- *   timeout so a dead game cannot hang the caller forever.
+ * The game is the WebSocket client, so there is no handshake to perform: the
+ * upgrade completing is the handshake. The server keeps exactly one active
+ * connection. A second connection replaces the first deliberately, because a
+ * reloaded game can leave a half-open socket behind that would otherwise keep
+ * stealing requests.
+ *
+ * Disconnects are routine (B5), not exceptional. Counts are kept for the CLI
+ * and UI; in-flight requests are rejected so no caller waits forever.
  */
-export interface BridgeServerOptions {
-  readonly port: number;
-  readonly host?: string;
-  readonly requestTimeoutMs?: number;
-}
-
-export interface Pending {
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (error: Error) => void;
-  readonly timer: NodeJS.Timeout;
-}
-
 export class BridgeServer {
-  readonly #options: Required<BridgeServerOptions>;
-  #wss: WebSocketServer | undefined;
-  #socket: WebSocket | undefined;
-  #nextId = 1;
-  readonly #pending = new Map<number, Pending>();
+  readonly #host: string;
+  readonly #requestedPort: number;
+  readonly #requestTimeoutMs: number;
+  readonly #now: () => number;
   readonly #connectionHandlers: ((connected: boolean) => void)[] = [];
 
-  constructor(options: BridgeServerOptions) {
-    this.#options = {
-      host: "127.0.0.1",
-      requestTimeoutMs: 10_000,
-      ...options,
+  #wss: WebSocketServer | undefined;
+  #connection: GameConnection | undefined;
+  #listening = false;
+  #port: number;
+  #lastSeenAt: number | null = null;
+  #connectCount = 0;
+  #disconnectCount = 0;
+  #reconnectCount = 0;
+
+  public constructor(options: BridgeServerOptions = {}) {
+    this.#host = options.host ?? DEFAULT_BRIDGE_HOST;
+    this.#requestedPort = options.port ?? DEFAULT_BRIDGE_PORT;
+    this.#requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this.#now = options.now ?? Date.now;
+    this.#port = this.#requestedPort;
+  }
+
+  public get host(): string {
+    return this.#host;
+  }
+
+  /** The bound port. Before `start()` this is the requested port (possibly 0). */
+  public get port(): number {
+    return this.#port;
+  }
+
+  public get url(): string {
+    const host = this.#host.includes(":") ? `[${this.#host}]` : this.#host;
+    return `ws://${host}:${String(this.#port)}`;
+  }
+
+  public get connected(): boolean {
+    return this.#connection?.connected ?? false;
+  }
+
+  /** The current game connection, if any. */
+  public get connection(): GameConnection | undefined {
+    return this.#connection;
+  }
+
+  public get state(): BridgeState {
+    return {
+      listening: this.#listening,
+      host: this.#host,
+      port: this.#port,
+      connected: this.connected,
+      lastSeenAt: this.#connection?.lastSeenAt ?? this.#lastSeenAt,
+      connectCount: this.#connectCount,
+      disconnectCount: this.#disconnectCount,
+      reconnectCount: this.#reconnectCount,
+      pendingRequests: this.#connection?.pendingCount ?? 0,
     };
   }
 
-  get connected(): boolean {
-    return this.#socket !== undefined && this.#socket.readyState === 1;
-  }
-
-  onConnection(handler: (connected: boolean) => void): void {
+  /** Subscribe to connect/disconnect transitions. Returns an unsubscribe function. */
+  public onConnection(handler: (connected: boolean) => void): () => void {
     this.#connectionHandlers.push(handler);
+    return () => {
+      const index = this.#connectionHandlers.indexOf(handler);
+      if (index >= 0) {
+        this.#connectionHandlers.splice(index, 1);
+      }
+    };
   }
 
-  async start(): Promise<number> {
-    const wss = new WebSocketServer({ port: this.#options.port, host: this.#options.host });
+  /** Listen and resolve with the actual bound port. */
+  public async start(): Promise<number> {
+    if (this.#wss !== undefined) {
+      return this.#port;
+    }
+
+    const wss = new WebSocketServer({
+      port: this.#requestedPort,
+      host: this.#host,
+    });
     this.#wss = wss;
     wss.on("connection", (socket) => this.#accept(socket));
-    await new Promise<void>((resolve, reject) => {
-      wss.once("listening", resolve);
-      wss.once("error", reject);
+    // Listener errors during startup are handled by the promise below; after
+    // startup an error must not crash the process.
+    wss.on("error", () => undefined);
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onListening = (): void => {
+          wss.off("error", onError);
+          resolve();
+        };
+        const onError = (error: Error): void => {
+          wss.off("listening", onListening);
+          reject(error);
+        };
+        wss.once("listening", onListening);
+        wss.once("error", onError);
+      });
+    } catch (error) {
+      this.#wss = undefined;
+      try {
+        wss.close();
+      } catch {
+        // The failed server has nothing to close.
+      }
+      throw error;
+    }
+
+    this.#port = (wss.address() as AddressInfo).port;
+    this.#listening = true;
+    return this.#port;
+  }
+
+  /**
+   * Send one request to the connected game and wait for its correlated reply.
+   * Rejects immediately when no game is connected.
+   */
+  public request<T = unknown>(method: BridgeMethod, params?: unknown): Promise<T> {
+    const connection = this.#connection;
+    if (connection === undefined || !connection.connected) {
+      return Promise.reject(new Error("bridge: game is not connected"));
+    }
+    return connection.request<T>(method, params);
+  }
+
+  /** Close the game socket and stop listening. Idempotent. */
+  public async stop(): Promise<void> {
+    const connection = this.#connection;
+    if (connection !== undefined) {
+      connection.terminate("bridge: stopping");
+    }
+    this.#connection = undefined;
+    this.#listening = false;
+
+    const wss = this.#wss;
+    this.#wss = undefined;
+    if (wss === undefined) {
+      return;
+    }
+    for (const client of wss.clients) {
+      client.terminate();
+    }
+    await new Promise<void>((resolve) => {
+      wss.close(() => resolve());
     });
-    const address = wss.address() as AddressInfo;
-    return address.port;
   }
 
   #accept(socket: WebSocket): void {
-    if (this.#socket !== undefined) {
-      this.#socket.removeAllListeners();
-      this.#socket.terminate();
+    const previous = this.#connection;
+    const now = this.#now();
+    const connection = new GameConnection(socket, {
+      requestTimeoutMs: this.#requestTimeoutMs,
+      now: this.#now,
+    });
+
+    this.#connection = connection;
+    this.#connectCount += 1;
+    if (this.#connectCount > 1) {
+      this.#reconnectCount += 1;
     }
-    this.#socket = socket;
-    this.#emitConnected(true);
-    socket.on("message", (data) => this.#onMessage(data.toString()));
-    socket.on("close", () => {
-      if (this.#socket === socket) {
-        this.#socket = undefined;
-        this.#emitConnected(false);
+    this.#lastSeenAt = now;
+
+    connection.onClose((closed) => {
+      if (this.#connection !== closed) {
+        return;
       }
-      this.#rejectAll(new Error("bridge: game disconnected"));
+      this.#connection = undefined;
+      this.#disconnectCount += 1;
+      this.#lastSeenAt = closed.lastSeenAt;
+      this.#emitConnectionState(false);
     });
-    socket.on("error", () => {
-      /* close follows */
-    });
+
+    // Replace after wiring the new connection so the old close handler cannot
+    // clear the new state.
+    if (previous !== undefined) {
+      previous.terminate("bridge: replaced by a new game connection");
+    }
+    this.#emitConnectionState(true);
   }
 
-  #onMessage(raw: string): void {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return;
-    }
-    // A response only needs a numeric id; it has no method.
-    if (typeof parsed !== "object" || parsed === null) {
-      return;
-    }
-    const response = parsed as { id?: unknown; result?: unknown; error?: unknown };
-    if (typeof response.id !== "number") {
-      return;
-    }
-    const pending = this.#pending.get(response.id);
-    if (pending === undefined) {
-      return;
-    }
-    this.#pending.delete(response.id);
-    clearTimeout(pending.timer);
-    if ("error" in response && response.error !== undefined) {
-      pending.reject(new Error(String(response.error)));
-    } else {
-      pending.resolve(response.result);
+  #emitConnectionState(connected: boolean): void {
+    for (const handler of [...this.#connectionHandlers]) {
+      try {
+        handler(connected);
+      } catch {
+        // UI/CLI bookkeeping must not break the socket state machine.
+      }
     }
   }
+}
 
-  #emitConnected(connected: boolean): void {
-    for (const handler of this.#connectionHandlers) {
-      handler(connected);
-    }
-  }
-
-  #rejectAll(error: Error): void {
-    for (const [id, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.reject(error);
-      this.#pending.delete(id);
-    }
-  }
-
-  /** Send one request and wait for the game's reply. */
-  request<T = unknown>(method: string, params?: unknown): Promise<T> {
-    const socket = this.#socket;
-    if (socket === undefined || socket.readyState !== 1) {
-      return Promise.reject(new Error("bridge: game is not connected"));
-    }
-    const id = this.#nextId++;
-    const message: RfaRequest = {
-      jsonrpc: "2.0",
-      id,
-      method,
-      ...(params === undefined ? {} : { params }),
-    };
-    return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(new Error(`bridge: ${method} timed out after ${this.#options.requestTimeoutMs}ms`));
-      }, this.#options.requestTimeoutMs);
-      this.#pending.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-        timer,
-      });
-      socket.send(JSON.stringify(message), (error) => {
-        if (error !== undefined && error !== null) {
-          clearTimeout(timer);
-          this.#pending.delete(id);
-          reject(error);
-        }
-      });
-    });
-  }
-
-  async stop(): Promise<void> {
-    this.#rejectAll(new Error("bridge: stopping"));
-    if (this.#socket !== undefined) {
-      this.#socket.close();
-      this.#socket = undefined;
-    }
-    const wss = this.#wss;
-    this.#wss = undefined;
-    if (wss !== undefined) {
-      await new Promise<void>((resolve) => wss.close(() => resolve()));
-    }
-  }
+/** Convenience wrapper: construct, bind, and return a running server. */
+export async function startBridge(options: BridgeServerOptions = {}): Promise<BridgeServer> {
+  const server = new BridgeServer(options);
+  await server.start();
+  return server;
 }
