@@ -712,6 +712,167 @@ describe("per-exit realized accounting", () => {
   });
 });
 
+describe("halted clearing-exit refusal", () => {
+  const START = 100_000_000_000;
+  const REALIZED = -20_000_000_000;
+  const HALTED_AT = 42;
+
+  function clearingFixture() {
+    return stockFixture({
+      name: "clearing-exit",
+      balance: 50_000_000_000,
+      positions: { AAA: longPosition(2_000_000_000, 10) },
+      symbols: {
+        // AAA: marked at $20, forecast reversed, so closing it would realize
+        // +$20b and lift total P&L from -$20b back to zero (halting is 20%).
+        AAA: {
+          ticks: [
+            tick({ price: 20, ask: 20.01, bid: 19.99, forecast: 0.2, maxShares: 20_000_000_000 }),
+          ],
+        },
+        // BBB: viable long, the entry that must not open while the halt stands.
+        BBB: {
+          ticks: [
+            tick({ price: 10, ask: 10.01, bid: 9.99, forecast: 0.8, maxShares: 10_000_000_000 }),
+          ],
+        },
+      },
+    });
+  }
+
+  function haltedState(): StocksLedger {
+    return ledger({
+      // BN1 has no SF8 L2, so a short candidate never enters V; this keeps the
+      // scenario to the one clearing exit plus one long entry the bug describes.
+      shortsDisabled: { reason: "SF8 L2 required", at: 1 },
+      portfolio: { startValue: START, realizedPnl: REALIZED, haltedAt: HALTED_AT },
+    });
+  }
+
+  it("suppresses the entry and keeps the durable halt when the clearing exit is refused", () => {
+    const handle = marketForFixture(clearingFixture());
+    const config = stockConfig();
+    const state = haltedState();
+
+    const decision = decideStocks(
+      observeStocks(handle.ns, { now: 1_000, shortsDisabled: true }),
+      config,
+      state,
+    );
+    // Oracle: realized -20e9 + clearing exit +20e9 + no remaining book = 0, so
+    // the strategy (correctly) plans to clear the halt and open BBB.
+    expect(decision.halt).toBe("none");
+    expect(decision.actions.map((action) => action.kind)).toEqual(["exitLong", "enterLong"]);
+    expect(decision.portfolio?.haltedAt).toBeNull();
+
+    let buyCalls = 0;
+    const wrapped: StockPort = {
+      ...handle.stock,
+      sellStock: () => {
+        throw new Error("clearing exit refused for test");
+      },
+      buyStock: (symbol, shares) => {
+        buyCalls += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+
+    let execution: StockExecution | undefined;
+    expect(() => {
+      execution = executeStocks(decision, nsFor(wrapped, 50_000_000_000), config, state, {
+        now: 1_000,
+      });
+    }).not.toThrow();
+    if (execution === undefined) {
+      throw new Error("a refused clearing exit must not throw out of the executor");
+    }
+
+    // The refused exit leaves the durable halt standing; the entry is therefore
+    // never sent on this tick.
+    expect(buyCalls).toBe(0);
+    expect(execution.executed.find((entry) => entry.action === "exitLong")?.ok).toBe(false);
+    const deferred = execution.executed.find((entry) => entry.action === "enterLong");
+    expect(deferred?.ok).toBe(false);
+    expect(deferred?.detail).toMatch(/deferred/);
+    expect(execution.ledger.portfolio).toEqual({
+      startValue: START,
+      realizedPnl: REALIZED,
+      haltedAt: HALTED_AT,
+    });
+    expect(execution.ledger.lastTradeAt).toBeUndefined();
+    expect(
+      handle.stock.inspect().positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0,
+    ).toBe(0);
+    expect(
+      handle.stock.inspect().positions.find((entry) => entry.symbol === "AAA")?.longShares,
+    ).toBe(2_000_000_000);
+
+    // Next cycle: the same decision, and now the clearing exit fills. Only then
+    // does the entry execute in the same cycle.
+    const retry = decideStocks(
+      observeStocks(handle.ns, { now: 6_000, shortsDisabled: true }),
+      config,
+      execution.ledger,
+    );
+    expect(retry.halt).toBe("none");
+    let retryBuys = 0;
+    const working: StockPort = {
+      ...handle.stock,
+      buyStock: (symbol, shares) => {
+        retryBuys += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+    const retried = executeStocks(retry, nsFor(working, 50_000_000_000), config, execution.ledger, {
+      now: 6_000,
+    });
+
+    expect(retried.executed.every((entry) => entry.ok)).toBe(true);
+    expect(retryBuys).toBe(1);
+    expect(retried.ledger.portfolio?.realizedPnl).toBe(0);
+    expect(retried.ledger.portfolio?.haltedAt).toBeNull();
+    expect(
+      handle.stock.inspect().positions.find((entry) => entry.symbol === "AAA")?.longShares,
+    ).toBe(0);
+    expect(
+      (handle.stock.inspect().positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0) >
+        0,
+    ).toBe(true);
+  });
+
+  it("executes entries in the same cycle when every exit succeeds", () => {
+    const handle = marketForFixture(clearingFixture());
+    const config = stockConfig();
+    // Same clearing exit and entry, but no persisted halt: a normal cycle.
+    const state = ledger({
+      shortsDisabled: { reason: "SF8 L2 required", at: 1 },
+      portfolio: { startValue: START, realizedPnl: REALIZED, haltedAt: null },
+    });
+    const decision = decideStocks(
+      observeStocks(handle.ns, { now: 1_000, shortsDisabled: true }),
+      config,
+      state,
+    );
+    expect(decision.actions.map((action) => action.kind)).toEqual(["exitLong", "enterLong"]);
+
+    let buyCalls = 0;
+    const working: StockPort = {
+      ...handle.stock,
+      buyStock: (symbol, shares) => {
+        buyCalls += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+    const execution = executeStocks(decision, nsFor(working, 50_000_000_000), config, state, {
+      now: 1_000,
+    });
+
+    expect(execution.executed.every((entry) => entry.ok)).toBe(true);
+    expect(buyCalls).toBe(1);
+    expect(execution.ledger.portfolio?.haltedAt).toBeNull();
+  });
+});
+
 describe("short exits and short-book P&L", () => {
   function shortMarket(name: string, price: number, forecast = 0.8) {
     const fixture = stockFixture({

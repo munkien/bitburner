@@ -15,6 +15,12 @@
  * adopted only when they did; on a partial failure the ledger is rebuilt from
  * the persisted P&L plus the exits that succeeded, so a single refusal can
  * neither discard a real loss nor fabricate one.
+ *
+ * Halt safety: when any exit refused in this cycle, entries are deferred to the
+ * next cycle. A profitable clearing exit may have been the only reason the
+ * strategy thought the portfolio halt could be lifted; buying on the same tick
+ * while the durable `haltedAt` still stands would breach the halt. Exits are
+ * still attempted independently, so the refused close is retried next cycle.
  */
 
 import type { Config } from "../config/types.ts";
@@ -41,6 +47,9 @@ export interface StockExecutionOptions {
   /** Orchestrator clock for `lastTradeAt`; defaults to the wall clock. */
   readonly now?: number;
 }
+
+/** Actions that open exposure; deferred when an exit in the same set failed. */
+type PendingEntry = Extract<StockAction, { kind: "enterLong" | "enterShort" | "placeLimit" }>;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -75,6 +84,8 @@ export function executeStocks(
   let traded = false;
   let failedExits = 0;
   let realizedFromExits = 0;
+  // Entry actions are collected and only run on a clean exit cycle.
+  const pendingEntries: PendingEntry[] = [];
 
   for (const action of decision.actions) {
     switch (action.kind) {
@@ -118,42 +129,14 @@ export function executeStocks(
       }
 
       case "enterLong":
-      case "enterShort": {
-        const long = action.kind === "enterLong";
-        let price = 0;
-        let error: string | undefined;
-        try {
-          // S6 replaces this with the order-book probe and maker limit entry.
-          // Until then a market order is the safe fallback on every market.
-          price = long
-            ? ns.stock.buyStock(action.symbol, action.shares)
-            : ns.stock.buyShort(action.symbol, action.shares);
-        } catch (thrown) {
-          error = messageOf(thrown);
-        }
-        const ok = error === undefined && finitePrice(price);
-        if (ok) {
-          traded = true;
-        }
-        const detail = ok
-          ? `bought ${action.shares} ${action.symbol} at ${price}`
-          : `entry refused: ${error ?? `price ${price}`}`;
-        executed.push({
-          action: action.kind,
-          symbol: action.symbol,
-          shares: action.shares,
-          ok,
-          detail,
-        });
-        logs.push(
-          `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
-            `price=${ok ? price : "unfilled"} cap=${config.stocks.maxFraction} ` +
-            `reserve=${reserve} balance=${cash}`,
-        );
+      case "enterShort":
+      case "placeLimit": {
+        // Entries (market or maker) wait until every planned exit has been
+        // attempted; see the halt-safety rule below.
+        pendingEntries.push(action);
         break;
       }
 
-      case "placeLimit":
       case "cancelOrder":
       case "buyAccess": {
         // Order-book lifecycle and the access ladder are S3/S6; the executor
@@ -161,13 +144,79 @@ export function executeStocks(
         executed.push({
           action: action.kind,
           symbol: action.kind === "buyAccess" ? action.tier : action.order.symbol,
-          shares:
-            action.kind === "placeLimit" || action.kind === "cancelOrder" ? action.order.shares : 0,
+          shares: action.kind === "buyAccess" ? 0 : action.order.shares,
           ok: false,
           detail: `${action.kind} is not wired in this job`,
         });
         break;
       }
+    }
+  }
+
+  // Halt safety: a refused exit may have been the profitable close that would
+  // clear a persisted portfolio halt. The durable `haltedAt` still stands, so
+  // no entry may open on this tick. Deferring (rather than dropping) the
+  // entries lets the next cycle re-observe the position, retry the close and
+  // re-decide against the real ledger.
+  if (failedExits > 0) {
+    const reason =
+      `${failedExits} exit${failedExits === 1 ? "" : "s"} refused this cycle; ` +
+      "entries deferred to the next cycle";
+    for (const action of pendingEntries) {
+      const symbol = action.kind === "placeLimit" ? action.order.symbol : action.symbol;
+      const shares = action.kind === "placeLimit" ? action.order.shares : action.shares;
+      executed.push({
+        action: action.kind,
+        symbol,
+        shares,
+        ok: false,
+        detail: `deferred: ${reason}`,
+      });
+      logs.push(`stocks: deferred ${action.kind} ${symbol} shares=${shares} reason=${reason}`);
+    }
+  } else {
+    for (const action of pendingEntries) {
+      if (action.kind === "placeLimit") {
+        executed.push({
+          action: action.kind,
+          symbol: action.order.symbol,
+          shares: action.order.shares,
+          ok: false,
+          detail: `${action.kind} is not wired in this job`,
+        });
+        continue;
+      }
+      const long = action.kind === "enterLong";
+      let price = 0;
+      let error: string | undefined;
+      try {
+        // S6 replaces this with the order-book probe and maker limit entry.
+        // Until then a market order is the safe fallback on every market.
+        price = long
+          ? ns.stock.buyStock(action.symbol, action.shares)
+          : ns.stock.buyShort(action.symbol, action.shares);
+      } catch (thrown) {
+        error = messageOf(thrown);
+      }
+      const ok = error === undefined && finitePrice(price);
+      if (ok) {
+        traded = true;
+      }
+      const detail = ok
+        ? `bought ${action.shares} ${action.symbol} at ${price}`
+        : `entry refused: ${error ?? `price ${price}`}`;
+      executed.push({
+        action: action.kind,
+        symbol: action.symbol,
+        shares: action.shares,
+        ok,
+        detail,
+      });
+      logs.push(
+        `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
+          `price=${ok ? price : "unfilled"} cap=${config.stocks.maxFraction} ` +
+          `reserve=${reserve} balance=${cash}`,
+      );
     }
   }
 
