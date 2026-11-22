@@ -16,6 +16,7 @@ import {
 import type { DestroyContext } from "../../packages/suite/src/orchestrator/act";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import gates from "../../packages/suite/src/completion/data/gates";
 
 function sf4Fake(): FakeNsHandle {
   return createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
@@ -65,6 +66,11 @@ describe("world daemon destruction", () => {
 
     expect(outcome.destroyed).toBe(true);
     expect(destroyedCalls(fake)).toBe(1);
+    // The game's void API receives the configured next BitNode.
+    expect(fake.calls).toContainEqual({
+      method: "singularity.destroyW0r1dD43m0n",
+      args: [gates.nextBitnode],
+    });
     const daemon = fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON);
     expect(daemon?.backdoorInstalled).toBe(true);
     expect(fake.inspect().bitNodeFinished).toBe(true);
@@ -123,6 +129,49 @@ describe("world daemon destruction", () => {
     expect(destroyedCalls(fake)).toBe(0);
     expect(fake.inspect().bitNodeFinished).toBe(false);
     expect(fake.fs.exists(LEDGER_PATH)).toBe(false);
+  });
+
+  it("leaves the durable ledger in_progress when only the completion write fails", async () => {
+    const fake = sf4Fake();
+    prepare(fake);
+    const inProgress = createLedger("run", 1_000);
+    expect(persistLedger(fake.ns, inProgress)).toBe(true);
+    const completed = markBitnodeComplete(inProgress, "1", 2_000);
+    let writeAttempts = 0;
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "write") {
+          return (): void => {
+            writeAttempts += 1;
+            throw new Error("disk full");
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const outcome = await destroyWorldDaemon(WORLD_DAEMON, {
+      ns,
+      observation: observe(fake.ns),
+      now: 2_000,
+      commit: () => ({ ledger: completed, ok: persistLedger(ns, completed) }),
+    });
+
+    // Refused before the irreversible call; the "complete" ledger was never
+    // written, so durable state must still say in_progress.
+    expect(outcome.destroyed).toBe(false);
+    expect(outcome.reason).toMatch(/persist the completion ledger/i);
+    expect(writeAttempts).toBe(1);
+    expect(destroyedCalls(fake)).toBe(0);
+    expect(fake.inspect().bitNodeFinished).toBe(false);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]).toEqual({
+      status: "in_progress",
+      startedAt: 1_000,
+      completedAt: null,
+    });
   });
 
   it("refuses below the hacking floor and makes no destruction call", async () => {

@@ -211,6 +211,16 @@ describe("fake NS: implemented behaviour", () => {
     ).toBe(true);
   });
 
+  it("joinFaction returns false for a member who has already joined", () => {
+    const { ns, mutate } = setup();
+    mutate.setFaction("CyberSec", { invited: true, rep: 20_000 });
+    expect(ns.singularity.joinFaction("CyberSec")).toBe(true);
+    // v3.0.1 logs "already a member" and returns false, even with the invite
+    // still recorded, so production cannot mistake a repeat join for success.
+    expect(ns.singularity.joinFaction("CyberSec")).toBe(false);
+    expect(ns.getPlayer().factions).toEqual(["CyberSec"]);
+  });
+
   it("a prestige install resets membership, invitations, rep, roots, Tor and programs, and keeps home RAM", () => {
     const fake = setup();
     fake.mutate.setMoney(1e9);
@@ -311,6 +321,20 @@ describe("fake NS: singularity destruction refusals leave the game boundary unto
     mutate.setServer("w0r1d_d43m0n", { hasAdminRights: false });
 
     expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
+
+    expect(inspect().bitNodeFinished).toBe(false);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
+  });
+
+  it("throws the game's Invalid BitNode error for a nextBN outside 1..15", () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setInstalled(["The Red Pill"]);
+    mutate.setHacking(3_000);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
+
+    // v3.0.1 validates nextBN before checking requirements or resetting.
+    expect(() => ns.singularity.destroyW0r1dD43m0n(16)).toThrow(/Invalid BitNode: 16/);
+    expect(() => ns.singularity.destroyW0r1dD43m0n(0)).toThrow(/Invalid BitNode: 0/);
 
     expect(inspect().bitNodeFinished).toBe(false);
     expect(daemonState(inspect)?.backdoorInstalled).toBe(false);

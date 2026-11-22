@@ -6,6 +6,7 @@ import {
   recordAugmentationPurchase,
 } from "../../packages/suite/src/orchestrator/ledger";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
+import { decide } from "../../packages/suite/src/orchestrator/decide";
 import type { Decision } from "../../packages/suite/src/orchestrator/types";
 import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
@@ -52,6 +53,28 @@ function failingWrite(ns: FakeNs): FakeNs {
       if (prop === "write") {
         return (): void => {
           throw new Error("disk full");
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  }) as FakeNs;
+}
+
+/**
+ * Fails every `write` after `successes` successful ones, mirroring a disk that
+ * accepted the engaged write but rejected the completion write.
+ */
+function failingWriteAfter(ns: FakeNs, successes: number): FakeNs {
+  let writes = 0;
+  return new Proxy(ns, {
+    get(target, prop, receiver) {
+      if (prop === "write") {
+        return (...args: [string, string, ("w" | "a")?]): void => {
+          writes += 1;
+          if (writes > successes) {
+            throw new Error("disk full");
+          }
+          target.write(...args);
         };
       }
       return Reflect.get(target, prop, receiver);
@@ -512,6 +535,105 @@ describe("orchestrator action executor", () => {
       bitnodes: Record<string, { status: string }>;
     };
     expect(onDisk.bitnodes["1"]?.status).toBe("complete");
+  });
+
+  it("returns the pre-commit ledger when the completion write fails so the next decide does not report completion", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setHacking(3_000);
+    fake.mutate.setInstalled(["The Red Pill"]);
+    for (const server of fixture.servers) {
+      fake.mutate.setServer(server.hostname, { hasAdminRights: true });
+    }
+    // The engaged write succeeds; the completion write is the failing one.
+    const executor = createActionExecutor(failingWriteAfter(fake.ns, 1), {
+      config: fixture.config,
+    });
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation: observe(fake.ns), ledger: createLedger("run", 0), now: 12_000 },
+    );
+
+    // A refused, never-persisted completion must not leak a "complete" ledger.
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/persist the completion ledger/i);
+    expect(result.events).toEqual([]);
+    expect(result.ledger.bitnodes["1"]).toMatchObject({
+      status: "in_progress",
+      completedAt: null,
+    });
+    expect(result.ledger.milestones.some((m) => m.id === "world_daemon_destroyed")).toBe(false);
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]).toMatchObject({ status: "in_progress", completedAt: null });
+    expect(fake.inspect().bitNodeFinished).toBe(false);
+    expect(fake.calls.filter((call) => call.method === "singularity.destroyW0r1dD43m0n")).toEqual(
+      [],
+    );
+
+    // The next tick re-derives from the same durable state: it must try the
+    // destruction again, not idle because the in-memory ledger claimed success.
+    const next = decide(observe(fake.ns), fixture.config, result.ledger);
+    expect(next.reason).not.toMatch(/BitNode 1 as complete/i);
+    expect(next.actions).toContainEqual(expect.objectContaining({ type: "hackWorldDaemon" }));
+  });
+
+  it("writes exactly one completion when a custom hook signals success without committing", async () => {
+    const { fixture, fake } = setup();
+    const writes: string[] = [];
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "write") {
+          return (...args: [string, string, ("w" | "a")?]): void => {
+            writes.push(args[0]);
+            target.write(...args);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const executor = createActionExecutor(ns, {
+      config: fixture.config,
+      // A hook that only signals success: the executor must persist completion
+      // itself, exactly once, without claiming a completion that failed.
+      destroyWorldDaemon: () => ({ destroyed: true, reason: "custom boundary" }),
+    });
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 12_000 },
+    );
+
+    // Engaged write + one completion write. No double completion.
+    expect(writes).toEqual([LEDGER_PATH, LEDGER_PATH]);
+    expect(result.results[0]).toMatchObject({ ok: true, action: "hackWorldDaemon" });
+    expect(result.ledger.bitnodes["1"]).toEqual({
+      status: "complete",
+      startedAt: 0,
+      completedAt: 12_000,
+    });
+    expect(result.events.map((event) => event.type)).toEqual([
+      "worldDaemonDestroyed",
+      "bitnodeCompleted",
+    ]);
+    expect(result.ledger.milestones.filter((m) => m.id === "world_daemon_destroyed")).toHaveLength(
+      1,
+    );
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]).toEqual({
+      status: "complete",
+      startedAt: 0,
+      completedAt: 12_000,
+    });
   });
 
   it("joins a faction, then works it through the executor", async () => {

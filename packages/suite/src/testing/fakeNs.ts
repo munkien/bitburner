@@ -28,6 +28,12 @@ export class SingularityAccessError extends Error {
   }
 }
 
+/**
+ * v3.0.1 `validBitNodes` (`src/BitNode/Constants.ts`): the game rejects any
+ * other `nextBN` in `destroyW0r1dD43m0n` with `Invalid BitNode: <n>.`
+ */
+const VALID_BIT_NODES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+
 export interface FakeProcess {
   pid: number;
   filename: string;
@@ -804,6 +810,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       _bitNodeOptions?: unknown,
     ): void => {
       assertSingularityAccess("destroyW0r1dD43m0n");
+      // v3.0.1 validates the target BitNode before any requirement check.
+      if (!VALID_BIT_NODES.includes(nextBN)) {
+        throw new Error(`Invalid BitNode: ${nextBN}.`);
+      }
       if (!installedAugs.includes("The Red Pill")) {
         return;
       }

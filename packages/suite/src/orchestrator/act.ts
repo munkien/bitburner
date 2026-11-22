@@ -310,10 +310,16 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       now: context.now,
       commit,
     });
+    // Never expose a completion state that was not persisted. `commit()` mutates
+    // the in-memory ledger before it writes, so a failed write leaves
+    // `committed.ledger` "complete" while disk is still "in_progress" and the
+    // game call never happened. The pre-commit `engaged` ledger is the only
+    // state that matches disk after a failed completion write.
+    const persistedLedger = committed?.ok === true ? committed.ledger : engaged;
     if (outcome !== undefined && !outcome.destroyed) {
       return {
         result: result(action.type, false, outcome.reason, `worlddaemon: ${outcome.reason}`),
-        ledger: committed?.ledger ?? engaged,
+        ledger: persistedLedger,
         events: [],
       };
     }
@@ -321,15 +327,20 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
     // custom hook that only signals success still gets exactly one completion
     // write here; `commit` is idempotent, so the real path does not write twice.
     const completion = commit();
+    if (!completion.ok) {
+      return {
+        result: result(
+          action.type,
+          false,
+          "the completion ledger could not be persisted after the final destruction",
+          "not recording a BitNode completion that is not durable",
+        ),
+        ledger: persistedLedger,
+        events: [],
+      };
+    }
     return {
-      result: completion.ok
-        ? result(action.type, true, `destroyed ${action.target}`)
-        : result(
-            action.type,
-            true,
-            `destroyed ${action.target}`,
-            "BitNode destruction succeeded but the completion ledger write failed",
-          ),
+      result: result(action.type, true, `destroyed ${action.target}`),
       ledger: completion.ledger,
       events: [
         { type: "worldDaemonDestroyed", target: action.target, at: context.now },
