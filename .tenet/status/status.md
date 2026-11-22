@@ -1,21 +1,14 @@
 # Tenet Status
 
-Updated: 2026-11-22T13:21:56.042Z
+Updated: 2026-11-22T14:34:07.924Z
 
 | Metric | Count |
 |--------|-------|
-| Completed | 233 / 258 |
-| Running | 4 |
-| Pending | 1 |
+| Completed | 272 / 293 |
+| Running | 0 |
+| Pending | 0 |
 | Failed | 12 |
 | Blocked | 0 |
-
-## Currently Running
-
-- [~] code_critic for eccab4c0 — 85ms
-- [~] test_critic for eccab4c0 — 56ms
-- [~] stocks_risk_critic for eccab4c0 — 35ms
-- [~] market_fidelity_critic for eccab4c0 — 18ms
 
 ## Failed
 

@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-22T13:21:56.042Z
+Updated: 2026-11-22T14:34:07.924Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -39,8 +39,11 @@ Updated: 2026-11-22T13:21:56.042Z
 - [-] Orchestrator integration (S8) !! cancelled by user
 - [-] Orchestrator integration (S8) !! cancelled by user
 - [x] Orchestrator integration (S8) — 7m 16s
-- [x] Simulation and A9 fixtures (S9) — 7m 26s
-- [ ] Acceptance verification (S10)
+- [-] Explicit write modes and fake append fidelity (S8b) !! cancelled by user
+- [x] Explicit write modes and fake append fidelity (S8b) — 1m 50s
+- [x] Fix singularity API namespace and error visibility (S8c) — 2m 11s
+- [x] Simulation and A9 fixtures (S9) — 3m 28s
+- [x] Acceptance verification (S10) — 3m 19s
 - [!] eval-mwm9ld3v — 322ms !! 
 ERROR
   Unrecognized flag: --dir in command opencode run
@@ -260,7 +263,39 @@ ERROR
 - [x] test_critic for 897a0271 — 2m 22s
 - [x] stocks_risk_critic for 897a0271 — 3m 30s
 - [x] market_fidelity_critic for 897a0271 — 3m 1s
-- [~] code_critic for eccab4c0 — 85ms
-- [~] test_critic for eccab4c0 — 56ms
-- [~] stocks_risk_critic for eccab4c0 — 35ms
-- [~] market_fidelity_critic for eccab4c0 — 18ms
+- [x] code_critic for eccab4c0 — 5m 4s
+- [x] test_critic for eccab4c0 — 3m 58s
+- [x] stocks_risk_critic for eccab4c0 — 7m 26s
+- [x] market_fidelity_critic for eccab4c0 — 5m 38s
+- [x] code_critic for 0773abab — 2m 2s
+- [x] test_critic for 0773abab — 2m 33s
+- [x] stocks_risk_critic for 0773abab — 3m 55s
+- [x] market_fidelity_critic for 0773abab — 4m 4s
+- [x] code_critic for 0773abab — 5m 30s
+- [x] test_critic for 0773abab — 2m 1s
+- [x] stocks_risk_critic for 0773abab — 2m 42s
+- [x] market_fidelity_critic for 0773abab — 2m 7s
+- [x] code_critic for eccab4c0 — 4m 22s
+- [x] test_critic for eccab4c0 — 3m 5s
+- [x] stocks_risk_critic for eccab4c0 — 2m 36s
+- [x] market_fidelity_critic for eccab4c0 — 3m 57s
+- [x] code_critic for 47a3e53d — 3m 7s
+- [x] test_critic for 47a3e53d — 2m 13s
+- [x] stocks_risk_critic for 47a3e53d — 2m 27s
+- [x] market_fidelity_critic for 47a3e53d — 2m 54s
+- [x] code_critic for 47a3e53d — 4m 56s
+- [x] test_critic for 47a3e53d — 3m 46s
+- [x] stocks_risk_critic for 47a3e53d — 3m 6s
+- [x] market_fidelity_critic for 47a3e53d — 3m 27s
+- [x] code_critic for 47a3e53d — 2m 59s
+- [x] test_critic for 47a3e53d — 2m 14s
+- [x] stocks_risk_critic for 47a3e53d — 3m 30s
+- [x] market_fidelity_critic for 47a3e53d — 2m 29s
+- [x] code_critic for 47a3e53d — 2m 26s
+- [x] test_critic for 47a3e53d — 2m 9s
+- [x] stocks_risk_critic for 47a3e53d — 2m 54s
+- [x] market_fidelity_critic for 47a3e53d — 3m 25s
+- [x] code_critic for d1fe4af7 — 5m 1s
+- [x] test_critic for d1fe4af7 — 3m 14s
+- [x] stocks_risk_critic for d1fe4af7 — 3m 41s
+- [x] market_fidelity_critic for d1fe4af7 — 4m 52s
