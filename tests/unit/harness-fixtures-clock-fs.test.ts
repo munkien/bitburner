@@ -264,11 +264,19 @@ describe("deterministic clock", () => {
 });
 
 describe("in-memory home file system", () => {
-  it("round-trips /data/*.json and appends", () => {
+  it("round-trips /data/*.json and defaults to append like v3.0.1", () => {
     const fs = createFileSystem();
+    // v3.0.1 ns.write(path, data, mode) defaults mode to "a".
     fs.write("/data/ledger.json", "a");
-    fs.write("/data/ledger.json", "b", "a");
+    fs.write("/data/ledger.json", "b");
     expect(fs.read("/data/ledger.json")).toBe("ab");
+
+    // Explicit "w" is the only overwrite path.
+    fs.write("/data/ledger.json", "c", "w");
+    expect(fs.read("/data/ledger.json")).toBe("c");
+    fs.write("/data/ledger.json", "d", "a");
+    expect(fs.read("/data/ledger.json")).toBe("cd");
+
     expect(fs.read("/data/missing.json")).toBe("");
     expect(fs.list()).toEqual(["/data/ledger.json"]);
   });

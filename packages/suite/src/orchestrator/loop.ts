@@ -140,7 +140,7 @@ export function buildStatus(
 /** Write `/data/status.json`. Returns false rather than throwing. */
 export function writeStatus(ns: Pick<NsPort, "write">, status: Status): boolean {
   try {
-    ns.write(STATUS_PATH, `${JSON.stringify(status, null, 2)}\n`);
+    ns.write(STATUS_PATH, `${JSON.stringify(status, null, 2)}\n`, "w");
     return true;
   } catch {
     return false;

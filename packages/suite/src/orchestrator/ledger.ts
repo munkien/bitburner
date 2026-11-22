@@ -93,7 +93,7 @@ export function createLedger(runId: string, now: number): Ledger {
 /** Write the whole ledger. Returns false instead of throwing so callers can refuse the action. */
 export function persistLedger(ns: LedgerIo, ledger: Ledger): boolean {
   try {
-    ns.write(LEDGER_PATH, `${JSON.stringify(ledger, null, 2)}\n`);
+    ns.write(LEDGER_PATH, `${JSON.stringify(ledger, null, 2)}\n`, "w");
     return true;
   } catch {
     return false;
@@ -132,7 +132,7 @@ export function loadLedger(ns: LedgerIo, options: LedgerLoadOptions): LedgerLoad
 
   let backedUp = false;
   try {
-    ns.write(LEDGER_CORRUPT_PATH, raw);
+    ns.write(LEDGER_CORRUPT_PATH, raw, "w");
     backedUp = true;
   } catch {
     backedUp = false;

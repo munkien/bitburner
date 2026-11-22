@@ -28,8 +28,8 @@ export interface HomeFileSystem {
   /** Reads a file; a missing file reads as the empty string, as `ns.read` does. */
   read(path: string): string;
   /**
-   * Writes (mode "w") or appends (mode "a"). Throws ForbiddenWriteError outside
-   * /data/*.json and /data/runs/*.txt.
+   * Appends (the v3.0.1 `ns.write` default), or overwrites with mode "w".
+   * Throws ForbiddenWriteError outside /data/*.json and /data/runs/*.txt.
    */
   write(path: string, data: string, mode?: "w" | "a"): void;
   /** Always throws ForbiddenDeletionError and records the attempt. */
@@ -56,7 +56,9 @@ export function createFileSystem(): HomeFileSystem {
   const attempts: string[] = [];
   return {
     read: (path) => files.get(path) ?? "",
-    write(path, data, mode = "w") {
+    // v3.0.1 NetscriptFunctions.write: `const mode = args[2] ?? "a"`. The fake
+    // must keep that default, otherwise overwrite bugs pass the harness.
+    write(path, data, mode = "a") {
       if (!WRITABLE.test(path)) {
         throw new ForbiddenWriteError(path);
       }

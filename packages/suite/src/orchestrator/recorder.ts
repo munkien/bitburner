@@ -161,6 +161,7 @@ export function createRecorder(ns: RecorderIo, options: RecorderOptions): Record
       ns.write(
         summaryPath(options.runId),
         `${JSON.stringify({ runId: options.runId, ...summary })}\n`,
+        "w",
       );
       return true;
     } catch {

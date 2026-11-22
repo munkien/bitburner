@@ -132,6 +132,10 @@ export interface NsPort {
 
   // Files. The suite writes only /data/*.json on home.
   read(path: string): string;
+  /**
+   * v3.0.1 `ns.write`: `mode` defaults to "a", so every overwrite site must
+   * pass "w" explicitly. Appends are only for the run recorder.
+   */
   write(path: string, data: string, mode?: "w" | "a"): void;
 
   // Output.

@@ -151,10 +151,15 @@ describe("fake NS: implemented behaviour", () => {
     expect(ns.getPurchasedServers()).toEqual([]);
   });
 
-  it("writes only /data/*.json, and rm is refused and recorded", () => {
+  it("writes only /data/*.json, defaults to append, and rm is refused and recorded", () => {
     const { ns, inspect, fs } = setup();
+    // v3.0.1: no mode means append.
     ns.write("/data/ledger.json", "{}");
-    expect(ns.read("/data/ledger.json")).toBe("{}");
+    ns.write("/data/ledger.json", "{}");
+    expect(ns.read("/data/ledger.json")).toBe("{}{}");
+    // "w" remains the explicit overwrite.
+    ns.write("/data/ledger.json", '{"ok":true}', "w");
+    expect(ns.read("/data/ledger.json")).toBe('{"ok":true}');
     expect(() => ns.write("/home/evil.txt", "x")).toThrow(/forbidden/);
     expect(() => ns.rm("/data/ledger.json")).toThrow(/forbidden/);
     expect(fs.deletionAttempts()).toEqual(["/data/ledger.json"]);
