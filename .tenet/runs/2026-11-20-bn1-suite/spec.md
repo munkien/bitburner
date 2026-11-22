@@ -10,7 +10,9 @@ Interview: `interview.md` (clarity 0.80, passed)
 
 ## 1. Purpose
 
-Build the automation suite that plays Bitburner v3.0.1 from a fresh save to BitNode-1 completion, unattended, inside the game. Milestone 1 covers the hacking economy and augmentation routing — the two systems the completion chain actually requires. No bridge, no UI, no network.
+Build the automation suite that plays Bitburner v3.0.1 from a fresh save to BitNode-1 completion, unattended, inside the game. Milestone 1 covers the hacking economy and augmentation routing — the two systems the completion chain actually requires. No UI, no network.
+
+Scope amendment (2026-11-22): the operator moved the bridge + file sync up to milestone 2.5 and it is partially built **on this branch** (`packages/bridge`, commit `6e45337`, see `roadmap.md`). That is deliberate later-milestone work, not BN1 scope creep: BN1 jobs must not add to it, and its presence must not break any BN1 gate. `packages/ui` remains README-only.
 
 Acceptance is state-based and **two-fixture** (decided 2026-11-22 after eval round 1). A fresh BN1 save has no Source-File 4, so the singularity API is locked: a script cannot work factions, buy augmentations, or destroy `w0r1d_d43m0n` (only the terminal manual hack or `singularity.destroyW0r1dD43mN` does that, and the latter calls `checkSingularityAccess`). Therefore:
 
@@ -39,8 +41,8 @@ Pre-release warning: TypeScript 7.x is a major-version jump. Job `F0` must verif
 ```
 packages/suite/            automation suite, pushed into the game
 packages/config-schema/    config.json schema + types + validator (shared with future UI)
-packages/bridge/           empty placeholder, README only (milestone 3)
-packages/ui/               empty placeholder, README only (milestone 4)
+packages/bridge/           milestone 2.5 bridge (moved up 2026-11-21; already built on this branch)
+packages/ui/               empty placeholder, README only (milestone 3)
 tools/                     dev-only: push script, drift check
 tests/                     unit + simulation + property tests (Vitest)
 ```
@@ -155,7 +157,7 @@ Every gate runs headless. No Playwright, no browser surface in this milestone: t
 
 ## 10. Out of Scope
 
-- Bridge, WebSocket server, Remote API client (milestone 3).
+- Bridge, WebSocket server, Remote API client — milestone 2.5, moved up by the operator and already built on this branch. Not BN1 acceptance scope, and no BN1 job may extend it.
 - React UI, charts, logs console (milestone 4).
 - Hacknet, coding contracts, gang, corporation, sleeves, stocks, Bladeburner (later milestones).
 - Save-file writes, file deletion, any network call (permanent non-goals).

@@ -22,5 +22,5 @@
 5. **Double purchase.** Two install paths for the same augmentation without a ledger check, or a purchase retried after a failed install without reconciliation, fails.
 6. **Tautological fixture.** A fixture written to match the implementation's assumptions (rather than a documented NS contract) fails review; server stats come from the BN1 fixture table, not from whatever the code happens to compute.
 7. **Watchdog infinite loop.** Restarting without a crash budget, or swallowing the failure status, fails.
-8. **Out-of-scope package.** Any non-README file added under `packages/bridge` or `packages/ui` fails eval with `scope_conflict`.
+8. **Out-of-scope package.** Any non-README file added under `packages/ui` by a BN1 job fails eval with `scope_conflict`. `packages/bridge` is the milestone-2.5 bridge (moved up 2026-11-21, commit `6e45337`) and is allowed to exist; a BN1 job must not add to it, and its presence must not break any BN1 gate.
 9. **Network or secret.** Any `fetch`/socket call, or a committed token/key, fails.

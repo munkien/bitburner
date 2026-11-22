@@ -110,6 +110,8 @@ Run, in this order, and report verbatim:
 
 Report each command's exit code and the test counts. For each failure: the test name, the assertion, and the scenario it maps to. Do not edit files. If a failure is a blocking product defect, call `tenet_report_blocking_finding`.
 
+Additional scope checks (amended 2026-11-22): confirm `packages/ui` is README-only and `.tenet/project/**` is unmodified (`git status --porcelain .tenet/project`). `packages/bridge` is the milestone-2.5 bridge (moved up 2026-11-21, commit `6e45337`) and is **allowed to contain source** — verify only that no BN1 job added to it and that its tests pass; do not flag its existence as a scope conflict.
+
 ## Interface Contracts
 
 | Boundary | Contract |
