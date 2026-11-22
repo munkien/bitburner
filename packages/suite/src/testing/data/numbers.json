@@ -20,6 +20,7 @@
   "skillLevelOffset": 200,
   "skillExpOffset": 534.6,
   "workerRam": 1.75,
+  "fallbackWeakenIterations": 8,
   "simulationTickMs": 60000,
   "growTimeFactor": 3.2,
   "weakenTimeFactor": 4,

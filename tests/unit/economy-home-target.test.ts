@@ -12,6 +12,70 @@ import { makeConfig, makeObservation, makeServer } from "./orchestrator-fixtures
  * "cannot hack home server because it is your server". The decision layer had its
  * own eligibility filter that ignored the home/purchased rules.
  */
+describe("target ranking uses server potential", () => {
+  it("prefers a drained high-value server over a full low-value one", () => {
+    const observation = makeObservation({
+      servers: [
+        makeServer({
+          hostname: "n00dles",
+          hasAdminRights: true,
+          moneyAvailable: 1_750_000,
+          moneyMax: 1_750_000,
+          minDifficulty: 1,
+          hackDifficulty: 1,
+          requiredHackingSkill: 1,
+        }),
+        makeServer({
+          hostname: "aevum-ecorp",
+          hasAdminRights: true,
+          // Only 10% full, but its maxMoney is ~700,000x n00dles'.
+          moneyAvailable: 125_000_000_000,
+          moneyMax: 1_250_000_000_000,
+          minDifficulty: 33,
+          hackDifficulty: 40,
+          requiredHackingSkill: 1_225,
+        }),
+      ],
+      player: { money: 1_000_000, hackingLevel: 2_500, portOpeners: [] },
+    });
+
+    const decision = decide(observation, makeConfig(), createLedger("run-potential", 0));
+
+    expect(decision.actions[0]).toMatchObject({ type: "runBatches", target: "aevum-ecorp" });
+  });
+
+  it("keeps rooting better servers while already farming a rooted one", () => {
+    const observation = makeObservation({
+      servers: [
+        makeServer({
+          hostname: "n00dles",
+          hasAdminRights: true,
+          moneyAvailable: 1_750_000,
+          moneyMax: 1_750_000,
+          requiredHackingSkill: 1,
+        }),
+        makeServer({
+          hostname: "foodnstuff",
+          hasAdminRights: false,
+          moneyAvailable: 2_000_000,
+          moneyMax: 50_000_000,
+          requiredHackingSkill: 1,
+          numOpenPortsRequired: 0,
+        }),
+      ],
+    });
+
+    const decision = decide(observation, makeConfig(), createLedger("run-root-while-farm", 0));
+
+    expect(decision.actions.map((action) => action.type)).toEqual(
+      expect.arrayContaining(["runBatches", "rootServer"]),
+    );
+    expect(decision.actions.find((action) => action.type === "rootServer")).toMatchObject({
+      target: "foodnstuff",
+    });
+  });
+});
+
 describe("home is never a farm target", () => {
   it("does not pick home even when it is rooted and reports money", () => {
     const observation = makeObservation({

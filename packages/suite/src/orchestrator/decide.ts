@@ -1,6 +1,6 @@
 import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
-import { isTargetEligible } from "../economy/scoring.ts";
+import { isTargetEligible, scoreTarget } from "../economy/scoring.ts";
 import { planProgression } from "../progression/planner.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
@@ -91,28 +91,20 @@ function installDecision(view: View, phase: Phase, names: readonly string[]): De
   );
 }
 
-function moneyRatio(server: ServerObservation): number {
-  return server.moneyMax > 0 ? server.moneyAvailable / server.moneyMax : 0;
-}
-
-function securityExcess(server: ServerObservation): number {
-  return server.minDifficulty > 0
-    ? (server.hackDifficulty - server.minDifficulty) / server.minDifficulty
-    : 0;
+/**
+ * Score a server by what it can become, not by its current noise. The grow and
+ * weaken legs of a batch exist to refill a drained server and clean a noisy
+ * one; folding the live security penalty into target choice would filter out
+ * every server that still needs cleaning, so the run would never clean one and
+ * would stay pinned to whichever server happened to start at minimum security.
+ */
+function potentialScore(server: ServerObservation, config: Config): number {
+  return scoreTarget({ ...server, hackDifficulty: server.minDifficulty }, config);
 }
 
 /** C3 line for the capacity step; the caps and reserve are applied by the budget function. */
 const capacityReason =
   "buy home RAM or a cloud server when spending.homeRam.cap, spending.cloudServers.cap and the reserve allow";
-
-function targetScore(server: ServerObservation, config: Config): number {
-  const weights = config.targeting.scoreWeights;
-  return (
-    weights.money * moneyRatio(server) +
-    weights.money * Math.log10(1 + server.moneyMax) -
-    weights.security * securityExcess(server)
-  );
-}
 
 /**
  * Pick the observation-derived money action. Used by the money phase and by
@@ -123,43 +115,11 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
   // One authority for target eligibility: home and purchased servers are never
   // farmable, and the game throws if a batch targets home.
   const rooted = obs.servers.filter((server) => isTargetEligible(server, obs.player.hackingLevel));
-  if (rooted.length > 0) {
-    const preferred = rooted.filter(
-      (server) => moneyRatio(server) >= config.targeting.minMoneyRatio,
-    );
-    const pool = preferred.length > 0 ? preferred : rooted;
-    const safe = pool.filter(
-      (server) => securityExcess(server) <= config.targeting.maxSecurityRatio,
-    );
-    const candidates = safe.length > 0 ? safe : pool;
-    const target = [...candidates].sort(
-      (a, b) =>
-        targetScore(b, config) - targetScore(a, config) || a.hostname.localeCompare(b.hostname),
-    )[0];
-    if (target !== undefined) {
-      return decision(
-        view,
-        phase,
-        [
-          {
-            type: "runBatches",
-            target: target.hostname,
-            reason: `target ${target.hostname} scored highest under targeting weights`,
-          },
-          { type: "upgradeCapacity", reason: capacityReason },
-        ],
-        nextGoal,
-        `score ${target.hostname} with money weight ${config.targeting.scoreWeights.money} and security weight ${config.targeting.scoreWeights.security}`,
-        [],
-        false,
-        target.hostname,
-      );
-    }
-  }
-
   // Rooting is reachable whenever the target is rootable now *or* becomes
   // rootable by buying missing darkweb programs inside the reserve-derived
   // budget. Requiring the openers to be owned already would deadlock the run.
+  // This is evaluated every tick, including while farming: otherwise the suite
+  // farms the first server it roots forever and never climbs the network.
   const rootable = obs.servers
     .filter((server) => !server.hasAdminRights)
     .map((server) => ({
@@ -180,6 +140,52 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
         a.hostname.localeCompare(b.hostname),
     );
   const rootTarget = rootable[0];
+
+  const rootAction: Action | undefined =
+    rootTarget === undefined
+      ? undefined
+      : {
+          type: "rootServer",
+          target: rootTarget.server.hostname,
+          reason: rootTarget.plan.reason,
+        };
+
+  if (rooted.length > 0) {
+    // Rank on the server's *potential* (maxMoney / minSecurity), not its
+    // current fill or security level. The grow and weaken legs of the batch
+    // exist exactly to refill a drained server and clean a noisy one; filtering
+    // them out pins the run to whichever low-level server happened to stay safe
+    // and never climbs to the high-difficulty servers that award the experience
+    // the gates need. The configured ratios are reported in the reason and are
+    // enforced by the batch sizing, not by discarding the best target.
+    const target = [...rooted].sort(
+      (a, b) =>
+        potentialScore(b, config) - potentialScore(a, config) ||
+        a.hostname.localeCompare(b.hostname),
+    )[0];
+    if (target !== undefined) {
+      const actions: Action[] = [
+        {
+          type: "runBatches",
+          target: target.hostname,
+          reason: `target ${target.hostname} scored highest under targeting weights`,
+        },
+        ...(rootAction === undefined ? [] : [rootAction]),
+        { type: "upgradeCapacity", reason: capacityReason },
+      ];
+      return decision(
+        view,
+        phase,
+        actions,
+        nextGoal,
+        `score ${target.hostname} with money weight ${config.targeting.scoreWeights.money} and security weight ${config.targeting.scoreWeights.security}`,
+        [],
+        false,
+        target.hostname,
+      );
+    }
+  }
+
   if (rootTarget !== undefined) {
     const { server, plan } = rootTarget;
     // `plan.reason` already begins with "root <host>: ..."; emitting it

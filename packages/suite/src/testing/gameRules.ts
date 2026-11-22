@@ -25,7 +25,9 @@ export function calculateSkill(exp: number, mult: number = N.one): number {
   if (mult === N.zero) {
     return N.one;
   }
-  const value = Math.floor(mult * (N.skillLogFactor * Math.log(exp + N.skillExpOffset) - N.skillLevelOffset));
+  const value = Math.floor(
+    mult * (N.skillLogFactor * Math.log(exp + N.skillExpOffset) - N.skillLevelOffset),
+  );
   return clampMin(value, N.one);
 }
 

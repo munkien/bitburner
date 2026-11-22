@@ -1,11 +1,7 @@
 import { createClock, type Clock } from "./clock.ts";
 import { createFileSystem, type HomeFileSystem } from "./fileSystem.ts";
 import type { Bn1Fixture } from "./fixtures.ts";
-import {
-  calculateExp,
-  calculateHackingExpGain,
-  calculateSkill,
-} from "./gameRules.ts";
+import { calculateExp, calculateHackingExpGain, calculateSkill } from "./gameRules.ts";
 import { N } from "./numbers.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
@@ -167,7 +163,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       if (
         gate.installedAugmentations !== undefined &&
-        installedAugs.length < gate.installedAugmentations
+        new Set(installedAugs).size < gate.installedAugmentations
       ) {
         continue;
       }
@@ -177,10 +173,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const gainHackingExp = (amount: number): void => {
     player.expHacking += amount;
-    player.hacking = calculateSkill(
-      player.expHacking,
-      player.multipliers["hacking"] ?? N.one,
-    );
+    player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
     refreshInvites();
   };
 
@@ -640,10 +633,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       player.money = startMoney;
       player.expHacking = calculateExp(startHacking, player.multipliers["hacking"] ?? N.one);
-      player.hacking = calculateSkill(
-        player.expHacking,
-        player.multipliers["hacking"] ?? N.one,
-      );
+      player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
       procs.splice(N.zero);
       working = undefined;
       if (workTimer !== undefined) {
@@ -669,10 +659,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const mutate = {
     setHacking: (level: number): void => {
       player.expHacking = calculateExp(level, player.multipliers["hacking"] ?? N.one);
-      player.hacking = calculateSkill(
-        player.expHacking,
-        player.multipliers["hacking"] ?? N.one,
-      );
+      player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
       refreshInvites();
     },
     setMoney: (amount: number): void => {
@@ -713,6 +700,24 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         clock.cancel(workTimer);
         workTimer = undefined;
       }
+    },
+    /**
+     * One deterministic weaken pass against `host`, used to clean a target
+     * before a HWGW batch can be sized. Mirrors `ns.weaken`: one v3.0.1
+     * experience award per thread and `weakenPerThread` security removed per
+     * thread. No clock delay is applied; the caller advances by the returned
+     * duration.
+     */
+    runWeakenPrep: (host: string, threads: number): { reduced: number; durationMs: number } => {
+      const s = assertHackable(host);
+      const count = Math.max(N.one, Math.floor(threads));
+      const reduced = Math.min(s.security - s.minSecurity, N.weakenPerThread * count);
+      s.security -= reduced;
+      gainHackingExp(
+        calculateHackingExpGain(s.baseDifficulty, player.multipliers["hackingExp"] ?? N.one) *
+          count,
+      );
+      return { reduced, durationMs: hackTime(host) * N.weakenTimeFactor };
     },
     /**
      * One deterministic HWGW batch against `host`. This is the mock game's

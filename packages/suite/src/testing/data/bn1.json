@@ -52,9 +52,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 4,
       "hackTime": 49265,
-      "neighbors": [
-        "home"
-      ]
+      "neighbors": ["home"]
     },
     {
       "hostname": "foodnstuff",
@@ -68,9 +66,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 51471,
-      "neighbors": [
-        "home"
-      ]
+      "neighbors": ["home"]
     },
     {
       "hostname": "sigma-cosmetics",
@@ -84,10 +80,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 61275,
-      "neighbors": [
-        "home",
-        "nectar-net"
-      ]
+      "neighbors": ["home", "nectar-net"]
     },
     {
       "hostname": "joesguns",
@@ -101,11 +94,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 85784,
-      "neighbors": [
-        "home",
-        "CSEC",
-        "omega-net"
-      ]
+      "neighbors": ["home", "CSEC", "omega-net"]
     },
     {
       "hostname": "hong-fang-tea",
@@ -119,9 +108,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 159314,
-      "neighbors": [
-        "home"
-      ]
+      "neighbors": ["home"]
     },
     {
       "hostname": "harakiri-sushi",
@@ -135,9 +122,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 196078,
-      "neighbors": [
-        "home"
-      ]
+      "neighbors": ["home"]
     },
     {
       "hostname": "nectar-net",
@@ -151,9 +136,7 @@
       "numOpenPortsRequired": 0,
       "maxRam": 16,
       "hackTime": 147059,
-      "neighbors": [
-        "sigma-cosmetics"
-      ]
+      "neighbors": ["sigma-cosmetics"]
     },
     {
       "hostname": "CSEC",
@@ -167,9 +150,7 @@
       "numOpenPortsRequired": 1,
       "maxRam": 8,
       "hackTime": 62255,
-      "neighbors": [
-        "joesguns"
-      ]
+      "neighbors": ["joesguns"]
     },
     {
       "hostname": "omega-net",
@@ -183,10 +164,7 @@
       "numOpenPortsRequired": 2,
       "maxRam": 32,
       "hackTime": 1519608,
-      "neighbors": [
-        "joesguns",
-        "the-hub"
-      ]
+      "neighbors": ["joesguns", "the-hub"]
     },
     {
       "hostname": "the-hub",
@@ -200,10 +178,7 @@
       "numOpenPortsRequired": 2,
       "maxRam": 16,
       "hackTime": 2990196,
-      "neighbors": [
-        "omega-net",
-        "rothman-uni"
-      ]
+      "neighbors": ["omega-net", "rothman-uni"]
     },
     {
       "hostname": "rothman-uni",
@@ -217,10 +192,7 @@
       "numOpenPortsRequired": 3,
       "maxRam": 32,
       "hackTime": 4950980,
-      "neighbors": [
-        "the-hub",
-        "aevum-police"
-      ]
+      "neighbors": ["the-hub", "aevum-police"]
     },
     {
       "hostname": "aevum-police",
@@ -234,10 +206,7 @@
       "numOpenPortsRequired": 4,
       "maxRam": 32,
       "hackTime": 7861520,
-      "neighbors": [
-        "rothman-uni",
-        "alpha-ent"
-      ]
+      "neighbors": ["rothman-uni", "alpha-ent"]
     },
     {
       "hostname": "alpha-ent",
@@ -251,10 +220,7 @@
       "numOpenPortsRequired": 4,
       "maxRam": 32,
       "hackTime": 8137255,
-      "neighbors": [
-        "aevum-police",
-        "syscore"
-      ]
+      "neighbors": ["aevum-police", "syscore"]
     },
     {
       "hostname": "syscore",
@@ -268,10 +234,7 @@
       "numOpenPortsRequired": 4,
       "maxRam": 16,
       "hackTime": 10343137,
-      "neighbors": [
-        "alpha-ent",
-        "lexo-corp"
-      ]
+      "neighbors": ["alpha-ent", "lexo-corp"]
     },
     {
       "hostname": "lexo-corp",
@@ -285,10 +248,7 @@
       "numOpenPortsRequired": 4,
       "maxRam": 32,
       "hackTime": 12058824,
-      "neighbors": [
-        "syscore",
-        "galactic-cyber"
-      ]
+      "neighbors": ["syscore", "galactic-cyber"]
     },
     {
       "hostname": "galactic-cyber",
@@ -302,10 +262,7 @@
       "numOpenPortsRequired": 5,
       "maxRam": 32,
       "hackTime": 12549020,
-      "neighbors": [
-        "lexo-corp",
-        "univ-energy"
-      ]
+      "neighbors": ["lexo-corp", "univ-energy"]
     },
     {
       "hostname": "univ-energy",
@@ -319,10 +276,7 @@
       "numOpenPortsRequired": 4,
       "maxRam": 32,
       "hackTime": 17757353,
-      "neighbors": [
-        "galactic-cyber",
-        "4sigma"
-      ]
+      "neighbors": ["galactic-cyber", "4sigma"]
     },
     {
       "hostname": "4sigma",
@@ -336,10 +290,7 @@
       "numOpenPortsRequired": 5,
       "maxRam": 32,
       "hackTime": 17175245,
-      "neighbors": [
-        "univ-energy",
-        "omnitek"
-      ]
+      "neighbors": ["univ-energy", "omnitek"]
     },
     {
       "hostname": "omnitek",
@@ -353,10 +304,7 @@
       "numOpenPortsRequired": 5,
       "maxRam": 64,
       "hackTime": 23333333,
-      "neighbors": [
-        "4sigma",
-        "aevum-ecorp"
-      ]
+      "neighbors": ["4sigma", "aevum-ecorp"]
     },
     {
       "hostname": "aevum-ecorp",
@@ -370,10 +318,7 @@
       "numOpenPortsRequired": 5,
       "maxRam": 64,
       "hackTime": 29773284,
-      "neighbors": [
-        "omnitek",
-        "w0r1d_d43m0n"
-      ]
+      "neighbors": ["omnitek", "w0r1d_d43m0n"]
     },
     {
       "hostname": "w0r1d_d43m0n",
@@ -387,9 +332,7 @@
       "numOpenPortsRequired": 5,
       "maxRam": 4,
       "hackTime": 784314,
-      "neighbors": [
-        "aevum-ecorp"
-      ]
+      "neighbors": ["aevum-ecorp"]
     }
   ],
   "factions": [
@@ -414,11 +357,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "Neuronal Densification",
-        "nextSENS Gene Modification",
-        "FocusWire"
-      ],
+      "augmentations": ["Neuronal Densification", "nextSENS Gene Modification", "FocusWire"],
       "invite": {
         "hackingLevel": 500
       }
@@ -472,10 +411,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "Xanipher",
-        "Neurotrainer III"
-      ],
+      "augmentations": ["Xanipher", "Neurotrainer III"],
       "invite": {
         "hackingLevel": 500
       }
@@ -501,9 +437,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "OmniTek InfoLoad"
-      ],
+      "augmentations": ["OmniTek InfoLoad"],
       "invite": {
         "hackingLevel": 500
       }
@@ -513,10 +447,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "The Black Hand",
-        "Neuralstimulator"
-      ],
+      "augmentations": ["The Black Hand", "Neuralstimulator"],
       "invite": {
         "hackingLevel": 340
       }
@@ -536,9 +467,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "The Red Pill"
-      ],
+      "augmentations": ["The Red Pill"],
       "invite": {
         "installedAugmentations": 30,
         "money": 100000000000,
@@ -550,9 +479,7 @@
       "rep": 0,
       "favor": 0,
       "invited": false,
-      "augmentations": [
-        "SPTN-97 Gene Modification"
-      ],
+      "augmentations": ["SPTN-97 Gene Modification"],
       "invite": {
         "hackingLevel": 600
       }
@@ -587,9 +514,7 @@
       "name": "Cranial Signal Processors - Gen II",
       "price": 125000000,
       "repReq": 18750,
-      "prereqs": [
-        "Cranial Signal Processors - Gen I"
-      ],
+      "prereqs": ["Cranial Signal Processors - Gen I"],
       "hacking": 1.07,
       "hackingExp": 1
     },
@@ -629,9 +554,7 @@
       "name": "Cranial Signal Processors - Gen III",
       "price": 550000000,
       "repReq": 50000,
-      "prereqs": [
-        "Cranial Signal Processors - Gen II"
-      ],
+      "prereqs": ["Cranial Signal Processors - Gen II"],
       "hacking": 1.09,
       "hackingExp": 1
     },
@@ -679,9 +602,7 @@
       "name": "Cranial Signal Processors - Gen V",
       "price": 2250000000,
       "repReq": 250000,
-      "prereqs": [
-        "Cranial Signal Processors - Gen III"
-      ],
+      "prereqs": ["Cranial Signal Processors - Gen III"],
       "hacking": 1.3,
       "hackingExp": 1
     },
@@ -753,9 +674,7 @@
       "name": "Embedded Netburner Module Core V2 Upgrade",
       "price": 4500000000,
       "repReq": 1000000,
-      "prereqs": [
-        "Embedded Netburner Module Core Implant"
-      ],
+      "prereqs": ["Embedded Netburner Module Core Implant"],
       "hacking": 1.08,
       "hackingExp": 1.15
     },
@@ -771,9 +690,7 @@
       "name": "Embedded Netburner Module Core V3 Upgrade",
       "price": 7500000000,
       "repReq": 1750000,
-      "prereqs": [
-        "Embedded Netburner Module Core V2 Upgrade"
-      ],
+      "prereqs": ["Embedded Netburner Module Core V2 Upgrade"],
       "hacking": 1.1,
       "hackingExp": 1.25
     },
