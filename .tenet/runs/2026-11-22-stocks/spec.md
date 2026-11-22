@@ -432,7 +432,7 @@ code.
 | `rally-five` | 4S access; balance $100b; five viable (forecast 0.80, ask $10.01, maxShares 5b each) | five `enterLong`; `capFraction = 0.2`; each shares `floor((19.8e9 − 1e5)/10.01)`; none above `0.2 × 99e9`; every position ≤ maxShares |
 | `crash` | 4S access; start long 1e9 ECP @ $10 (cost $10b); balance $5b; startValue $15b; series 10 → 7 with forecast 0.2 (no other viable symbol) | on the tick where loss ≥ 10%: exactly one `exitLong` of 1e9 at $7; realized loss $3b; `portfolio.haltedAt` set because $3b = 20% of $15b; zero new entries in that and subsequent ticks |
 | `flat` | 4S access; balance $100b; five symbols, forecast 0.5, price constant, volatility ≤ 0.02 | zero actions of every kind; tuning unchanged; status block records `totalPnl = 0` |
-| `thin-liquidity` | 4S access; balance $100b; one viable (forecast 0.80, ask $10, maxShares 100) | exactly one `enterLong` of **100 shares**; one log line naming the `getMaxShares` clip; no error |
+| `thin-liquidity` | 4S access; balance $100b; one viable (forecast 0.80, ask $10, maxShares 100) | exactly one `enterLong` of **100 shares**; one log line naming the `getMaxShares` sizing; no error |
 | `short-refusing` | 4S access; `buyShort` throws SF8 L2; symbol A forecast 0.20, symbol B forecast 0.80 | at most one `buyShort` probe; `shortsDisabled` written once with a reason; `enterLong` on B still executes; after restart, zero additional `buyShort` calls |
 
 Order-book availability is covered by integration tests (scenario 8/9), not these

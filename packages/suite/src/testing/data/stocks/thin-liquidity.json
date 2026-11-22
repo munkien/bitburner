@@ -1,6 +1,6 @@
 {
   "name": "thin-liquidity",
-  "description": "One viable long candidate with maxShares 100. Proves the order is clipped to getMaxShares with no error.",
+  "description": "One viable long candidate with maxShares 100. Proves the order is sized to getMaxShares with no error; the fake refuses an oversized request.",
   "access": "4s",
   "balance": 100000000000,
   "reserve": 1000000000,

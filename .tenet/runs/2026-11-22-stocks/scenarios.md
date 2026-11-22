@@ -35,7 +35,7 @@
    (SF8 L3 required); `ledger.stocks.orderBookDisabled` is written once and the
    module uses market orders thereafter.
 10. **Thin liquidity.** A candidate whose `getMaxShares` is below the target size
-    is clipped to `getMaxShares`, with no error and a log line naming the clip.
+    is sized to the remaining `getMaxShares` capacity, with no error and a log line naming the size; an oversized request is refused by the fake (v3.0.1 semantics).
 11. **Flat market.** A flat fixture (forecast pinned at 0.5, no movement) produces
     **zero trades**, proving inaction as strongly as the rally proves action.
 12. **Tuning persists and stays bounded.** Repeated wins lower the threshold toward
