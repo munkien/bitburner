@@ -29,14 +29,7 @@
     "stealLimit": 0.5
   },
   "factions": {
-    "priority": [
-      "Daedalus",
-      "Aevum",
-      "Chongqing",
-      "Sector-03",
-      "Bachman Industries",
-      "ECorp"
-    ],
+    "priority": ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
     "repTargets": {
       "Daedalus": 10000000,
       "Aevum": 8000000,
@@ -47,12 +40,7 @@
     }
   },
   "augmentations": {
-    "priority": [
-      "The Red Pill",
-      "Buffer Overflow",
-      "Deep Dive",
-      "Enhanced Processing"
-    ],
+    "priority": ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
     "keepReserve": 10000000000
   },
   "watchdog": {
