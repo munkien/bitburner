@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-21T20:06:07.764Z
+Updated: 2026-11-22T09:01:25.089Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -20,10 +20,13 @@ Updated: 2026-11-21T20:06:07.764Z
 - [!] Augmentations and factions (F4) — 4s !! [claude-code:unrecognized_model] {"model":"deepseek/deepseek-flash","query_source":"sdk"}
 
 - [x] Augmentations and factions (F4) — 1m 33s
-- [-] BN1 completion chain (F5) — 18m 55s !! cancelled by user
+- [x] BN1 completion chain (F5) — 663m 46s !! cancelled by user
+- [x] BN1 completion chain (F5) — 6m 27s
 - [!] In-game package and push tool (F5b) — 44s !! claude exited with code 143
 - [!] Run recording and extraction (F5c) — 4s !! claude exited with code 1
-- [ ] Acceptance verification (F6)
+- [x] Acceptance verification (F6) — 3m 6s
+- [-] Automatic supervisor bootstrap for bridge restarts (R1) !! cancelled by user
+- [x] Strengthen restart/install/resource-safety acceptance tests (R2) — 1m 50s
 - [!] eval-mwm9ld3v — 322ms !! 
 ERROR
   Unrecognized flag: --dir in command opencode run
@@ -127,3 +130,27 @@ ERROR
 - [!] code_critic for 1cd81c90 — 4m 6s !! opencode exited with code 1
 - [x] test_critic for 1cd81c90 — 3m 11s
 - [!] suite_invariants_critic for 1cd81c90 — 4m 7s !! opencode exited with code 1
+- [x] code_critic for 19cd5c40 — 10m 53s
+- [x] test_critic for 19cd5c40 — 4m 19s
+- [x] suite_invariants_critic for 19cd5c40 — 5m 25s
+- [x] code_critic for 19cd5c40 — 19m 17s
+- [x] test_critic for 19cd5c40 — 8m 28s
+- [x] suite_invariants_critic for 19cd5c40 — 4m 33s
+- [x] code_critic for 19cd5c40 — 6m 8s
+- [x] test_critic for 19cd5c40 — 3m 30s
+- [x] suite_invariants_critic for 19cd5c40 — 5m 4s
+- [x] code_critic for 124ea015 — 2m 38s
+- [x] test_critic for 124ea015 — 3m 24s
+- [x] suite_invariants_critic for 124ea015 — 6m 6s
+- [x] code_critic for 244446e8 — 5m 53s
+- [x] test_critic for 244446e8 — 8m 12s
+- [x] suite_invariants_critic for 244446e8 — 10m 14s
+- [x] code_critic for 244446e8 — 6m 36s
+- [x] test_critic for 244446e8 — 5m 38s
+- [x] suite_invariants_critic for 244446e8 — 4m 15s
+- [x] code_critic for 244446e8 — 2m 17s
+- [x] test_critic for 244446e8 — 2m 35s
+- [x] suite_invariants_critic for 244446e8 — 2m 9s
+- [x] code_critic for 124ea015 — 3m 10s
+- [x] test_critic for 124ea015 — 4m 6s
+- [x] suite_invariants_critic for 124ea015 — 5m 30s
