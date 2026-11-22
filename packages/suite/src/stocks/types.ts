@@ -82,6 +82,12 @@ export interface StockObservation {
     readonly fourS: number;
     readonly commission: number;
   };
+  /**
+   * `false` when `getConstants()` could not be read or returned non-finite or
+   * negative values. The strategy refuses to size any order in that case
+   * (Iron Law 7: unknown state is never silently treated as zero).
+   */
+  readonly costsValid: boolean;
   readonly quotes: readonly StockQuote[];
   readonly positions: readonly StockPosition[];
   /** Durable capability flag: shorts refused by this run's BitNode/SF8 level. */
@@ -122,10 +128,18 @@ export interface TuningState {
   readonly updatedAt: number;
 }
 
+/** Why a viable symbol did not produce an order (e.g. liquidity exhausted). */
+export interface StockDecisionNote {
+  readonly symbol: string;
+  readonly reason: string;
+}
+
 export interface StockDecision {
   readonly actions: readonly StockAction[];
   readonly halt: "none" | "portfolio";
   readonly reason?: string;
+  /** One human-readable note per skipped symbol; logged by the executor. */
+  readonly notes?: readonly StockDecisionNote[];
   readonly tuning: Readonly<Record<string, TuningState>>;
 }
 

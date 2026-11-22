@@ -70,11 +70,23 @@ export function observeStocks(
     null,
     (message) => errors.push(`stock constants unavailable (${message})`),
   );
-  const wseCost = constants?.WseAccountCost ?? 0;
-  const tixCost = wseCost + (constants?.TixApiCost ?? 0);
-  const fourSCost = tixCost + (constants?.MarketDataTixApi4SCost ?? 0);
-  const commission = constants?.StockMarketCommission ?? 0;
+  const wseCost = constants?.WseAccountCost ?? Number.NaN;
+  const tixCost = wseCost + (constants?.TixApiCost ?? Number.NaN);
+  const fourSCost = tixCost + (constants?.MarketDataTixApi4SCost ?? Number.NaN);
+  const commission = constants?.StockMarketCommission ?? Number.NaN;
   const costs = { wse: wseCost, tix: tixCost, fourS: fourSCost, commission };
+  // Unknown capability data must never become a zero cost that lets the
+  // strategy size an order: mark the observation non-tradable instead.
+  const costsValid =
+    constants !== null &&
+    [wseCost, tixCost, fourSCost, commission].every(
+      (value) => Number.isFinite(value) && value >= 0,
+    );
+  if (constants !== null && !costsValid) {
+    errors.push(
+      `stock constants invalid (WSE ${wseCost}, TIX ${tixCost}, 4S ${fourSCost}, commission ${commission})`,
+    );
+  }
 
   const hasWse = readOr(
     () => stock.hasWseAccount(),
@@ -221,6 +233,7 @@ export function observeStocks(
     access,
     balance,
     costs,
+    costsValid,
     quotes: Object.freeze(quotes),
     positions: Object.freeze(positions),
     shortsDisabled: options.shortsDisabled === true,

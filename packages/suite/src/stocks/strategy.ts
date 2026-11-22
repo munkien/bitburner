@@ -16,6 +16,7 @@ import { effectiveReserve } from "../orchestrator/budget.ts";
 import type {
   StockAction,
   StockDecision,
+  StockDecisionNote,
   StockObservation,
   StockQuote,
   StocksLedger,
@@ -23,6 +24,13 @@ import type {
 
 /** Forecast 0.5 is neutral; `edge = forecast - 0.5` (spec § 7.2). */
 const FORECAST_NEUTRAL = 0.5;
+/**
+ * The gate is inclusive (`|edge| >= threshold`), but decimal forecasts such as
+ * 0.60 are not exactly representable: `0.60 - 0.5` is a hair below 0.10. Absorb
+ * only that representation error; it never admits a genuine below-threshold
+ * signal.
+ */
+const EDGE_TOLERANCE = Number.EPSILON * 16;
 
 interface ViableCandidate {
   readonly quote: StockQuote;
@@ -133,16 +141,15 @@ function viableCandidates(
       continue;
     }
     const threshold = tunedThreshold(quote.symbol, config, ledger);
-    if (Math.abs(edge) < threshold) {
+    if (Math.abs(edge) + EDGE_TOLERANCE < threshold) {
       continue;
     }
     const position = positionFor(positions, quote.symbol);
-    const remainingCapacity = Math.floor(
-      quote.maxShares - position.longShares - position.shortShares,
-    );
-    if (!Number.isFinite(remainingCapacity) || remainingCapacity <= 0) {
-      continue;
-    }
+    // Spec § 7.2: viability is the signal filter only. Remaining capacity is
+    // *not* part of V (it decides orderability in the entry pass), so a symbol
+    // already at its cap still counts towards |V| and the capFraction split.
+    const room = quote.maxShares - position.longShares - position.shortShares;
+    const remainingCapacity = Number.isFinite(room) ? Math.max(0, Math.floor(room)) : 0;
     candidates.push({ quote, edge, side, threshold, remainingCapacity });
   }
   // Deterministic priority: strongest signal first, symbol breaks ties.
@@ -169,7 +176,9 @@ function targetShares(
     !Number.isFinite(budget) ||
     budget <= 0 ||
     !Number.isFinite(sizingPrice) ||
-    sizingPrice <= 0
+    sizingPrice <= 0 ||
+    !Number.isFinite(commission) ||
+    commission < 0
   ) {
     return 0;
   }
@@ -201,12 +210,14 @@ function decisionOf(
   halted: boolean,
   ledger: StocksLedger,
   reason: string | undefined,
+  notes: readonly StockDecisionNote[] = [],
 ): StockDecision {
   return {
     actions,
     halt: halted ? "portfolio" : "none",
     tuning: ledger.tuning,
     ...(reason === undefined ? {} : { reason }),
+    ...(notes.length === 0 ? {} : { notes }),
   };
 }
 
@@ -238,6 +249,34 @@ export function decideStocks(
     );
   }
 
+  // Unknown capability data means we cannot size an order safely: refuse
+  // rather than treat the missing costs/commission as zero (Iron Law 7).
+  if (!observation.costsValid) {
+    return decisionOf(
+      [],
+      haltPersisted,
+      ledger,
+      observation.reason ?? "stock costs unavailable; refusing to size orders",
+    );
+  }
+  const commission = observation.costs.commission;
+  if (!Number.isFinite(commission) || commission < 0) {
+    return decisionOf(
+      [],
+      haltPersisted,
+      ledger,
+      `invalid stock commission (${commission}); refusing to size orders`,
+    );
+  }
+  if (!Number.isFinite(observation.balance)) {
+    return decisionOf(
+      [],
+      haltPersisted,
+      ledger,
+      `player balance unavailable (${observation.balance}); refusing to size orders`,
+    );
+  }
+
   if (haltPersisted) {
     return decisionOf([], true, ledger, "portfolio halt: no new entries");
   }
@@ -246,9 +285,9 @@ export function decideStocks(
   const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
   const reserve = effectiveReserve(config);
   const committed = committedPositionValue(observation, quotes);
-  const balance = Number.isFinite(observation.balance) ? observation.balance : 0;
+  const balance = observation.balance;
   const allocatable = Math.max(0, balance - reserve - committed);
-  if (allocatable <= 0) {
+  if (!Number.isFinite(allocatable) || allocatable <= 0) {
     return decisionOf(
       [],
       false,
@@ -259,27 +298,34 @@ export function decideStocks(
 
   const candidates = viableCandidates(observation, config, ledger, positions);
   if (candidates.length === 0) {
+    const signalReason = `no viable symbol (threshold ${config.stocks.entryThreshold})`;
     return decisionOf(
       [],
       false,
       ledger,
-      `no viable symbol (threshold ${config.stocks.entryThreshold})`,
+      observation.reason === undefined ? signalReason : `${signalReason}; ${observation.reason}`,
     );
   }
 
   const minFraction = config.stocks.minFraction;
   const maxFraction = config.stocks.maxFraction;
+  // |V| is the signal-viable count, including symbols with no remaining
+  // capacity, so the equal-weight split cannot be widened by a full book.
   const capFraction =
     candidates.length === 1 ? 1 : clamp(1 / candidates.length, minFraction, maxFraction);
   const perSymbolBudget = capFraction * allocatable;
-  const commission = observation.costs.commission;
   const offset = config.stocks.limitOffsetFraction;
 
   const actions: StockAction[] = [];
-  const notes: string[] = [];
+  const notes: StockDecisionNote[] = [];
   let remainingCapital = allocatable;
 
   for (const candidate of candidates) {
+    const symbol = candidate.quote.symbol;
+    if (candidate.remainingCapacity <= 0) {
+      notes.push({ symbol, reason: "at maxShares (remaining 0)" });
+      continue;
+    }
     const budget = Math.min(perSymbolBudget, remainingCapital);
     const limitPrice = limitPriceFor(candidate, observation, offset);
     const marketPrice = candidate.side === "long" ? candidate.quote.ask : candidate.quote.bid;
@@ -288,21 +334,25 @@ export function decideStocks(
     const sizingPrice = limitPrice === null ? marketPrice : Math.max(marketPrice, limitPrice);
     const shares = targetShares(candidate, budget, commission, sizingPrice);
     if (shares <= 0) {
-      notes.push(`${candidate.quote.symbol}: target rounds to zero shares at ${sizingPrice}`);
+      notes.push({
+        symbol,
+        reason: `target rounds to zero shares at ${sizingPrice} (budget ${budget})`,
+      });
       continue;
     }
     const estimatedCost = shares * sizingPrice + commission;
     remainingCapital = Math.max(0, remainingCapital - estimatedCost);
     actions.push({
       kind: candidate.side === "long" ? "enterLong" : "enterShort",
-      symbol: candidate.quote.symbol,
+      symbol,
       shares,
       limitPrice,
     });
   }
 
+  const noteText = notes.map((note) => `${note.symbol}: ${note.reason}`);
   if (actions.length === 0) {
-    return decisionOf([], false, ledger, notes.join("; ") || "no order survived sizing");
+    return decisionOf([], false, ledger, noteText.join("; ") || "no order survived sizing", notes);
   }
 
   const summary = `entries ${actions.length}; capFraction ${capFraction}; reserve ${reserve}`;
@@ -310,6 +360,7 @@ export function decideStocks(
     actions,
     false,
     ledger,
-    notes.length === 0 ? summary : `${summary}; ${notes.join("; ")}`,
+    noteText.length === 0 ? summary : `${summary}; ${noteText.join("; ")}`,
+    notes,
   );
 }

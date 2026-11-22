@@ -12,6 +12,7 @@ import { observeStocks } from "../../packages/suite/src/stocks/observe.ts";
 import type {
   StockAction,
   StockObservation,
+  StockPort,
   StockPosition,
   StockQuote,
   StocksLedger,
@@ -92,6 +93,26 @@ function quote(overrides: Partial<StockQuote> = {}): StockQuote {
   };
 }
 
+function quotesFor(count: number, overrides: Partial<StockQuote> = {}): StockQuote[] {
+  return Array.from({ length: count }, (_, index) =>
+    quote({ symbol: `S${String(index).padStart(2, "0")}`, ...overrides }),
+  );
+}
+
+/** Observe through a fake market with one capability method deliberately broken. */
+function observeBroken(name: string, patch: Partial<StockPort>): StockObservation {
+  const base = loadBn1Fixture("fresh");
+  const handle = createFakeNs({
+    fixture: {
+      ...base,
+      player: { ...base.player, money: START_BALANCE },
+      stock: loadStockFixture(name),
+    },
+  });
+  const stock = { ...handle.stock, ...patch } as StockPort;
+  return observeStocks({ stock, getPlayer: handle.ns.getPlayer }, { now: 1_000 });
+}
+
 function position(overrides: Partial<StockPosition> = {}): StockPosition {
   return {
     symbol: "ECP",
@@ -114,6 +135,7 @@ function observation(overrides: Partial<StockObservation> = {}): StockObservatio
       fourS: 30_200_000_000,
       commission: COMMISSION,
     },
+    costsValid: true,
     quotes: [quote()],
     positions: [],
     shortsDisabled: false,
@@ -221,6 +243,50 @@ describe("observeStocks", () => {
 
     expect(observation.shortsDisabled).toBe(true);
     expect(observation.orderBookDisabled).toBe(true);
+  });
+
+  it("observes the WSE-only tier as no tradeable market", () => {
+    const { observation } = observeFixture("rally-one", { access: "wse" });
+
+    expect(observation.access).toBe("wse");
+    expect(observation.quotes).toEqual([]);
+    expect(observation.reason).toBe(`no TIX access (cost 5200000000, balance ${START_BALANCE})`);
+
+    const decision = decideStocks(observation, stockConfig(), ledger());
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/no TIX access/);
+  });
+
+  it("marks a failed getConstants read as non-tradable and refuses to size", () => {
+    const observation = observeBroken("rally-one", {
+      getConstants: () => {
+        throw new Error("constants boom");
+      },
+    });
+
+    expect(observation.access).toBe("4s");
+    expect(observation.costsValid).toBe(false);
+    expect(observation.reason).toMatch(/stock constants unavailable \(constants boom\)/);
+
+    const decision = decideStocks(observation, stockConfig(), ledger());
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/stock constants unavailable/);
+  });
+
+  it("turns a throwing getForecast into a reason and zero actions", () => {
+    const observation = observeBroken("rally-one", {
+      getForecast: () => {
+        throw new Error("forecast boom");
+      },
+    });
+
+    expect(observation.access).toBe("4s");
+    expect(observation.quotes).toEqual([]);
+    expect(observation.reason).toMatch(/forecast \(forecast boom\)/);
+
+    const decision = decideStocks(observation, stockConfig(), ledger());
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/forecast/);
   });
 });
 
@@ -376,6 +442,183 @@ describe("decideStocks allocation", () => {
       ledger(),
     );
     expect(entries(short.actions)[0]?.limitPrice).toBeCloseTo(ASK * (1 + 0.002), 10);
+  });
+});
+
+describe("decideStocks |V|, clamps and commission guards", () => {
+  it("counts capacity-exhausted symbols in |V| instead of widening the free position", () => {
+    const crowded = ["AAA", "BBB", "CCC", "DDD"].map((symbol) => ({
+      quote: quote({ symbol, forecast: 0.8, maxShares: 1_000 }),
+      position: position({ symbol, longShares: 1_000, longAvgPrice: 10 }),
+    }));
+    const decision = decideStocks(
+      observation({
+        quotes: [...crowded.map((entry) => entry.quote), quote({ symbol: "EEE", forecast: 0.8 })],
+        positions: crowded.map((entry) => entry.position),
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // |V| = 5, so the only free symbol gets 1/5 of allocatable, never 1.0.
+    const committedToFullSymbols = 4 * 1_000 * 10;
+    const allocatable = ALLOCATABLE - committedToFullSymbols;
+    const perSymbolBudget = allocatable / 5;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    const fullAllocatableShares = Math.floor((ALLOCATABLE - COMMISSION) / ASK);
+
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "EEE", shares: expectedShares, limitPrice: null },
+    ]);
+    expect(expectedShares).toBeLessThan(fullAllocatableShares);
+    expect(decision.notes?.map((note) => note.symbol)).toEqual(["AAA", "BBB", "CCC", "DDD"]);
+    expect(decision.notes?.every((note) => note.reason === "at maxShares (remaining 0)")).toBe(
+      true,
+    );
+  });
+
+  it("clamps capFraction up to minFraction when |V| is wide", () => {
+    const balance = 300_000_000_000;
+    const allocatable = balance - RESERVE;
+    const decision = decideStocks(
+      observation({ balance, quotes: quotesFor(60) }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // 1/60 is below minFraction 0.02, so the cap clamps up to 0.02. The
+    // clamped budget collectively oversubscribes the balance, so the remaining
+    // capital guard caps the order count — never the per-order budget.
+    const perSymbolBudget = 0.02 * allocatable;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    const unclampedShares = Math.floor((allocatable / 60 - COMMISSION) / ASK);
+    const ordered = entries(decision.actions);
+    expect(ordered.length).toBeGreaterThan(0);
+    expect(ordered.length).toBeLessThan(60);
+    for (const action of ordered) {
+      expect(action.shares).toBe(expectedShares);
+      expect(action.shares * ASK).toBeLessThanOrEqual(perSymbolBudget);
+    }
+    expect(expectedShares).toBeGreaterThan(unclampedShares);
+  });
+
+  it("clamps capFraction down to maxFraction when |V| is narrow", () => {
+    const decision = decideStocks(
+      observation({ quotes: quotesFor(2) }),
+      stockConfig({ maxFraction: 0.3 }),
+      ledger(),
+    );
+
+    // 1/2 is above maxFraction 0.3, so the cap clamps down to 0.3.
+    const perSymbolBudget = 0.3 * ALLOCATABLE;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    expect(entries(decision.actions)).toHaveLength(2);
+    for (const action of entries(decision.actions)) {
+      expect(action.shares).toBe(expectedShares);
+      expect(action.shares * ASK).toBeLessThanOrEqual(perSymbolBudget);
+    }
+    expect(expectedShares).toBeLessThan(Math.floor((0.5 * ALLOCATABLE - COMMISSION) / ASK));
+  });
+
+  it("caps aggregate commits at allocatable capital when targets oversubscribe", () => {
+    const decision = decideStocks(observation({ quotes: quotesFor(60) }), stockConfig(), ledger());
+
+    const committed = entries(decision.actions).reduce(
+      (sum, action) => sum + action.shares * ASK + COMMISSION,
+      0,
+    );
+    expect(decision.actions.length).toBeGreaterThan(0);
+    expect(decision.actions.length).toBeLessThan(60);
+    expect(committed).toBeLessThanOrEqual(ALLOCATABLE);
+    expect(START_BALANCE - committed).toBeGreaterThanOrEqual(RESERVE);
+    expect(decision.reason).toMatch(/rounds to zero shares/);
+  });
+
+  it("treats the configured threshold as inclusive and below it as inert", () => {
+    const at = decideStocks(
+      observation({ quotes: [quote({ forecast: 0.6, maxShares: 20_000_000_000 })] }),
+      stockConfig(),
+      ledger(),
+    );
+    expect(at.actions).toHaveLength(1);
+
+    const below = decideStocks(
+      observation({ quotes: [quote({ forecast: 0.599 })] }),
+      stockConfig(),
+      ledger(),
+    );
+    expect(below.actions).toEqual([]);
+  });
+
+  it("treats a tuned threshold as inclusive at its boundary", () => {
+    const tuned = (forecast: number) =>
+      decideStocks(
+        observation({ quotes: [quote({ forecast })] }),
+        stockConfig(),
+        ledger({
+          tuning: {
+            ECP: { edge: 0.07, threshold: 0.07, minFraction: 0.02, samples: 2, updatedAt: 5 },
+          },
+        }),
+      );
+
+    expect(tuned(0.57).actions).toHaveLength(1);
+    expect(tuned(0.5699).actions).toEqual([]);
+  });
+
+  it("uses the configured limitOffsetFraction for maker entries", () => {
+    const long = decideStocks(
+      observation({ orderBookDisabled: false, quotes: [quote({ bid: 9.99, ask: ASK })] }),
+      stockConfig({ limitOffsetFraction: 0.01 }),
+      ledger(),
+    );
+    expect(entries(long.actions)[0]?.limitPrice).toBeCloseTo(9.99 * 0.99, 10);
+
+    const short = decideStocks(
+      observation({
+        orderBookDisabled: false,
+        quotes: [quote({ forecast: 0.2, maxShares: 20_000_000_000 })],
+      }),
+      stockConfig({ limitOffsetFraction: 0.01 }),
+      ledger(),
+    );
+    expect(entries(short.actions)[0]?.limitPrice).toBeCloseTo(ASK * 1.01, 10);
+  });
+
+  it("refuses a NaN commission instead of emitting NaN shares", () => {
+    const base = observation();
+    const decision = decideStocks(
+      observation({ costs: { ...base.costs, commission: Number.NaN }, costsValid: true }),
+      stockConfig(),
+      ledger(),
+    );
+
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/invalid stock commission/);
+  });
+
+  it("refuses a negative commission that would oversize past the reserve", () => {
+    const base = observation();
+    const decision = decideStocks(
+      observation({ costs: { ...base.costs, commission: -COMMISSION }, costsValid: true }),
+      stockConfig(),
+      ledger(),
+    );
+
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/invalid stock commission/);
+    expect(entries(decision.actions)).toEqual([]);
+  });
+
+  it("refuses to trade when the observation marks costs invalid", () => {
+    const decision = decideStocks(
+      observation({ costsValid: false, reason: "stock constants unavailable (boom)" }),
+      stockConfig(),
+      ledger(),
+    );
+
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toBe("stock constants unavailable (boom)");
   });
 });
 
