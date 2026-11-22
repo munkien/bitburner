@@ -158,7 +158,7 @@ it structurally in `packages/suite/src/config/types.ts` (the existing sync test 
 | `stocks.tuning.minFractionCeiling` | number | `0.10` | ≥ `minFraction` |
 | `stocks.tuning.ewmaAlpha` | number | `0.20` | 0.01–1 |
 | `stocks.actEveryStockUpdates` | integer | `1` | ≥ 1 |
-| `stocks.limitOffsetFraction` | number | `0.002` | 0–0.05 |
+| `stocks.limitOffsetFraction` | number | `0.002` | 0–0.05 (reserved for resting orders; unused by the marketable-only design in § 7.6) |
 | `stocks.statusEveryTicks` | integer | `1` | ≥ 1 (writes the `stocks` summary into `/data/status.json`) |
 
 No stock threshold may be a literal in module code (C1 is enforced by
@@ -289,18 +289,26 @@ Probe once per run on the first entry: if `placeOrder`/`getOrders` throws the
 SF8 L3 refusal, set `ledger.stocks.orderBookDisabled = { reason, at }`, log once,
 and use market orders thereafter. When available:
 
-- Entries are limit orders (maker style): long at `bid × (1 − limitOffsetFraction)`,
-  short at `ask × (1 + limitOffsetFraction)`. With offset 0 the order is
-  marketable and fills immediately; a non-zero offset waits for the price to
-  cross.
-- v3.0.1 fills a limit order when `price ≤ limit` (long buy) or `price ≥ limit`
-  (short buy), executes at the **current market price**, and charges the normal
-  commission; `getOrders` returns no timestamps. See `research/order-lifecycle.md`.
-- Our submissions are stored in `ledger.stocks.openOrders` with `submittedAt`,
-  reconciled against `getOrders` each cycle (absent → filled/cancelled). Orders
-  older than `2 × msPerStockUpdate` (2 stock updates) are cancelled.
+- **Limit entries are long-only and marketable.** A long entry is placed at
+  `limitPrice = ask` so it fills immediately at the ask; the reservation is
+  exactly `shares × ask + commission`. Short entries are **always market orders**
+  (`buyShort`).
+- **No order may rest across ticks.** A long limit buy fills on `price ≤ limit`
+  but executes at the ask, so a resting order could fill at an ask above its
+  reservation; and a short limit buy is an unbounded stop-buy. Therefore, after
+  placing a long limit, read `getOrders` in the same cycle: if it is still open,
+  `cancelOrder` it immediately and treat the entry as unfilled. Never leave an
+  open order for the next tick.
+- v3.0.1 fills a limit order when `price ≤ limit` (long buy), executes at the
+  current market price, and charges the normal commission; `getOrders` returns no
+  timestamps. See `research/order-lifecycle.md`.
+- Submissions are recorded in `ledger.stocks.openOrders` for reconciliation; any
+  entry still present after the same-cycle check is removed from the ledger when
+  cancelled.
 - Exits remain market orders (closing must not wait for a fill).
-- Never retry a refused `placeOrder`; the durable flag ends the attempt.
+- When `orderBookDisabled` is set, never call `placeOrder`/`getOrders`/
+  `cancelOrder`; log once and use market orders. Never retry a refused
+  `placeOrder`; the durable flag ends the attempt.
 
 ### 7.7 Auto-tune (`tuning.ts`)
 

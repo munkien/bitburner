@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-22T09:28:41.730Z
+Updated: 2026-11-22T13:21:56.042Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -27,6 +27,20 @@ Updated: 2026-11-22T09:28:41.730Z
 - [x] Acceptance verification (F6) — 3m 6s
 - [-] Automatic supervisor bootstrap for bridge restarts (R1) !! cancelled by user
 - [x] Strengthen restart/install/resource-safety acceptance tests (R2) — 1m 50s
+- [x] Stocks config schema (S1) — 1m 28s
+- [x] Stock port and fake market (S2) — 2m 46s
+- [x] Fake market refusal fidelity (S2b) — 1m 35s
+- [x] Access ladder (S3) — 4m 21s
+- [-] Observe and allocate (S4) !! cancelled by user
+- [x] Observe and allocate (S4) — 5m 19s
+- [x] Exits and risk brakes (S5) — 2m 14s
+- [x] Shorts and order-book fallbacks (S6) — 5m 39s
+- [x] Auto-tune persistence (S7) — 1m 8s
+- [-] Orchestrator integration (S8) !! cancelled by user
+- [-] Orchestrator integration (S8) !! cancelled by user
+- [x] Orchestrator integration (S8) — 7m 16s
+- [x] Simulation and A9 fixtures (S9) — 7m 26s
+- [ ] Acceptance verification (S10)
 - [!] eval-mwm9ld3v — 322ms !! 
 ERROR
   Unrecognized flag: --dir in command opencode run
@@ -158,3 +172,95 @@ ERROR
 - [x] eval-mwrmr09e — 16s
 - [x] eval-mwrmtil6 — 1m 13s
 - [x] eval-mwrmwv49 — 5s
+- [x] code_critic for 0bb9427e — 2m 6s
+- [x] test_critic for 0bb9427e — 1m 49s
+- [x] stocks_risk_critic for 0bb9427e — 1m 6s
+- [x] market_fidelity_critic for 0bb9427e — 1m 41s
+- [x] code_critic for 0bb9427e — 2m 49s
+- [x] test_critic for 0bb9427e — 4m 33s
+- [x] stocks_risk_critic for 0bb9427e — 2m 1s
+- [x] market_fidelity_critic for 0bb9427e — 1m 51s
+- [x] code_critic for 0bb9427e — 4m 7s
+- [x] test_critic for 0bb9427e — 1m 48s
+- [x] stocks_risk_critic for 0bb9427e — 1m 19s
+- [x] market_fidelity_critic for 0bb9427e — 2m 15s
+- [x] code_critic for 5663b30d — 5m 40s
+- [x] test_critic for 5663b30d — 4m 0s
+- [x] stocks_risk_critic for 5663b30d — 4m 15s
+- [x] market_fidelity_critic for 5663b30d — 3m 42s
+- [x] code_critic for 5663b30d — 2m 40s
+- [x] test_critic for 5663b30d — 2m 30s
+- [x] stocks_risk_critic for 5663b30d — 3m 18s
+- [x] market_fidelity_critic for 5663b30d — 3m 34s
+- [x] code_critic for a5f41aa5 — 2m 24s
+- [x] test_critic for a5f41aa5 — 1m 49s
+- [x] stocks_risk_critic for a5f41aa5 — 2m 30s
+- [x] market_fidelity_critic for a5f41aa5 — 1m 40s
+- [x] code_critic for 20d137b7 — 7m 55s
+- [x] test_critic for 20d137b7 — 3m 18s
+- [x] stocks_risk_critic for 20d137b7 — 6m 23s
+- [x] market_fidelity_critic for 20d137b7 — 3m 31s
+- [x] code_critic for 20d137b7 — 5m 22s
+- [x] test_critic for 20d137b7 — 5m 35s
+- [x] stocks_risk_critic for 20d137b7 — 7m 26s
+- [x] market_fidelity_critic for 20d137b7 — 3m 47s
+- [x] code_critic for 20d137b7 — 5m 48s
+- [x] test_critic for 20d137b7 — 2m 34s
+- [x] stocks_risk_critic for 20d137b7 — 2m 59s
+- [x] market_fidelity_critic for 20d137b7 — 3m 4s
+- [x] code_critic for d0848e77 — 5m 37s
+- [x] test_critic for d0848e77 — 2m 58s
+- [x] stocks_risk_critic for d0848e77 — 6m 10s
+- [x] market_fidelity_critic for d0848e77 — 5m 57s
+- [x] code_critic for d0848e77 — 6m 19s
+- [x] test_critic for d0848e77 — 2m 51s
+- [x] stocks_risk_critic for d0848e77 — 3m 24s
+- [x] market_fidelity_critic for d0848e77 — 4m 6s
+- [x] code_critic for d0848e77 — 7m 33s
+- [x] test_critic for d0848e77 — 2m 38s
+- [x] stocks_risk_critic for d0848e77 — 2m 38s
+- [x] market_fidelity_critic for d0848e77 — 2m 7s
+- [x] code_critic for d0848e77 — 3m 3s
+- [x] test_critic for d0848e77 — 1m 43s
+- [x] stocks_risk_critic for d0848e77 — 1m 31s
+- [x] market_fidelity_critic for d0848e77 — 2m 27s
+- [x] code_critic for 8b7edbc4 — 5m 55s
+- [x] test_critic for 8b7edbc4 — 2m 26s
+- [x] stocks_risk_critic for 8b7edbc4 — 6m 54s
+- [x] market_fidelity_critic for 8b7edbc4 — 6m 24s
+- [x] code_critic for 8b7edbc4 — 5m 44s
+- [x] test_critic for 8b7edbc4 — 1m 36s
+- [x] stocks_risk_critic for 8b7edbc4 — 7m 29s
+- [x] market_fidelity_critic for 8b7edbc4 — 4m 1s
+- [x] code_critic for 8b7edbc4 — 4m 59s
+- [x] test_critic for 8b7edbc4 — 3m 3s
+- [x] stocks_risk_critic for 8b7edbc4 — 3m 54s
+- [x] market_fidelity_critic for 8b7edbc4 — 3m 51s
+- [x] code_critic for 8b7edbc4 — 3m 36s
+- [x] test_critic for 8b7edbc4 — 2m 19s
+- [x] stocks_risk_critic for 8b7edbc4 — 2m 32s
+- [x] market_fidelity_critic for 8b7edbc4 — 3m 27s
+- [x] code_critic for 4bd3e91c — 3m 23s
+- [x] test_critic for 4bd3e91c — 56s
+- [x] stocks_risk_critic for 4bd3e91c — 1m 36s
+- [x] market_fidelity_critic for 4bd3e91c — 1m 47s
+- [x] code_critic for 4bd3e91c — 1m 49s
+- [x] test_critic for 4bd3e91c — 1m 20s
+- [x] stocks_risk_critic for 4bd3e91c — 1m 30s
+- [x] market_fidelity_critic for 4bd3e91c — 1m 45s
+- [x] code_critic for 8fcbba3d — 1m 56s
+- [x] test_critic for 8fcbba3d — 1m 18s
+- [x] stocks_risk_critic for 8fcbba3d — 2m 12s
+- [x] market_fidelity_critic for 8fcbba3d — 2m 28s
+- [x] code_critic for 897a0271 — 9m 14s
+- [x] test_critic for 897a0271 — 2m 38s
+- [x] stocks_risk_critic for 897a0271 — 3m 31s
+- [x] market_fidelity_critic for 897a0271 — 3m 2s
+- [x] code_critic for 897a0271 — 5m 24s
+- [x] test_critic for 897a0271 — 2m 22s
+- [x] stocks_risk_critic for 897a0271 — 3m 30s
+- [x] market_fidelity_critic for 897a0271 — 3m 1s
+- [~] code_critic for eccab4c0 — 85ms
+- [~] test_critic for eccab4c0 — 56ms
+- [~] stocks_risk_critic for eccab4c0 — 35ms
+- [~] market_fidelity_critic for eccab4c0 — 18ms

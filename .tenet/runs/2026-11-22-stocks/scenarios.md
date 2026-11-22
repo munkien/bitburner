@@ -26,11 +26,11 @@
 7. **Short-refusing market.** On BN1 the first `buyShort` is refused (SF8 L2
    required); `ledger.stocks.shortsDisabled` is written once, longs keep trading,
    and no second short attempt occurs in the run or after a restart.
-8. **Order book available.** With SF8 L3 modelled, entries are placed as limit
-   orders at `bid × (1 − limitOffsetFraction)` (long) / `ask × (1 +
-   limitOffsetFraction)` (short) per spec § 7.6, `getOrders` is read each cycle,
-   orders older than two stock updates are cancelled, and exits still use market
-   orders.
+8. **Order book available.** With SF8 L3 modelled, **long** entries are placed as
+   marketable limit orders at the current ask and fill immediately per spec § 7.6.
+   If an order is still open in the same cycle it is cancelled immediately — no
+   order rests across ticks. **Short entries are always market orders** (a short
+   limit buy is an unbounded stop-buy). Exits still use market orders.
 9. **Order book refused.** On BN1 the first `placeOrder`/`getOrders` is refused
    (SF8 L3 required); `ledger.stocks.orderBookDisabled` is written once and the
    module uses market orders thereafter.
