@@ -9,6 +9,7 @@
  */
 
 import type { StockExecutedAction } from "./execute.ts";
+import { normalizeStocksLedger } from "./types.ts";
 import type { AccessTier, StocksStatus, StockObservation, StocksLedger } from "./types.ts";
 
 function finite(value: number): number {
@@ -23,10 +24,14 @@ function finite(value: number): number {
  */
 export function stockStatusSummary(
   observation: StockObservation,
-  ledger: StocksLedger,
+  ledgerInput: StocksLedger | undefined,
   executed: readonly StockExecutedAction[] = [],
   access: AccessTier = observation.access,
 ): StocksStatus {
+  // A partial durable ledger is legal (spec § 6); normalise before reading the
+  // defaulted collections so a ledger holding only a fallback flag cannot make
+  // the status feed throw.
+  const ledger = normalizeStocksLedger(ledgerInput);
   const closedLong = new Set(
     executed.filter((action) => action.ok && action.action === "exitLong").map((a) => a.symbol),
   );

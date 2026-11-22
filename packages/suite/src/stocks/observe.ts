@@ -242,6 +242,9 @@ export function observeStocks(
     balance,
     costs,
     costsValid,
+    ...(constants !== null && Number.isFinite(constants.msPerStockUpdate)
+      ? { msPerStockUpdate: constants.msPerStockUpdate }
+      : {}),
     positionsValid,
     quotes: Object.freeze(quotes),
     positions: Object.freeze(positions),

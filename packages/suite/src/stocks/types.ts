@@ -100,6 +100,13 @@ export interface StockObservation {
    */
   readonly costsValid: boolean;
   /**
+   * The game's stock-update cadence from `getConstants().msPerStockUpdate`.
+   * The orchestrator uses it to gate the module's action sets to one per market
+   * update (`stocks.actEveryStockUpdates`). Optional only so a hand-built test
+   * observation need not carry a clock constant; production always sets it.
+   */
+  readonly msPerStockUpdate?: number;
+  /**
    * `false` when a position (or the symbol list) could not be read. Exposure is
    * then unknown: the strategy must return no actions rather than size against
    * an incomplete view (Iron Law 7). A failed *quote* read only makes its
@@ -284,7 +291,28 @@ export const EMPTY_STOCKS_LEDGER: StocksLedger = Object.freeze({
 
 /** The durable stock ledger, or the frozen empty one when none is recorded. */
 export function stocksLedgerOrEmpty(ledger: StocksLedger | undefined): StocksLedger {
-  return ledger ?? EMPTY_STOCKS_LEDGER;
+  return normalizeStocksLedger(ledger);
+}
+
+/**
+ * Normalise any durable stock ledger, including a *partial* one left by an
+ * older/other writer. Spec § 6 says every field is optional with derived
+ * defaults, so a ledger that records only `shortsDisabled` must still present a
+ * `tuning` map to every consumer. Without this a partial ledger makes
+ * `decideStocks` dereference `ledger.tuning[symbol]` on `undefined`.
+ *
+ * The merge is shallow and preserves every recorded field; only absent defaulted
+ * collections are filled in. The same normaliser is used by decision, execution
+ * and the status summary, so all three see one shape.
+ */
+export function normalizeStocksLedger(ledger: StocksLedger | undefined): StocksLedger {
+  if (ledger === undefined) {
+    return EMPTY_STOCKS_LEDGER;
+  }
+  if (ledger.tuning !== undefined && ledger.tuning !== null) {
+    return ledger;
+  }
+  return { ...ledger, tuning: Object.freeze({}) };
 }
 
 /** The v3.0.1 constants object exposed by `ns.stock.getConstants()`. */

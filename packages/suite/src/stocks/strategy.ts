@@ -13,6 +13,7 @@
 
 import type { Config } from "../config/types.ts";
 import { effectiveReserve } from "../orchestrator/budget.ts";
+import { normalizeStocksLedger } from "./types.ts";
 import { realizedEdge } from "./tuning.ts";
 import type {
   StockAction,
@@ -110,7 +111,12 @@ export function tunedThreshold(
 ): number {
   const tuned = ledger.tuning[symbol]?.threshold;
   if (typeof tuned === "number" && Number.isFinite(tuned) && tuned >= 0) {
-    return tuned;
+    // A persisted value may predate a config change; clamp it to the current
+    // tuning bounds so no ledger can widen the gate beyond configured policy.
+    return Math.min(
+      Math.max(tuned, config.stocks.tuning.minThreshold),
+      config.stocks.tuning.maxThreshold,
+    );
   }
   return config.stocks.entryThreshold;
 }
@@ -129,7 +135,11 @@ export function tunedMinFraction(
 ): number {
   const tuned = ledger.tuning[symbol]?.minFraction;
   if (typeof tuned === "number" && Number.isFinite(tuned) && tuned >= 0) {
-    return Math.min(tuned, config.stocks.maxFraction);
+    // Clamp a persisted value to both the tuning bounds and the hard fraction
+    // cap. Learning may raise the floor toward the ceiling, never past it, and
+    // a stale out-of-bounds value cannot widen the per-symbol cap.
+    const ceiling = Math.min(config.stocks.maxFraction, config.stocks.tuning.minFractionCeiling);
+    return Math.min(Math.max(tuned, config.stocks.tuning.minFractionFloor), ceiling);
   }
   return config.stocks.minFraction;
 }
@@ -487,9 +497,13 @@ function halted(portfolio: StockPortfolio | undefined): boolean {
 export function decideStocks(
   observation: StockObservation,
   config: Config,
-  ledger: StocksLedger,
+  ledgerInput: StocksLedger,
   options: StockDecisionOptions = {},
 ): StockDecision {
+  // Spec §6 allows a partial durable ledger (any field optional). Normalise it
+  // once here so every derived-default collection is safe to read; decision,
+  // execution and the status summary all share this normaliser.
+  const ledger = normalizeStocksLedger(ledgerInput);
   const reset = options.bitnodeComplete === true;
   const positions = positionsBySymbol(observation);
   const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));

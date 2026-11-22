@@ -106,6 +106,26 @@ function result(
 }
 
 /**
+ * Re-read the live wallet after a module that shares it has spent. The tick's
+ * `SpendState` starts at the pre-tick observation; if stocks/access spend before
+ * the phase actions, a stale balance would let a same-tick augmentation purchase
+ * breach the shared reserve. An unreadable wallet keeps the caller's fallback
+ * (never zero, which would fabricate capital).
+ */
+function refreshSpendState(ns: NsPort, spendState: SpendState, fallback: number): void {
+  try {
+    const live = ns.getPlayer().money;
+    if (Number.isFinite(live)) {
+      spendState.balance = live;
+      return;
+    }
+  } catch {
+    // Fall through to the caller's best known balance.
+  }
+  spendState.balance = fallback;
+}
+
+/**
  * The only module allowed to mutate game state. It takes a `Decision` and
  * executes each action in order. Irreversible actions persist the ledger
  * first and refuse to run when persistence fails.
@@ -423,6 +443,13 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         if (access.purchased && access.tier !== null) {
           stockAccess = access.tier;
         }
+        // The ladder shares the wallet. Refresh before any phase action so the
+        // same tick's augmentation purchase sees the post-access balance.
+        refreshSpendState(
+          ns,
+          spendState,
+          access.purchased ? access.balanceAfter : context.observation.player.money,
+        );
       }
       if (decision.stocks !== undefined) {
         stockExecution = executeStocks(
@@ -443,6 +470,10 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         }
         ledger = { ...ledger, stocks: stockExecution.ledger };
         persistLedger(ns, ledger);
+        // Orders moved the shared wallet. The phase actions below must be
+        // evaluated against the money that is actually left, so a stock entry
+        // and a phase purchase can never jointly breach the reserve.
+        refreshSpendState(ns, spendState, spendState.balance);
       }
 
       for (const action of decision.actions) {

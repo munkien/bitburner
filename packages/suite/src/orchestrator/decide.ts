@@ -504,6 +504,21 @@ function decidePhase(observation: Observation, config: Config, ledger: Ledger): 
 }
 
 /**
+ * Optional, non-game inputs to the pure decision. Every option is an explicit
+ * caller input, so the same observation/config/ledger/options still produce the
+ * same decision.
+ */
+export interface DecideOptions {
+  /**
+   * Whether the stock module may produce an action set this tick. The
+   * orchestrator sets this false between stock updates so `actEveryStockUpdates`
+   * is honoured; observations may still be read for the status feed. Defaults to
+   * true for direct callers/tests.
+   */
+  readonly stocksActionDue?: boolean;
+}
+
+/**
  * Attach the always-on stock module to a phase decision.
  *
  * The phase machine is untouched: stocks never decide a phase, never block one,
@@ -516,9 +531,16 @@ function withStocks(
   config: Config,
   ledger: Ledger,
   decision: Decision,
+  options: DecideOptions,
 ): Decision {
   const stockObservation = observation.stocks;
   if (!config.stocks.enabled || stockObservation === undefined) {
+    return decision;
+  }
+  // Not a stock update: no access plan and no action set, so the executor
+  // cannot place a second set inside one market update. The observation itself
+  // stays available for the status feed.
+  if (options.stocksActionDue === false) {
     return decision;
   }
   const stocks = stocksLedgerOrEmpty(ledger.stocks);
@@ -533,6 +555,11 @@ function withStocks(
  * Pure decision step. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
-export function decide(observation: Observation, config: Config, ledger: Ledger): Decision {
-  return withStocks(observation, config, ledger, decidePhase(observation, config, ledger));
+export function decide(
+  observation: Observation,
+  config: Config,
+  ledger: Ledger,
+  options: DecideOptions = {},
+): Decision {
+  return withStocks(observation, config, ledger, decidePhase(observation, config, ledger), options);
 }

@@ -44,6 +44,13 @@ export interface TickContext {
   readonly now: number;
   readonly executor: ActionExecutor;
   readonly previous?: PreviousTick;
+  /**
+   * Loop-local timestamp of the last stock action set (never the pre-act
+   * observation's balance). The orchestrator threads it between ticks so the
+   * module runs at most once per `actEveryStockUpdates × msPerStockUpdate`.
+   * Omitted (or undefined) means "act on this tick".
+   */
+  readonly lastStockActionAt?: number;
 }
 
 export interface TickResult {
@@ -53,6 +60,45 @@ export interface TickResult {
   readonly ledger: Ledger;
   readonly results: Awaited<ReturnType<ActionExecutor["execute"]>>["results"];
   readonly events: readonly OrchestratorEvent[];
+  /**
+   * Timestamp of the stock action set this tick, absent when the module did not
+   * act (disabled or between stock updates). Feed it back as
+   * `lastStockActionAt` on the next call.
+   */
+  readonly stockActionAt?: number;
+}
+
+/**
+ * Whether this tick falls on a stock update. The game advances the market every
+ * `msPerStockUpdate`; acting more often would place several action sets inside
+ * one update (anti-scenario 8). Reads/observations are allowed every tick: they
+ * feed the status block without touching the market.
+ */
+function stocksActionDue(
+  observation: Observation,
+  config: Config,
+  now: number,
+  lastStockActionAt: number | undefined,
+): boolean {
+  const stocks = observation.stocks;
+  if (stocks === undefined) {
+    return false;
+  }
+  if (lastStockActionAt === undefined) {
+    return true;
+  }
+  const msPerStockUpdate = stocks.msPerStockUpdate;
+  if (
+    msPerStockUpdate === undefined ||
+    !Number.isFinite(msPerStockUpdate) ||
+    msPerStockUpdate <= 0
+  ) {
+    // Unknown cadence: the safe choice is to evaluate every tick rather than
+    // wait forever. The observation always carries the constant in production.
+    return true;
+  }
+  const every = Math.max(1, Math.floor(config.stocks.actEveryStockUpdates));
+  return now - lastStockActionAt >= every * msPerStockUpdate;
 }
 
 function baseThresholds(config: Config): Readonly<Record<string, number | string | boolean>> {
@@ -125,7 +171,15 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       reconcileOrders: (stockLedger.openOrders?.length ?? 0) > 0,
     },
   });
-  const decision = decide(observation, context.config, context.ledger);
+  const stockActed = stocksActionDue(
+    observation,
+    context.config,
+    context.now,
+    context.lastStockActionAt,
+  );
+  const decision = decide(observation, context.config, context.ledger, {
+    stocksActionDue: stockActed,
+  });
   const execution = await context.executor.execute(decision, {
     observation,
     ledger: context.ledger,
@@ -192,6 +246,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     ledger: execution.ledger,
     results: execution.results,
     events,
+    ...(stockActed && observation.stocks !== undefined ? { stockActionAt: context.now } : {}),
   };
 }
 
@@ -389,6 +444,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   writeStatus(options.ns, status);
   const recorder = options.recorder;
   let previous: PreviousTick | undefined;
+  let lastStockActionAt: number | undefined;
   let tick = 0;
   let peakIncomePerSec = 0;
   let snapshot = {
@@ -461,9 +517,11 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         now: currentNow,
         executor,
         ...(previous === undefined ? {} : { previous }),
+        ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
       });
       ledger = result.ledger;
       finalDecision = result.decision;
+      lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
       status = { ...result.status, runState: "running" };
       peakIncomePerSec = Math.max(peakIncomePerSec, status.incomePerSec);
       snapshot = {

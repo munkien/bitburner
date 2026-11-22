@@ -49,6 +49,7 @@ import type { Config } from "../config/types.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
 import { applyTuningSamples, realizedEdge, type TuningSample } from "./tuning.ts";
+import { normalizeStocksLedger } from "./types.ts";
 import type {
   OpenOrder,
   PositionType,
@@ -262,9 +263,10 @@ export function executeStocks(
   decision: StockDecision,
   ns: Pick<NsPort, "stock" | "getPlayer">,
   config: Config,
-  ledger: StocksLedger,
+  ledgerInput: StocksLedger,
   options: StockExecutionOptions = {},
 ): StockExecution {
+  const ledger = normalizeStocksLedger(ledgerInput);
   const executed: StockExecutedAction[] = [];
   const logs: string[] = [];
   const reserve = effectiveReserve(config);

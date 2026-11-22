@@ -1,6 +1,7 @@
 export { observe } from "./observe.ts";
 export type { ObserveOptions, ObserveStocksOptions } from "./observe.ts";
 export { decide } from "./decide.ts";
+export type { DecideOptions } from "./decide.ts";
 export { effectiveReserve, evaluateSpend } from "./budget.ts";
 export type { SpendRequest, SpendDecision } from "./budget.ts";
 export {
