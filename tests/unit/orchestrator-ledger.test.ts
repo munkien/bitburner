@@ -20,9 +20,11 @@ function memoryIo(): LedgerIo & { files: Map<string, string>; writes: string[] }
     files,
     writes,
     read: (path) => files.get(path) ?? "",
-    write(path, data) {
+    write(path, data, mode = "a") {
       writes.push(path);
-      files.set(path, data);
+      // Faithful to v3.0.1 `ns.write`: the default is append, so a lost "w"
+      // must surface here rather than in the game.
+      files.set(path, mode === "a" ? (files.get(path) ?? "") + data : data);
     },
   };
 }

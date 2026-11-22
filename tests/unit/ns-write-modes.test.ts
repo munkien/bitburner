@@ -93,6 +93,28 @@ describe("ns.write overwrite sites (v3.0.1 append default)", () => {
     expect(fs.exists(LEDGER_CORRUPT_PATH)).toBe(false);
   });
 
+  it("quarantine overwrites a previous quarantine instead of appending to it", () => {
+    const fs = createFileSystem();
+    const firstCorrupt = '{"version":1,"lastRunId":"run-1"';
+    const sentinel = "LEFTOVER-QUARANTINE-FROM-AN-EARLIER-RUN";
+    fs.seed(LEDGER_CORRUPT_PATH, sentinel);
+    fs.seed(LEDGER_PATH, firstCorrupt);
+
+    const first = loadLedger(fsIo(fs), { now: 1_000, runId: "run-corrupt-1" });
+    expect(first.corrupt).toBe(true);
+    // Exactly the current raw payload: not "sentinel" + raw.
+    expect(fs.read(LEDGER_CORRUPT_PATH)).toBe(firstCorrupt);
+    expect(fs.read(LEDGER_CORRUPT_PATH)).not.toContain(sentinel);
+
+    const secondCorrupt = "{ second: not json }";
+    fs.seed(LEDGER_PATH, secondCorrupt);
+    const second = loadLedger(fsIo(fs), { now: 2_000, runId: "run-corrupt-2" });
+    expect(second.corrupt).toBe(true);
+    // Exactly the latest raw payload: not the first payload appended to the second.
+    expect(fs.read(LEDGER_CORRUPT_PATH)).toBe(secondCorrupt);
+    expect(fs.read(LEDGER_CORRUPT_PATH)).not.toContain("run-1");
+  });
+
   it("supervisor ack writes overwrite, so repeated restarts leave one parseable ack", () => {
     const fs = createFileSystem();
     const ns: SupervisorNs = {
