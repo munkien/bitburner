@@ -116,6 +116,63 @@ describe("direction of adjustment", () => {
     expect(update.tuning.ECP?.samples).toBe(1);
   });
 
+  it("gates on the persisted per-symbol threshold, not the config entry default", () => {
+    const config = stockConfig();
+    // The config default is 0.1, but this symbol has learnt a 0.06 gate.
+    expect(config.stocks.entryThreshold).toBeCloseTo(0.1, 12);
+    const update = applyTuningSample(
+      { ECP: state({ threshold: 0.06 }) },
+      config,
+      { symbol: "ECP", realizedEdge: 0.4 },
+      1_000,
+    );
+
+    // EWMA edge = 0.2 * 0.4 + 0.8 * 0 = 0.08. Against the persisted 0.06 gate
+    // that is an improvement; against the 0.1 config default it would not be.
+    expect(update.tuning.ECP?.edge).toBeCloseTo(0.08, 12);
+    expect(update.tuning.ECP?.threshold).toBeCloseTo(0.05, 12);
+    expect(update.tuning.ECP?.minFraction).toBeCloseTo(0.0245, 12);
+    expect(update.tuning.ECP?.samples).toBe(1);
+    // A config-default comparison would instead have raised the 0.06 gate to
+    // 0.07 and cut minFraction to 0.0155.
+    expect(update.tuning.ECP?.threshold).not.toBeCloseTo(0.07, 12);
+    expect(update.tuning.ECP?.minFraction).not.toBeCloseTo(0.0155, 12);
+    expect(update.logs).toHaveLength(1);
+    const line = update.logs[0] ?? "";
+    expect(line).toMatch(/symbol=ECP .*rule=lower-gate/);
+    expect(line).toMatch(/edge=0\.08 /);
+    expect(line).toMatch(/threshold=0\.06->0\.05/);
+    expect(line).toMatch(/minFraction=0\.02->0\.0245/);
+  });
+
+  it("tightens against a persisted threshold that the config default would have passed", () => {
+    const config = stockConfig();
+    expect(config.stocks.entryThreshold).toBeCloseTo(0.1, 12);
+    const update = applyTuningSample(
+      { ECP: state({ threshold: 0.2 }) },
+      config,
+      { symbol: "ECP", realizedEdge: 0.75 },
+      2_000,
+    );
+
+    // EWMA edge = 0.2 * 0.75 + 0.8 * 0 = 0.15. Below the persisted 0.2 gate it
+    // tightens, even though the 0.1 config default would have called it good.
+    expect(update.tuning.ECP?.edge).toBeCloseTo(0.15, 12);
+    expect(update.tuning.ECP?.threshold).toBeCloseTo(0.21, 12);
+    expect(update.tuning.ECP?.minFraction).toBeCloseTo(0.0155, 12);
+    expect(update.tuning.ECP?.samples).toBe(1);
+    // A config-default comparison would instead have eased the 0.2 gate to
+    // 0.19 and raised minFraction to 0.0245.
+    expect(update.tuning.ECP?.threshold).not.toBeCloseTo(0.19, 12);
+    expect(update.tuning.ECP?.minFraction).not.toBeCloseTo(0.0245, 12);
+    expect(update.logs).toHaveLength(1);
+    const line = update.logs[0] ?? "";
+    expect(line).toMatch(/symbol=ECP .*rule=raise-gate/);
+    expect(line).toMatch(/edge=0\.15 /);
+    expect(line).toMatch(/threshold=0\.2->0\.21/);
+    expect(line).toMatch(/minFraction=0\.02->0\.0155/);
+  });
+
   it("reverses direction when a later sample flips the EWMA across the gate", () => {
     const config = stockConfig();
     const improved = applyTuningSample(
