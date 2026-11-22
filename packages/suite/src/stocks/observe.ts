@@ -1,0 +1,231 @@
+/**
+ * The one stock reader.
+ *
+ * `observeStocks` turns `ns.stock.*` into an immutable, tick-local
+ * `StockObservation`. It is deliberately defensive: a missing account, API or
+ * capability is data (an access tier plus a human-readable reason), never an
+ * exception that could wedge the orchestrator. Unknown game state is recorded
+ * in `reason` instead of silently becoming zero.
+ *
+ * Writes never happen here. `execute.ts` is the only stock writer.
+ */
+
+import type { NsPort } from "../orchestrator/ns.ts";
+import type {
+  AccessTier,
+  OpenOrder,
+  StockConstants,
+  StockObservation,
+  StockPosition,
+  StockQuote,
+} from "./types.ts";
+
+export interface ObserveStockOptions {
+  /** Orchestrator clock; defaults to `Date.now()` only when standalone. */
+  readonly now?: number;
+  /** Durable fallback flag from `ledger.stocks.shortsDisabled`. */
+  readonly shortsDisabled?: boolean;
+  /** Durable fallback flag from `ledger.stocks.orderBookDisabled`. */
+  readonly orderBookDisabled?: boolean;
+  /**
+   * Read `getOrders()` only when the ledger may have live submissions. This
+   * keeps the order-book refusal a one-probe transition: before the first
+   * entry there is nothing to reconcile, so the read is skipped.
+   */
+  readonly reconcileOrders?: boolean;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function readOr<T>(read: () => T, fallback: T, failed: (message: string) => void): T {
+  try {
+    return read();
+  } catch (error) {
+    failed(messageOf(error));
+    return fallback;
+  }
+}
+
+/**
+ * All stock reads for one update. `ns` only needs the stock port and the
+ * player balance; the real `NS` and the fake both satisfy that.
+ */
+export function observeStocks(
+  ns: Pick<NsPort, "stock" | "getPlayer">,
+  options: ObserveStockOptions = {},
+): StockObservation {
+  const stock = ns.stock;
+  const errors: string[] = [];
+
+  const balance = readOr(
+    () => ns.getPlayer().money,
+    0,
+    (message) => errors.push(`player balance unavailable (${message})`),
+  );
+
+  const constants = readOr<StockConstants | null>(
+    () => stock.getConstants(),
+    null,
+    (message) => errors.push(`stock constants unavailable (${message})`),
+  );
+  const wseCost = constants?.WseAccountCost ?? 0;
+  const tixCost = wseCost + (constants?.TixApiCost ?? 0);
+  const fourSCost = tixCost + (constants?.MarketDataTixApi4SCost ?? 0);
+  const commission = constants?.StockMarketCommission ?? 0;
+  const costs = { wse: wseCost, tix: tixCost, fourS: fourSCost, commission };
+
+  const hasWse = readOr(
+    () => stock.hasWseAccount(),
+    false,
+    (message) => errors.push(`WSE account status unavailable (${message})`),
+  );
+  const hasTix = readOr(
+    () => stock.hasTixApiAccess(),
+    false,
+    (message) => errors.push(`TIX access status unavailable (${message})`),
+  );
+  const has4S = readOr(
+    () => stock.has4SDataTixApi(),
+    false,
+    (message) => errors.push(`4S TIX API status unavailable (${message})`),
+  );
+  const access: AccessTier = hasTix ? (has4S ? "4s" : "tix") : hasWse ? "wse" : "none";
+
+  // Quotes and positions need TIX. Without it the module waits: no blind trades.
+  const quotes: StockQuote[] = [];
+  const positions: StockPosition[] = [];
+  if (hasTix) {
+    let symbols: string[] = [];
+    try {
+      symbols = stock.getSymbols();
+    } catch (error) {
+      errors.push(`symbol list unavailable (${messageOf(error)})`);
+    }
+
+    for (const symbol of symbols) {
+      const symbolErrors: string[] = [];
+      const price = readOr(
+        () => stock.getPrice(symbol),
+        Number.NaN,
+        (message) => symbolErrors.push(`price (${message})`),
+      );
+      const ask = readOr(
+        () => stock.getAskPrice(symbol),
+        Number.NaN,
+        (message) => symbolErrors.push(`ask (${message})`),
+      );
+      const bid = readOr(
+        () => stock.getBidPrice(symbol),
+        Number.NaN,
+        (message) => symbolErrors.push(`bid (${message})`),
+      );
+      const maxShares = readOr(
+        () => stock.getMaxShares(symbol),
+        0,
+        (message) => symbolErrors.push(`maxShares (${message})`),
+      );
+      // Forecasts are the only signal. A missing 4S API leaves them null so the
+      // strategy cannot trade blind.
+      const forecast =
+        access === "4s"
+          ? readOr(
+              () => stock.getForecast(symbol),
+              null,
+              (message) => symbolErrors.push(`forecast (${message})`),
+            )
+          : null;
+      const volatility =
+        access === "4s"
+          ? readOr(
+              () => stock.getVolatility(symbol),
+              null,
+              (message) => symbolErrors.push(`volatility (${message})`),
+            )
+          : null;
+
+      if (!Number.isFinite(price) || !Number.isFinite(ask) || !Number.isFinite(bid)) {
+        if (symbolErrors.length === 0) {
+          symbolErrors.push("quote is not finite");
+        }
+      }
+      if (symbolErrors.length > 0) {
+        errors.push(`${symbol}: ${symbolErrors.join(", ")}`);
+        continue;
+      }
+
+      quotes.push({ symbol, price, ask, bid, maxShares, forecast, volatility });
+
+      const position = readOr(
+        () => stock.getPosition(symbol),
+        null,
+        (message) => errors.push(`${symbol}: position (${message})`),
+      );
+      if (position !== null) {
+        const [longShares, longAvgPrice, shortShares, shortAvgPrice] = position;
+        if (
+          Number.isFinite(longShares) &&
+          Number.isFinite(shortShares) &&
+          (longShares > 0 || shortShares > 0)
+        ) {
+          positions.push({
+            symbol,
+            longShares,
+            longAvgPrice,
+            shortShares,
+            shortAvgPrice,
+          });
+        }
+      }
+    }
+  }
+
+  const openOrders: OpenOrder[] = [];
+  if (hasTix && !options.orderBookDisabled && options.reconcileOrders === true) {
+    try {
+      const reported = stock.getOrders();
+      for (const [symbol, rows] of Object.entries(reported)) {
+        for (const row of rows) {
+          if (row.type === "LimitBuy" || row.type === "LimitSell") {
+            // v3.0.1 reports no timestamp; the ledger owns `submittedAt`.
+            openOrders.push({
+              symbol,
+              shares: row.shares,
+              price: row.price,
+              type: row.type,
+              position: row.position,
+              submittedAt: 0,
+            });
+          }
+        }
+      }
+    } catch (error) {
+      // A refusal is a durable one-probe transition in execute.ts, not a reason
+      // to throw here. Keep the observation's order list empty.
+      errors.push(`order book unavailable (${messageOf(error)})`);
+    }
+  }
+
+  let reason: string | undefined;
+  if (access === "none" || access === "wse") {
+    reason = `no TIX access (cost ${costs.tix}, balance ${balance})`;
+  } else if (access === "tix") {
+    reason = `no 4S TIX API access (cost ${costs.fourS}, balance ${balance})`;
+  } else if (errors.length > 0) {
+    reason = errors.join("; ");
+  }
+
+  return Object.freeze({
+    now: options.now ?? Date.now(),
+    access,
+    balance,
+    costs,
+    quotes: Object.freeze(quotes),
+    positions: Object.freeze(positions),
+    shortsDisabled: options.shortsDisabled === true,
+    orderBookDisabled: options.orderBookDisabled === true,
+    openOrders: Object.freeze(openOrders),
+    ...(reason === undefined ? {} : { reason }),
+  });
+}

@@ -65,10 +65,22 @@ export type StockOrderBook = Readonly<Record<string, readonly StockOrderRow[]>>;
 export interface StockObservation {
   readonly now: number;
   readonly access: AccessTier;
+  /**
+   * Cash available for stock sizing. Read from `getPlayer().money`; the
+   * strategy must never size an order against a stale balance.
+   */
+  readonly balance: number;
+  /**
+   * Cumulative access costs (as the ladder charges them) plus the per-order
+   * commission. Cumulative means `tix` includes WSE and `fourS` includes TIX,
+   * matching spec § 7.1. The commission comes from `getConstants()`, never a
+   * literal (C1).
+   */
   readonly costs: {
     readonly wse: number;
     readonly tix: number;
     readonly fourS: number;
+    readonly commission: number;
   };
   readonly quotes: readonly StockQuote[];
   readonly positions: readonly StockPosition[];
