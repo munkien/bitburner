@@ -1,0 +1,22 @@
+{"check":"full npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  773 passed (773)","recorded_by":"stocks_risk_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (zero errors)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . (no errors)","recorded_by":"stocks_risk_critic"}
+{"check":"format:check","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"stocks_risk_critic"}
+{"check":"focused stocks observability","command":"npx vitest run --project unit tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  5 passed (5)","recorded_by":"stocks_risk_critic"}
+{"check":"props/sim/acceptance","command":"npm run test:props && npm run test:sim && npm run test:acceptance","exit_code":0,"output_excerpt":"props 11 passed; sim 15 passed; acceptance 17 passed","recorded_by":"stocks_risk_critic"}
+{"check":"focused stocks risk suites + C1","command":"npx vitest run --project unit tests/unit/stocks-exits.test.ts tests/unit/stocks-fallbacks.test.ts tests/unit/stocks-access.test.ts tests/unit/stocks-tuning.test.ts tests/unit/c1-suite-threshold-literals.test.ts","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  105 passed (105)","recorded_by":"stocks_risk_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output; zero errors)","recorded_by":"code_critic"}
+{"check":"full npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  773 passed (773)","recorded_by":"code_critic"}
+{"check":"focused stocks observability","command":"npx vitest run --project unit tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  5 passed (5)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . (no errors)","recorded_by":"code_critic"}
+{"check":"format:check","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"props/sim/acceptance","command":"npm run test:props && npm run test:sim && npm run test:acceptance","exit_code":0,"output_excerpt":"props 11 passed; sim 15 passed; acceptance 17 passed","recorded_by":"code_critic"}
+{"check":"full npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files 65 passed (65) / Tests 773 passed (773)","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no diagnostics)","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . (no errors)","recorded_by":"market_fidelity_critic"}
+{"check":"format:check","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files 5 passed (5) / Tests 11 passed (11)","recorded_by":"market_fidelity_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files 3 passed (3) / Tests 15 passed (15)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files 2 passed (2) / Tests 17 passed (17)","recorded_by":"market_fidelity_critic"}
+{"check":"focused O2 observability","command":"npx vitest run tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files 1 passed (1) / Tests 5 passed (5) (3 runs identical)","recorded_by":"market_fidelity_critic"}
+{"check":"C1 + fake market","command":"npx vitest run tests/unit/c1-suite-threshold-literals.test.ts tests/unit/stocks-market-fake.test.ts","exit_code":0,"output_excerpt":"Test Files 2 passed (2) / Tests 45 passed (45)","recorded_by":"market_fidelity_critic"}

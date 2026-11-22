@@ -1,0 +1,31 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no errors)\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"stocks_risk_critic"}
+{"check":"unit-integration-sim-prop-bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  775 passed (775)","recorded_by":"stocks_risk_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"stocks_risk_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"stocks_risk_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"stocks_risk_critic"}
+{"check":"stocks-observability-focused","command":"npx vitest run tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  7 passed (7)","recorded_by":"stocks_risk_critic"}
+{"check":"full npm test (r2, 7-test observability file)","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  775 passed (775)","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck (r2)","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"market_fidelity_critic"}
+{"check":"props (r2)","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"market_fidelity_critic"}
+{"check":"sim (r2)","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance (r2)","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"market_fidelity_critic"}
+{"check":"lint (r2)","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (exit 0)","recorded_by":"market_fidelity_critic"}
+{"check":"format:check (r2)","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"focused O2 observability (r2)","command":"npx vitest run tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  7 passed (7) (3 consecutive runs identical)","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck (r2 code_critic)","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nEXIT:0","recorded_by":"code_critic"}
+{"check":"full npm test (r2 code_critic)","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  775 passed (775)","recorded_by":"code_critic"}
+{"check":"props (r2 code_critic)","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)\nPROPS_EXIT:0","recorded_by":"code_critic"}
+{"check":"sim (r2 code_critic)","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)\nSIM_EXIT:0","recorded_by":"code_critic"}
+{"check":"acceptance (r2 code_critic)","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)\nACC_EXIT:0","recorded_by":"code_critic"}
+{"check":"lint+format (r2 code_critic)","command":"npm run lint && npm run format:check","exit_code":0,"output_excerpt":"LINT_EXIT:0 (eslint .)\nAll matched files use Prettier code style! (FMT_EXIT:0)","recorded_by":"code_critic"}
+{"check":"focused stocks observability (r2 code_critic)","command":"npx vitest run --project unit tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  7 passed (7) (3 consecutive runs green)","recorded_by":"code_critic"}
+{"check":"focused stocks observability (r2)","command":"npx vitest run --project unit tests/unit/stocks-observability.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1) / Tests  7 passed (7)","recorded_by":"test_critic"}
+{"check":"typecheck (r2)","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nEXIT=0 (no diagnostics)","recorded_by":"test_critic"}
+{"check":"full npm test (r2)","command":"npm test","exit_code":0,"output_excerpt":"Test Files  65 passed (65)\nTests  775 passed (775)","recorded_by":"test_critic"}
+{"check":"props (r2)","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"test_critic"}
+{"check":"sim (r2)","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"test_critic"}
+{"check":"acceptance (r2)","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"test_critic"}
+{"check":"lint (r2)","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\nEXIT=0 (no errors)","recorded_by":"test_critic"}
+{"check":"format:check (r2)","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"test_critic"}

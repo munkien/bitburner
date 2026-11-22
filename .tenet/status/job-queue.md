@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-22T14:34:07.924Z
+Updated: 2026-11-22T17:35:30.436Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -25,6 +25,9 @@ Updated: 2026-11-22T14:34:07.924Z
 - [!] In-game package and push tool (F5b) — 44s !! claude exited with code 143
 - [!] Run recording and extraction (F5c) — 4s !! claude exited with code 1
 - [x] Acceptance verification (F6) — 3m 6s
+- [x] Bridge mirror watcher wiring (O1) — 6m 46s
+- [x] Stocks decision observability (O2) — 4m 18s
+- [x] Ops fixes verification (O3) — 3m 11s
 - [-] Automatic supervisor bootstrap for bridge restarts (R1) !! cancelled by user
 - [x] Strengthen restart/install/resource-safety acceptance tests (R2) — 1m 50s
 - [x] Stocks config schema (S1) — 1m 28s
@@ -299,3 +302,22 @@ ERROR
 - [x] test_critic for d1fe4af7 — 3m 14s
 - [x] stocks_risk_critic for d1fe4af7 — 3m 41s
 - [x] market_fidelity_critic for d1fe4af7 — 4m 52s
+- [x] eval-mws2khin — 9s
+- [x] eval-mws2kxb0 — 9s
+- [x] eval-mws2lnvg — 1m 24s
+- [x] code_critic for d75b4ce1 — 3m 34s
+- [x] test_critic for d75b4ce1 — 1m 42s
+- [x] stocks_risk_critic for d75b4ce1 — 3m 6s
+- [x] market_fidelity_critic for d75b4ce1 — 6m 26s
+- [x] code_critic for b62e81d3 — 3m 19s
+- [x] test_critic for b62e81d3 — 1m 56s
+- [x] stocks_risk_critic for b62e81d3 — 2m 41s
+- [x] market_fidelity_critic for b62e81d3 — 3m 43s
+- [x] code_critic for b62e81d3 — 4m 49s
+- [x] test_critic for b62e81d3 — 5m 2s
+- [x] stocks_risk_critic for b62e81d3 — 4m 46s
+- [x] market_fidelity_critic for b62e81d3 — 4m 37s
+- [x] code_critic for 3baf7f46 — 7m 51s
+- [x] test_critic for 3baf7f46 — 4m 26s
+- [x] stocks_risk_critic for 3baf7f46 — 2m 24s
+- [x] market_fidelity_critic for 3baf7f46 — 4m 1s
