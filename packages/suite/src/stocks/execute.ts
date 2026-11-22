@@ -1,16 +1,32 @@
 /**
  * The stock executor: the only module that writes through `ns.stock.*`.
  *
- * S5 provides the core order path: exits are always market orders (closing must
- * not wait for a fill), entries are executed as market orders until S6 adds the
- * order-book probe and maker limits. Every order produces one human-readable
- * log line and, if it succeeded, moves the ledger's portfolio state forward.
+ * Responsibilities:
+ *
+ * - Exits are always market orders (closing exposure must never wait for a
+ *   fill), so a refused exit is reported and retried by the next decision.
+ * - Entries use the maker-style limit path when the order book is available
+ *   and fall back to market orders otherwise.
+ * - Two durable one-probe capabilities are handled here, because a refusal can
+ *   only be discovered by calling the game:
+ *     * shorts (`buyShort`) refused without BitNode-8 / Source-File 8 L2,
+ *     * the order book (`placeOrder` / `getOrders`) refused without BN8 / SF8 L3.
+ *   A refusal sets a ledger flag exactly once, logs once, and is never retried.
+ *   The flag is durable, so a restart (which reloads the ledger) does not probe
+ *   again. A refused probe never throws out of the tick.
+ * - Our limit submissions carry `submittedAt` in `ledger.stocks.openOrders`
+ *   because v3.0.1 `getOrders` reports no timestamp. They are reconciled against
+ *   `getOrders` each cycle: orders absent from the book are dropped (filled or
+ *   cancelled elsewhere) and orders two stock updates old are cancelled.
+ * - The ledger is persisted *before* an irreversible order when the caller
+ *   provides a `persist` hook. If that write fails the order is refused, so the
+ *   durable state can never disagree with a live order.
  *
  * P&L is decided by the pure strategy from the observed market price, not from
  * the fill (the game fills at bid/ask while the oracle uses the tick price).
- * Each exit action carries its own realized delta; the executor accrues it
- * only when that exit actually fills. A refused exit contributes nothing and
- * its position stays visible, so the next cycle re-plans it. The strategy's
+ * Each exit action carries its own realized delta; the executor accrues it only
+ * when that exit actually fills. A refused exit contributes nothing and its
+ * position stays visible, so the next cycle re-plans it. The strategy's
  * tentative `decision.portfolio` (which assumes every planned exit succeeds) is
  * adopted only when they did; on a partial failure the ledger is rebuilt from
  * the persisted P&L plus the exits that succeeded, so a single refusal can
@@ -26,7 +42,7 @@
 import type { Config } from "../config/types.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import { effectiveReserve } from "../orchestrator/budget.ts";
-import type { StockAction, StockDecision, StocksLedger } from "./types.ts";
+import type { OpenOrder, StockAction, StockDecision, StockPort, StocksLedger } from "./types.ts";
 
 export interface StockExecutedAction {
   readonly action: StockAction["kind"];
@@ -44,12 +60,40 @@ export interface StockExecution {
 }
 
 export interface StockExecutionOptions {
-  /** Orchestrator clock for `lastTradeAt`; defaults to the wall clock. */
+  /** Orchestrator clock for `lastTradeAt` and order age; defaults to the wall clock. */
   readonly now?: number;
+  /**
+   * Durable write hook, called with the projected stock ledger *before* an
+   * irreversible order. Returning false (or throwing) refuses that order: the
+   * suite never places an order the ledger cannot account for after a restart.
+   * Omitted in standalone/unit use; the returned ledger is then persisted by the
+   * caller, exactly as before.
+   */
+  readonly persist?: (ledger: StocksLedger) => boolean;
+  /**
+   * Market-update duration used for stale-order cancellation. Defaults to
+   * `getConstants().msPerStockUpdate`; when that is unreadable no order is
+   * cancelled (the age cannot be derived, and guessing would be unsafe).
+   */
+  readonly msPerStockUpdate?: number;
 }
 
 /** Actions that open exposure; deferred when an exit in the same set failed. */
 type PendingEntry = Extract<StockAction, { kind: "enterLong" | "enterShort" | "placeLimit" }>;
+
+/** The maker entry a limit action describes. */
+interface MakerEntry {
+  readonly symbol: string;
+  readonly shares: number;
+  readonly price: number;
+  readonly long: boolean;
+  readonly type: "LimitBuy" | "LimitSell";
+}
+
+interface ProbeRecord {
+  readonly reason: string;
+  readonly at: number;
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -59,9 +103,152 @@ function finitePrice(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+/** Stable identity for a game order: v3.0.1 reports exactly these four fields. */
+function orderKey(order: {
+  readonly symbol: string;
+  readonly shares: number;
+  readonly price: number;
+  readonly type: string;
+  readonly position: string;
+}): string {
+  return `${order.symbol}|${order.shares}|${order.price}|${order.type}|${order.position}`;
+}
+
+function updateDuration(stock: StockPort, options: StockExecutionOptions): number | undefined {
+  if (options.msPerStockUpdate !== undefined) {
+    return finitePrice(options.msPerStockUpdate) ? options.msPerStockUpdate : undefined;
+  }
+  try {
+    const value = stock.getConstants().msPerStockUpdate;
+    return finitePrice(value) ? value : undefined;
+  } catch {
+    // Unknown cadence: defer cancellation rather than guess an age.
+    return undefined;
+  }
+}
+
 /**
- * Execute one pure decision. Never throws: a refused game call becomes a
- * failed action and a log line, so a stock problem cannot wedge the tick.
+ * Reconcile the ledger's submissions against the live order book.
+ *
+ * The game reports no timestamps, so the ledger owns `submittedAt`. An order
+ * the game no longer reports has filled or been cancelled elsewhere and is
+ * dropped; an order older than two stock updates is cancelled explicitly.
+ * A `getOrders()`/`cancelOrder()` refusal is the order-book probe failing: the
+ * durable flag is set and the tracked list is cleared so it is never retried.
+ */
+function reconcileOrders(
+  stock: StockPort,
+  tracked: readonly OpenOrder[],
+  disabled: ProbeRecord | undefined,
+  now: number,
+  msPerStockUpdate: number | undefined,
+): {
+  readonly openOrders: OpenOrder[];
+  readonly orderBookDisabled: ProbeRecord | undefined;
+  readonly logs: string[];
+} {
+  if (tracked.length === 0) {
+    return { openOrders: [], orderBookDisabled: disabled, logs: [] };
+  }
+  // Once the book is durably disabled no order can be managed: drop the list so
+  // a refused capability is never retried.
+  if (disabled !== undefined) {
+    return {
+      openOrders: [],
+      orderBookDisabled: disabled,
+      logs: [
+        `stocks: order book disabled (${disabled.reason}); dropped ${tracked.length} tracked order(s)`,
+      ],
+    };
+  }
+
+  let reported: Readonly<
+    Record<string, readonly { shares: number; price: number; type: string; position: string }[]>
+  >;
+  try {
+    reported = stock.getOrders();
+  } catch (error) {
+    const reason = messageOf(error);
+    return {
+      openOrders: [],
+      orderBookDisabled: { reason, at: now },
+      logs: [`stocks: order book disabled: ${reason}; dropped ${tracked.length} tracked order(s)`],
+    };
+  }
+
+  // Consume each reported row at most once so duplicate submissions reconcile
+  // one-to-one rather than all against the same row.
+  const remaining: string[] = [];
+  for (const [symbol, rows] of Object.entries(reported)) {
+    for (const row of rows) {
+      remaining.push(orderKey({ symbol, ...row }));
+    }
+  }
+
+  const live: OpenOrder[] = [];
+  const logs: string[] = [];
+  for (const order of tracked) {
+    const index = remaining.indexOf(orderKey(order));
+    if (index === -1) {
+      // Absent from the book: filled or cancelled outside our control.
+      continue;
+    }
+    remaining.splice(index, 1);
+    live.push(order);
+  }
+
+  if (msPerStockUpdate === undefined) {
+    return { openOrders: live, orderBookDisabled: disabled, logs };
+  }
+
+  const maxAge = msPerStockUpdate * 2;
+  const kept: OpenOrder[] = [];
+  for (const order of live) {
+    const age = now - order.submittedAt;
+    if (!(age >= maxAge)) {
+      kept.push(order);
+      continue;
+    }
+    let cancelled = false;
+    let error: string | undefined;
+    try {
+      cancelled = stock.cancelOrder(
+        order.symbol,
+        order.shares,
+        order.price,
+        order.type,
+        order.position,
+      );
+    } catch (thrown) {
+      error = messageOf(thrown);
+    }
+    if (error !== undefined) {
+      // The book itself is unusable (SF8 L3 refusal): disable durably.
+      return {
+        openOrders: [],
+        orderBookDisabled: { reason: error, at: now },
+        logs: [
+          ...logs,
+          `stocks: order book disabled: ${error}; dropped ${tracked.length} tracked order(s)`,
+        ],
+      };
+    }
+    // A false return means the order disappeared between `getOrders` and here:
+    // treat it as filled/cancelled elsewhere and drop it either way.
+    logs.push(
+      `stocks: cancel symbol=${order.symbol} side=${order.type} shares=${order.shares} ` +
+        `price=${order.price} reason=stale age=${age}ms (${maxAge}ms = 2 stock updates)` +
+        (cancelled ? "" : "; already absent from the book"),
+    );
+  }
+
+  return { openOrders: kept, orderBookDisabled: disabled, logs };
+}
+
+/**
+ * Execute one pure decision. Never throws: a refused game call (including a
+ * capability probe) becomes a failed action and a log line, so a stock problem
+ * cannot wedge the tick.
  */
 export function executeStocks(
   decision: StockDecision,
@@ -74,19 +261,67 @@ export function executeStocks(
   const logs: string[] = [];
   const reserve = effectiveReserve(config);
   const now = options.now ?? Date.now();
+  const stock = ns.stock;
+  const msPerStockUpdate = updateDuration(stock, options);
   let cash = 0;
   try {
     cash = ns.getPlayer().money;
   } catch {
     // Logging only; an unreadable balance never blocks an exit.
   }
+  let commission: number | undefined;
+  try {
+    const value = stock.getConstants().StockMarketCommission;
+    if (Number.isFinite(value) && value >= 0) {
+      commission = value;
+    }
+  } catch {
+    // Unknown commission: only the cash guard is skipped, never the order path.
+  }
 
   let traded = false;
   let failedExits = 0;
   let realizedFromExits = 0;
+  let shortsDisabled: ProbeRecord | undefined = ledger.shortsDisabled;
+  let orderBookDisabled: ProbeRecord | undefined = ledger.orderBookDisabled;
+  let openOrders: OpenOrder[] = [...(ledger.openOrders ?? [])];
+  let portfolio: StocksLedger["portfolio"];
   // Entry actions are collected and only run on a clean exit cycle.
   const pendingEntries: PendingEntry[] = [];
 
+  const snapshot = (orders: readonly OpenOrder[] = openOrders): StocksLedger => ({
+    ...ledger,
+    ...(portfolio === undefined ? {} : { portfolio }),
+    ...(shortsDisabled === undefined ? {} : { shortsDisabled }),
+    ...(orderBookDisabled === undefined ? {} : { orderBookDisabled }),
+    ...(orders.length === 0 && ledger.openOrders === undefined ? {} : { openOrders: orders }),
+    ...(traded ? { lastTradeAt: now } : {}),
+  });
+
+  /** Persist before an irreversible order; false refuses the order. */
+  const persistBeforeOrder = (candidate: StocksLedger): boolean => {
+    if (options.persist === undefined) {
+      return true;
+    }
+    try {
+      return options.persist(candidate);
+    } catch {
+      return false;
+    }
+  };
+
+  const persistBestEffort = (candidate: StocksLedger): void => {
+    persistBeforeOrder(candidate);
+  };
+
+  // Step 1 (spec § 7.3): reconcile tracked submissions before acting.
+  const reconciled = reconcileOrders(stock, openOrders, orderBookDisabled, now, msPerStockUpdate);
+  openOrders = reconciled.openOrders;
+  orderBookDisabled = reconciled.orderBookDisabled;
+  logs.push(...reconciled.logs);
+
+  // Step 2: exits are always market orders and are never blocked by capital,
+  // the per-symbol cap, the shared reserve or the portfolio halt.
   for (const action of decision.actions) {
     switch (action.kind) {
       case "exitLong":
@@ -96,8 +331,8 @@ export function executeStocks(
         let error: string | undefined;
         try {
           price = exitLong
-            ? ns.stock.sellStock(action.symbol, action.shares)
-            : ns.stock.sellShort(action.symbol, action.shares);
+            ? stock.sellStock(action.symbol, action.shares)
+            : stock.sellShort(action.symbol, action.shares);
         } catch (thrown) {
           error = messageOf(thrown);
         }
@@ -119,11 +354,13 @@ export function executeStocks(
           ok,
           detail,
         });
-        // C3: symbol, side, shares, price and the reason for every exit.
+        // C3: symbol, side, shares, price, expected edge and the reason for
+        // every exit.
         logs.push(
           `stocks: exit symbol=${action.symbol} side=${action.kind} shares=${action.shares} ` +
-            `price=${ok ? price : "unfilled"} cap=${config.stocks.maxFraction} ` +
-            `reserve=${reserve} balance=${cash} reason=${action.reason}`,
+            `price=${ok ? price : "unfilled"} edge=${edgeOf(decision, action.symbol)} ` +
+            `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash} ` +
+            `reason=${action.reason}`,
         );
         break;
       }
@@ -137,14 +374,56 @@ export function executeStocks(
         break;
       }
 
-      case "cancelOrder":
-      case "buyAccess": {
-        // Order-book lifecycle and the access ladder are S3/S6; the executor
-        // records the intent instead of guessing a partially wired call.
+      case "cancelOrder": {
+        let cancelled = false;
+        let error: string | undefined;
+        try {
+          cancelled = stock.cancelOrder(
+            action.order.symbol,
+            action.order.shares,
+            action.order.price,
+            action.order.type,
+            action.order.position,
+          );
+        } catch (thrown) {
+          error = messageOf(thrown);
+        }
+        if (error !== undefined) {
+          // A refused cancel is the same durable book refusal as any other call.
+          orderBookDisabled = orderBookDisabled ?? { reason: error, at: now };
+          if (openOrders.length > 0) {
+            openOrders = [];
+          }
+          logs.push(`stocks: order book disabled: ${error}; dropped tracked order(s)`);
+        } else {
+          openOrders = openOrders.filter((order) => orderKey(order) !== orderKey(action.order));
+        }
+        const ok = error === undefined;
         executed.push({
           action: action.kind,
-          symbol: action.kind === "buyAccess" ? action.tier : action.order.symbol,
-          shares: action.kind === "buyAccess" ? 0 : action.order.shares,
+          symbol: action.order.symbol,
+          shares: action.order.shares,
+          ok,
+          detail: ok
+            ? `cancelled ${action.order.symbol} ${action.order.type} ${action.order.shares} @ ${action.order.price} (${action.reason})` +
+              (cancelled ? "" : "; already absent from the book")
+            : `cancel refused: ${error}`,
+        });
+        logs.push(
+          `stocks: cancel symbol=${action.order.symbol} side=${action.order.type} ` +
+            `shares=${action.order.shares} price=${action.order.price} ` +
+            `ok=${ok} found=${cancelled} reason=${action.reason}`,
+        );
+        break;
+      }
+
+      case "buyAccess": {
+        // The access ladder is S3; the executor records the intent instead of
+        // guessing a partially wired call.
+        executed.push({
+          action: action.kind,
+          symbol: action.tier,
+          shares: 0,
           ok: false,
           detail: `${action.kind} is not wired in this job`,
         });
@@ -152,6 +431,225 @@ export function executeStocks(
       }
     }
   }
+
+  // Exits are done: fix the portfolio state now, before any entry. Every
+  // pre-order ledger write below then carries the realized P&L and halt that
+  // the exits produced, not a stale baseline.
+  const previous = ledger.portfolio;
+  if (decision.portfolio === undefined) {
+    portfolio = previous;
+  } else if (failedExits === 0) {
+    portfolio = decision.portfolio;
+  } else {
+    const baseRealized =
+      previous !== undefined && Number.isFinite(previous.realizedPnl) ? previous.realizedPnl : 0;
+    portfolio = {
+      startValue: previous?.startValue ?? decision.portfolio.startValue,
+      realizedPnl: baseRealized + realizedFromExits,
+      haltedAt: previous?.haltedAt ?? null,
+    };
+  }
+
+  const submittedOrders: OpenOrder[] = [];
+
+  // Cash already spoken for by live limit submissions: a pending buy will
+  // consume cash when it fills. New entries must leave the reserve intact after
+  // those fills, or several makers could collectively dip below it.
+  let pendingNotional = 0;
+  for (const order of openOrders) {
+    pendingNotional += order.shares * order.price + (commission ?? 0);
+  }
+
+  /**
+   * Attempt a maker entry. Returns true when the submission was handled
+   * (placed or refused with a final result); false means the caller should
+   * fall back to a market order.
+   */
+  const tryMakerEntry = (action: PendingEntry, entry: MakerEntry): boolean => {
+    if (orderBookDisabled !== undefined) {
+      return false;
+    }
+    const order: OpenOrder = {
+      symbol: entry.symbol,
+      shares: entry.shares,
+      price: entry.price,
+      type: entry.type,
+      position: entry.long ? "Long" : "Short",
+      submittedAt: now,
+    };
+    const orderCost = entry.shares * entry.price + (commission ?? 0);
+    if (commission !== undefined) {
+      const available = cash - reserve - pendingNotional;
+      if (orderCost > available) {
+        executed.push({
+          action: action.kind,
+          symbol: entry.symbol,
+          shares: entry.shares,
+          ok: false,
+          detail:
+            `refused: order cost ${orderCost} would breach the reserve ` +
+            `(available for entries ${Math.max(0, available)})`,
+        });
+        logs.push(
+          `stocks: ${action.kind} symbol=${entry.symbol} shares=${entry.shares} ` +
+            `price=${entry.price} refused: cost ${orderCost} > available ` +
+            `${Math.max(0, available)} (cash ${cash}, reserve ${reserve}, ` +
+            `pending ${pendingNotional})`,
+        );
+        return true;
+      }
+    }
+    const projected = snapshot([...openOrders, order]);
+    // Ledger before order: a failed write refuses the submission.
+    if (!persistBeforeOrder(projected)) {
+      executed.push({
+        action: action.kind,
+        symbol: entry.symbol,
+        shares: entry.shares,
+        ok: false,
+        detail: "refused: ledger write failed before placeOrder",
+      });
+      logs.push(
+        `stocks: ${action.kind} symbol=${entry.symbol} shares=${entry.shares} ` +
+          `price=${entry.price} refused: ledger write failed before the order`,
+      );
+      return true;
+    }
+    openOrders = [...openOrders, order];
+
+    let placed = false;
+    let error: string | undefined;
+    try {
+      placed = stock.placeOrder(
+        order.symbol,
+        order.shares,
+        order.price,
+        order.type,
+        order.position,
+      );
+    } catch (thrown) {
+      error = messageOf(thrown);
+    }
+
+    if (error !== undefined) {
+      // Durable one-probe transition: drop the phantom submission, remember the
+      // reason and execute this entry as a market order.
+      openOrders = openOrders.slice(0, -1);
+      orderBookDisabled = { reason: error, at: now };
+      persistBestEffort(snapshot());
+      logs.push(
+        `stocks: order book disabled: ${error} (symbol=${entry.symbol}, at=${now}); ` +
+          "falling back to market orders",
+      );
+      return false;
+    }
+    if (!placed) {
+      // The call worked but rejected this order: not a capability refusal, so
+      // no durable flag. Fall back to a market order for this entry.
+      openOrders = openOrders.slice(0, -1);
+      persistBestEffort(snapshot());
+      logs.push(
+        `stocks: limit entry not placed symbol=${entry.symbol} shares=${entry.shares} ` +
+          `price=${entry.price}; falling back to a market order`,
+      );
+      return false;
+    }
+
+    submittedOrders.push(order);
+    pendingNotional += orderCost;
+    const limitSide = entry.type === "LimitSell" ? "sell" : entry.long ? "buy" : "short";
+    executed.push({
+      action: action.kind,
+      symbol: entry.symbol,
+      shares: entry.shares,
+      ok: true,
+      detail: `limit ${limitSide} ${entry.shares} ${entry.symbol} @ ${entry.price}`,
+    });
+    // C3: symbol, side, shares, price, expected edge, cap, reserve.
+    logs.push(
+      `stocks: ${action.kind} symbol=${entry.symbol} side=limit-${entry.long ? "long" : "short"} ` +
+        `shares=${entry.shares} price=${entry.price} edge=${edgeOf(decision, entry.symbol)} ` +
+        `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash}`,
+    );
+    return true;
+  };
+
+  /** A market entry, including the shorts capability probe. */
+  const runMarketEntry = (
+    action: Extract<PendingEntry, { kind: "enterLong" | "enterShort" }>,
+  ): void => {
+    const long = action.kind === "enterLong";
+    if (!long && shortsDisabled !== undefined) {
+      executed.push({
+        action: action.kind,
+        symbol: action.symbol,
+        shares: action.shares,
+        ok: false,
+        detail: `shorts disabled: ${shortsDisabled.reason}`,
+      });
+      logs.push(
+        `stocks: skip short symbol=${action.symbol} shares=${action.shares} ` +
+          `reason=shorts disabled (${shortsDisabled.reason})`,
+      );
+      return;
+    }
+
+    let price = 0;
+    let error: string | undefined;
+    // Ledger before order: the durable state (realized P&L, halt, capability
+    // flags) must exist before an irreversible market order. Exits are the one
+    // exception: refusing to close exposure would be worse than a lost write.
+    if (!persistBeforeOrder(snapshot())) {
+      executed.push({
+        action: action.kind,
+        symbol: action.symbol,
+        shares: action.shares,
+        ok: false,
+        detail: "refused: ledger write failed before the market order",
+      });
+      logs.push(
+        `stocks: ${action.kind} symbol=${action.symbol} shares=${action.shares} ` +
+          "refused: ledger write failed before the order",
+      );
+      return;
+    }
+    try {
+      price = long
+        ? stock.buyStock(action.symbol, action.shares)
+        : stock.buyShort(action.symbol, action.shares);
+    } catch (thrown) {
+      error = messageOf(thrown);
+    }
+
+    const ok = error === undefined && finitePrice(price);
+    if (ok) {
+      traded = true;
+    } else if (!long && shortsDisabled === undefined && error !== undefined) {
+      // One probe, one durable transition. Longs keep trading in this same
+      // cycle; the flag survives restarts and is never retried.
+      shortsDisabled = { reason: error, at: now };
+      persistBestEffort(snapshot());
+      logs.push(
+        `stocks: shorts disabled: ${error} (symbol=${action.symbol}, at=${now}); ` +
+          "continuing long-only",
+      );
+    }
+    const detail = ok
+      ? `bought ${action.shares} ${action.symbol} at ${price}`
+      : `entry refused: ${error ?? `price ${price}`}`;
+    executed.push({
+      action: action.kind,
+      symbol: action.symbol,
+      shares: action.shares,
+      ok,
+      detail,
+    });
+    logs.push(
+      `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
+        `price=${ok ? price : "unfilled"} edge=${edgeOf(decision, action.symbol)} ` +
+        `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash}`,
+    );
+  };
 
   // Halt safety: a refused exit may have been the profitable close that would
   // clear a persisted portfolio halt. The durable `haltedAt` still stands, so
@@ -177,75 +675,125 @@ export function executeStocks(
   } else {
     for (const action of pendingEntries) {
       if (action.kind === "placeLimit") {
-        executed.push({
-          action: action.kind,
-          symbol: action.order.symbol,
-          shares: action.order.shares,
-          ok: false,
-          detail: `${action.kind} is not wired in this job`,
-        });
+        const order = action.order;
+        if (orderBookDisabled !== undefined) {
+          executed.push({
+            action: action.kind,
+            symbol: order.symbol,
+            shares: order.shares,
+            ok: false,
+            detail: `order book disabled: ${orderBookDisabled.reason}`,
+          });
+          logs.push(
+            `stocks: placeLimit ${order.symbol} shares=${order.shares} ` +
+              `reason=order book disabled (${orderBookDisabled.reason})`,
+          );
+          continue;
+        }
+        // A strategy-supplied order is submitted exactly as specified.
+        const entry: MakerEntry = {
+          symbol: order.symbol,
+          shares: order.shares,
+          price: order.price,
+          long: order.position === "Long",
+          type: order.type,
+        };
+        if (!tryMakerEntry(action, entry)) {
+          executed.push({
+            action: action.kind,
+            symbol: order.symbol,
+            shares: order.shares,
+            ok: false,
+            detail: "placeLimit could not be submitted",
+          });
+        }
         continue;
       }
+
       const long = action.kind === "enterLong";
-      let price = 0;
-      let error: string | undefined;
-      try {
-        // S6 replaces this with the order-book probe and maker limit entry.
-        // Until then a market order is the safe fallback on every market.
-        price = long
-          ? ns.stock.buyStock(action.symbol, action.shares)
-          : ns.stock.buyShort(action.symbol, action.shares);
-      } catch (thrown) {
-        error = messageOf(thrown);
+      const limitPrice = action.limitPrice;
+      const makerPossible =
+        orderBookDisabled === undefined &&
+        limitPrice !== null &&
+        finitePrice(limitPrice) &&
+        // A short maker entry still needs the shorts capability. Probe the
+        // capability with the market call rather than pretending a limit book
+        // proves shorts work when the game refuses them.
+        (long || shortsDisabled === undefined);
+      if (makerPossible && limitPrice !== null) {
+        // One pending maker per symbol and side: the strategy re-emits the same
+        // target every update, so submitting again would stack duplicate fills
+        // past the per-symbol cap. The stale-cancel pass above frees the slot
+        // after two updates, when a fresh order may be placed.
+        const pending = openOrders.some(
+          (order) =>
+            order.symbol === action.symbol &&
+            order.type === "LimitBuy" &&
+            order.position === (long ? "Long" : "Short"),
+        );
+        if (pending) {
+          executed.push({
+            action: action.kind,
+            symbol: action.symbol,
+            shares: action.shares,
+            ok: false,
+            detail: "skipped: a maker order for this symbol/side is already pending",
+          });
+          logs.push(
+            `stocks: skip ${action.kind} symbol=${action.symbol} shares=${action.shares} ` +
+              `reason=maker order already pending at ${limitPrice}`,
+          );
+          continue;
+        }
+        const handled = tryMakerEntry(action, {
+          symbol: action.symbol,
+          shares: action.shares,
+          price: limitPrice,
+          long,
+          type: "LimitBuy",
+        });
+        if (handled) {
+          continue;
+        }
       }
-      const ok = error === undefined && finitePrice(price);
-      if (ok) {
-        traded = true;
-      }
-      const detail = ok
-        ? `bought ${action.shares} ${action.symbol} at ${price}`
-        : `entry refused: ${error ?? `price ${price}`}`;
-      executed.push({
-        action: action.kind,
-        symbol: action.symbol,
-        shares: action.shares,
-        ok,
-        detail,
-      });
-      logs.push(
-        `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
-          `price=${ok ? price : "unfilled"} cap=${config.stocks.maxFraction} ` +
-          `reserve=${reserve} balance=${cash}`,
-      );
+      runMarketEntry(action);
     }
   }
 
-  // Per-exit accounting: with no refused exit the strategy's tentative state is
-  // exact. With one or more refusals, keep the persisted baseline and add only
-  // the deltas that actually filled; the unexecuted position remains in the
-  // next observation and is retried, and the halt is re-evaluated from the
-  // persisted realized P&L at the start of that next cycle.
-  const previous = ledger.portfolio;
-  let portfolio: StocksLedger["portfolio"];
-  if (decision.portfolio === undefined) {
-    portfolio = previous;
-  } else if (failedExits === 0) {
-    portfolio = decision.portfolio;
-  } else {
-    const baseRealized =
-      previous !== undefined && Number.isFinite(previous.realizedPnl) ? previous.realizedPnl : 0;
-    portfolio = {
-      startValue: previous?.startValue ?? decision.portfolio.startValue,
-      realizedPnl: baseRealized + realizedFromExits,
-      haltedAt: previous?.haltedAt ?? null,
-    };
+  // Reconcile again after submissions: a marketable limit fills inside
+  // `placeOrder`, so it is absent from `getOrders` immediately. Dropping it now
+  // keeps the returned ledger truthful within the same tick.
+  if (submittedOrders.length > 0 && orderBookDisabled === undefined) {
+    const after = reconcileOrders(stock, openOrders, orderBookDisabled, now, msPerStockUpdate);
+    openOrders = after.openOrders;
+    orderBookDisabled = after.orderBookDisabled;
+    logs.push(...after.logs);
+    // Every submitted order that vanished filled inside placeOrder.
+    const liveCounts = new Map<string, number>();
+    for (const order of after.openOrders) {
+      const key = orderKey(order);
+      liveCounts.set(key, (liveCounts.get(key) ?? 0) + 1);
+    }
+    for (const order of submittedOrders) {
+      const key = orderKey(order);
+      const count = liveCounts.get(key) ?? 0;
+      if (count > 0) {
+        liveCounts.set(key, count - 1);
+      } else {
+        traded = true;
+      }
+    }
   }
 
-  const nextLedger: StocksLedger = {
-    ...ledger,
-    ...(portfolio === undefined ? {} : { portfolio }),
-    ...(traded ? { lastTradeAt: now } : {}),
+  return {
+    ledger: snapshot(),
+    executed,
+    logs,
   };
+}
 
-  return { ledger: nextLedger, executed, logs };
+/** The decision's expected edge for a symbol, or `unknown` when not carried. */
+function edgeOf(decision: StockDecision, symbol: string): number | string {
+  const edge = decision.edges?.[symbol];
+  return typeof edge === "number" && Number.isFinite(edge) ? edge : "unknown";
 }

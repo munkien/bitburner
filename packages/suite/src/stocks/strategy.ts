@@ -208,24 +208,6 @@ function limitPriceFor(
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
-function decisionOf(
-  actions: readonly StockAction[],
-  halted: boolean,
-  ledger: StocksLedger,
-  reason: string | undefined,
-  notes: readonly StockDecisionNote[] = [],
-  portfolio?: StockPortfolio,
-): StockDecision {
-  return {
-    actions,
-    halt: halted ? "portfolio" : "none",
-    tuning: ledger.tuning,
-    ...(reason === undefined ? {} : { reason }),
-    ...(notes.length === 0 ? {} : { notes }),
-    ...(portfolio === undefined ? {} : { portfolio }),
-  };
-}
-
 type ExitAction = Extract<StockAction, { kind: "exitLong" | "exitShort" }>;
 
 function finitePositive(value: number): boolean {
@@ -485,6 +467,31 @@ export function decideStocks(
   const reset = options.bitnodeComplete === true;
   const positions = positionsBySymbol(observation);
   const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
+  // Expected edge per symbol at decision time, carried to the executor's C3
+  // order lines. A null forecast is absent, not zero.
+  const edges: Record<string, number> = {};
+  for (const quote of observation.quotes) {
+    if (quote.forecast !== null && Number.isFinite(quote.forecast)) {
+      edges[quote.symbol] = quote.forecast - FORECAST_NEUTRAL;
+    }
+  }
+  const hasEdges = Object.keys(edges).length > 0;
+  const decisionOf = (
+    actions: readonly StockAction[],
+    halted: boolean,
+    decisionLedger: StocksLedger,
+    reason: string | undefined,
+    notes: readonly StockDecisionNote[] = [],
+    portfolio?: StockPortfolio,
+  ): StockDecision => ({
+    actions,
+    halt: halted ? "portfolio" : "none",
+    tuning: decisionLedger.tuning,
+    ...(hasEdges ? { edges } : {}),
+    ...(reason === undefined ? {} : { reason }),
+    ...(notes.length === 0 ? {} : { notes }),
+    ...(portfolio === undefined ? {} : { portfolio }),
+  });
   const resetSnapshot = (): StockPortfolio | undefined =>
     resetPortfolio(observation, positions, quotes);
 

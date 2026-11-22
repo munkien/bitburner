@@ -172,6 +172,12 @@ export interface StockDecision {
   readonly reason?: string;
   /** One human-readable note per skipped symbol; logged by the executor. */
   readonly notes?: readonly StockDecisionNote[];
+  /**
+   * The expected `forecast - 0.5` edge per symbol at decision time. Carried so
+   * the executor's C3 order lines can name the expected edge without a second
+   * market read; `undefined` when the observation had no forecast.
+   */
+  readonly edges?: Readonly<Record<string, number>>;
   readonly tuning: Readonly<Record<string, TuningState>>;
   /**
    * The portfolio state after this cycle's exits and halt evaluation. The
