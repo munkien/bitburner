@@ -70,6 +70,7 @@ states where relevant:
 ## Gates (report exit codes verbatim)
 
 Run inside `packages/ui/prototype`:
+
 1. `npm install` (own lockfile; never touch the root lock).
 2. `npm run typecheck` → 0.
 3. `npm test` → all component tests green.

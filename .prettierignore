@@ -6,3 +6,7 @@ package-lock.json
 dist/
 .idea/
 .vscode/
+
+# The UI prototype is a standalone Vite gallery with its own toolchain and
+# formatting conventions; it is deliberately not wired into the root workspace.
+packages/ui/prototype/
