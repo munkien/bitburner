@@ -17,7 +17,10 @@ import type {
   StockAction,
   StockDecision,
   StockDecisionNote,
+  StockDecisionOptions,
   StockObservation,
+  StockPortfolio,
+  StockPosition,
   StockQuote,
   StocksLedger,
 } from "./types.ts";
@@ -211,6 +214,7 @@ function decisionOf(
   ledger: StocksLedger,
   reason: string | undefined,
   notes: readonly StockDecisionNote[] = [],
+  portfolio?: StockPortfolio,
 ): StockDecision {
   return {
     actions,
@@ -218,22 +222,255 @@ function decisionOf(
     tuning: ledger.tuning,
     ...(reason === undefined ? {} : { reason }),
     ...(notes.length === 0 ? {} : { notes }),
+    ...(portfolio === undefined ? {} : { portfolio }),
   };
 }
 
+/** One planned exit plus the realized P&L the ledger must accrue for it. */
+interface PlannedExit {
+  readonly action: Extract<StockAction, { kind: "exitLong" | "exitShort" }>;
+  readonly realizedPnl: number;
+}
+
+function finitePositive(value: number): boolean {
+  return Number.isFinite(value) && value > 0;
+}
+
+/** The live mark for a position, or undefined when the quote is unreadable. */
+function liveMark(quote: StockQuote | undefined): number | undefined {
+  return quote !== undefined && finitePositive(quote.price) ? quote.price : undefined;
+}
+
+/** Which sides of a symbol this cycle's exits close (full-position exits). */
+interface ClosedSides {
+  readonly long: boolean;
+  readonly short: boolean;
+}
+
 /**
- * Decide entries for one stock update.
+ * Signed unrealized P&L for one open position (spec § 7.4). A side that this
+ * cycle's exit closes is excluded: its P&L has moved to realized, so counting
+ * it again would double the loss and could trip the halt too early.
+ */
+function unrealizedPnl(
+  position: StockPosition,
+  quote: StockQuote | undefined,
+  closed: ClosedSides,
+): number {
+  const mark = liveMark(quote);
+  let pnl = 0;
+  if (!closed.long && position.longShares > 0 && finitePositive(position.longAvgPrice)) {
+    pnl += ((mark ?? position.longAvgPrice) - position.longAvgPrice) * position.longShares;
+  }
+  if (!closed.short && position.shortShares > 0 && finitePositive(position.shortAvgPrice)) {
+    pnl += (position.shortAvgPrice - (mark ?? position.shortAvgPrice)) * position.shortShares;
+  }
+  return Number.isFinite(pnl) ? pnl : 0;
+}
+
+/** Long when the loss has reached the limit, never before it (inclusive). */
+function lossReached(loss: number, entryValue: number, limit: number): boolean {
+  if (!Number.isFinite(loss) || !finitePositive(entryValue)) {
+    return false;
+  }
+  const threshold = limit * entryValue;
+  // Absorb only floating-point representation error, never a genuine loss
+  // below the configured limit.
+  const tolerance = Math.abs(entryValue) * Number.EPSILON * 16;
+  return loss + tolerance >= threshold;
+}
+
+/**
+ * Forecast reversal and per-position loss exits (spec § 7.4). Exits are
+ * evaluated before the halt and the allocation rules and are never blocked by
+ * either: closing exposure is always allowed.
+ */
+function planExits(
+  config: Config,
+  ledger: StocksLedger,
+  positions: ReadonlyMap<string, PositionPair>,
+  quotes: ReadonlyMap<string, StockQuote>,
+): PlannedExit[] {
+  const exits: PlannedExit[] = [];
+  const lossLimit = config.stocks.perPositionLossLimit;
+  const symbols = [...positions.keys()].sort((left, right) => left.localeCompare(right));
+
+  for (const symbol of symbols) {
+    const position = positionFor(positions, symbol);
+    const quote = quotes.get(symbol);
+    const threshold = tunedThreshold(symbol, config, ledger);
+    const price = quote?.price ?? Number.NaN;
+    const forecast = quote?.forecast ?? null;
+    const edge =
+      forecast !== null && Number.isFinite(forecast) ? forecast - FORECAST_NEUTRAL : null;
+
+    if (position.longShares > 0) {
+      const entryValue = position.longShares * position.longAvgPrice;
+      const loss = finitePositive(price)
+        ? (position.longAvgPrice - price) * position.longShares
+        : Number.NaN;
+      const reversed = edge !== null && edge <= -threshold + EDGE_TOLERANCE;
+      const stopped = lossReached(loss, entryValue, lossLimit);
+      if ((reversed || stopped) && finitePositive(price)) {
+        const reasons: string[] = [];
+        if (reversed && edge !== null) {
+          reasons.push(`forecast reversed (edge ${edge.toFixed(4)} <= -${threshold})`);
+        }
+        if (stopped) {
+          reasons.push(
+            `per-position loss ${loss} >= limit ${lossLimit * entryValue} ` +
+              `(${((loss / entryValue) * 100).toFixed(2)}% of entry)`,
+          );
+        }
+        exits.push({
+          action: {
+            kind: "exitLong",
+            symbol,
+            shares: position.longShares,
+            reason: reasons.join("; "),
+          },
+          realizedPnl:
+            Number.isFinite(position.longAvgPrice) && finitePositive(price)
+              ? (price - position.longAvgPrice) * position.longShares
+              : 0,
+        });
+      }
+    }
+
+    if (position.shortShares > 0) {
+      const entryValue = position.shortShares * position.shortAvgPrice;
+      const loss = finitePositive(price)
+        ? (price - position.shortAvgPrice) * position.shortShares
+        : Number.NaN;
+      const reversed = edge !== null && edge >= threshold - EDGE_TOLERANCE;
+      const stopped = lossReached(loss, entryValue, lossLimit);
+      if ((reversed || stopped) && finitePositive(price)) {
+        const reasons: string[] = [];
+        if (reversed && edge !== null) {
+          reasons.push(`forecast reversed (edge ${edge.toFixed(4)} >= ${threshold})`);
+        }
+        if (stopped) {
+          reasons.push(
+            `per-position loss ${loss} >= limit ${lossLimit * entryValue} ` +
+              `(${((loss / entryValue) * 100).toFixed(2)}% of entry)`,
+          );
+        }
+        exits.push({
+          action: {
+            kind: "exitShort",
+            symbol,
+            shares: position.shortShares,
+            reason: reasons.join("; "),
+          },
+          realizedPnl:
+            Number.isFinite(position.shortAvgPrice) && finitePositive(price)
+              ? (position.shortAvgPrice - price) * position.shortShares
+              : 0,
+        });
+      }
+    }
+  }
+
+  return exits;
+}
+
+/** Cash + marked position value at the first evaluation with TIX access. */
+function deriveStartValue(
+  observation: StockObservation,
+  positions: ReadonlyMap<string, PositionPair>,
+  quotes: ReadonlyMap<string, StockQuote>,
+): number | undefined {
+  if (!Number.isFinite(observation.balance)) {
+    return undefined;
+  }
+  let value = observation.balance;
+  for (const [symbol, position] of positions) {
+    const mark = liveMark(quotes.get(symbol));
+    const longMark = mark ?? (finitePositive(position.longAvgPrice) ? position.longAvgPrice : 0);
+    const shortMark = mark ?? (finitePositive(position.shortAvgPrice) ? position.shortAvgPrice : 0);
+    value += position.longShares * longMark + position.shortShares * shortMark;
+  }
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/**
+ * Evaluate (set or clear) the portfolio halt after this cycle's exits
+ * (spec § 7.3/§ 7.4): realized P&L includes the exits just planned, unrealized
+ * P&L marks the remaining book. A BitNode reset restarts the baseline.
+ */
+function evaluatePortfolio(
+  observation: StockObservation,
+  config: Config,
+  ledger: StocksLedger,
+  positions: ReadonlyMap<string, PositionPair>,
+  quotes: ReadonlyMap<string, StockQuote>,
+  exits: readonly PlannedExit[],
+  realizedDelta: number,
+  options: StockDecisionOptions,
+): StockPortfolio | undefined {
+  const reset = options.bitnodeComplete === true;
+  const previous = reset ? undefined : ledger.portfolio;
+  const startValue =
+    previous !== undefined && Number.isFinite(previous.startValue) && previous.startValue >= 0
+      ? previous.startValue
+      : deriveStartValue(observation, positions, quotes);
+  if (startValue === undefined) {
+    return previous;
+  }
+
+  const previousRealized =
+    previous !== undefined && Number.isFinite(previous.realizedPnl) ? previous.realizedPnl : 0;
+  const realizedPnl = previousRealized + realizedDelta;
+  const closedLong = new Set(
+    exits.filter((exit) => exit.action.kind === "exitLong").map((exit) => exit.action.symbol),
+  );
+  const closedShort = new Set(
+    exits.filter((exit) => exit.action.kind === "exitShort").map((exit) => exit.action.symbol),
+  );
+  let unrealized = 0;
+  for (const [symbol, position] of positions) {
+    unrealized += unrealizedPnl(
+      {
+        symbol,
+        longShares: position.longShares,
+        longAvgPrice: position.longAvgPrice,
+        shortShares: position.shortShares,
+        shortAvgPrice: position.shortAvgPrice,
+      },
+      quotes.get(symbol),
+      { long: closedLong.has(symbol), short: closedShort.has(symbol) },
+    );
+  }
+
+  const totalPnl = realizedPnl + unrealized;
+  const lossLimit = config.stocks.portfolioLossLimit;
+  const lossThreshold = startValue * lossLimit;
+  let haltedAt = previous?.haltedAt ?? null;
+  if (finitePositive(lossThreshold) && totalPnl <= -lossThreshold) {
+    haltedAt = haltedAt ?? observation.now;
+  } else if (totalPnl >= 0) {
+    haltedAt = null;
+  }
+
+  return { startValue, realizedPnl, haltedAt };
+}
+
+/**
+ * Decide one stock update.
  *
- * The cycle is intentionally simple here (entries only, after the halt check);
- * S5 inserts exits/halt evaluation before the entry pass while keeping this
- * function pure and this signature stable.
+ * Deterministic cycle (spec § 7.3): exits (market) -> realized P&L -> halt
+ * evaluation -> entries only when not halted. Exits are never gated by the
+ * allocation rule, the shared reserve or the halt.
  */
 export function decideStocks(
   observation: StockObservation,
   config: Config,
   ledger: StocksLedger,
+  options: StockDecisionOptions = {},
 ): StockDecision {
-  const haltPersisted = ledger.portfolio !== undefined && ledger.portfolio.haltedAt !== null;
+  const reset = options.bitnodeComplete === true;
+  const haltPersisted =
+    !reset && ledger.portfolio !== undefined && ledger.portfolio.haltedAt !== null;
 
   if (!config.stocks.enabled) {
     return decisionOf([], haltPersisted, ledger, "stocks disabled");
@@ -250,71 +487,122 @@ export function decideStocks(
     );
   }
 
-  // Without forecasts there is no signal. Never trade blind.
+  const positions = positionsBySymbol(observation);
+  const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
+
+  // Without TIX there is no market to read. Without forecasts there is no
+  // signal. Never trade blind; still track the portfolio baseline once TIX
+  // access exists so a later 4S purchase starts from the right value.
   if (observation.access !== "4s") {
+    const portfolio =
+      observation.access === "tix"
+        ? evaluatePortfolio(observation, config, ledger, positions, quotes, [], 0, options)
+        : reset
+          ? undefined
+          : ledger.portfolio;
     return decisionOf(
       [],
-      haltPersisted,
+      portfolio !== undefined && portfolio.haltedAt !== null,
       ledger,
       observation.reason ?? "no 4S TIX API access; no forecast available",
+      [],
+      portfolio,
     );
   }
 
-  // Unknown capability data means we cannot size an order safely: refuse
-  // rather than treat the missing costs/commission as zero (Iron Law 7).
+  // Exits first: closing exposure must never wait for costs, capital or the
+  // halt. The realized P&L of these exits feeds the halt in the same cycle.
+  const plannedExits = planExits(config, ledger, positions, quotes);
+  const realizedDelta = plannedExits.reduce((sum, exit) => sum + exit.realizedPnl, 0);
+  const portfolio = evaluatePortfolio(
+    observation,
+    config,
+    ledger,
+    positions,
+    quotes,
+    plannedExits,
+    realizedDelta,
+    options,
+  );
+  const halted = portfolio !== undefined && portfolio.haltedAt !== null;
+  const exitActions = plannedExits.map((exit) => exit.action);
+  const exitSummary = `exits ${exitActions.length}`;
+
+  // Unknown cost data means the *entry* size cannot be trusted; exits are
+  // already safe (they are market orders for a full position).
   if (!observation.costsValid) {
     return decisionOf(
-      [],
-      haltPersisted,
+      exitActions,
+      halted,
       ledger,
       observation.reason ?? "stock costs unavailable; refusing to size orders",
+      [],
+      portfolio,
     );
   }
   const commission = observation.costs.commission;
   if (!Number.isFinite(commission) || commission < 0) {
     return decisionOf(
-      [],
-      haltPersisted,
+      exitActions,
+      halted,
       ledger,
       `invalid stock commission (${commission}); refusing to size orders`,
+      [],
+      portfolio,
     );
   }
   if (!Number.isFinite(observation.balance)) {
     return decisionOf(
-      [],
-      haltPersisted,
+      exitActions,
+      halted,
       ledger,
       `player balance unavailable (${observation.balance}); refusing to size orders`,
+      [],
+      portfolio,
     );
   }
 
-  if (haltPersisted) {
-    return decisionOf([], true, ledger, "portfolio halt: no new entries");
+  // Halt only stops new entries; the exits above have already been planned.
+  if (halted) {
+    return decisionOf(
+      exitActions,
+      true,
+      ledger,
+      exitActions.length > 0
+        ? `${exitSummary}; portfolio halt: no new entries`
+        : "portfolio halt: no new entries",
+      [],
+      portfolio,
+    );
   }
 
-  const positions = positionsBySymbol(observation);
-  const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
   const reserve = effectiveReserve(config);
   const committed = committedPositionValue(observation, quotes);
   const balance = observation.balance;
   const allocatable = Math.max(0, balance - reserve - committed);
   if (!Number.isFinite(allocatable) || allocatable <= 0) {
     return decisionOf(
-      [],
+      exitActions,
       false,
       ledger,
-      `no allocatable capital (balance ${balance}, reserve ${reserve}, committed ${committed})`,
+      `${exitSummary}; no allocatable capital (balance ${balance}, reserve ${reserve}, committed ${committed})`,
+      [],
+      portfolio,
     );
   }
 
   const candidates = viableCandidates(observation, config, ledger, positions);
   if (candidates.length === 0) {
     const signalReason = `no viable symbol (threshold ${config.stocks.entryThreshold})`;
+    const reason =
+      observation.reason === undefined ? signalReason : `${signalReason}; ${observation.reason}`;
     return decisionOf(
-      [],
+      exitActions,
       false,
       ledger,
-      observation.reason === undefined ? signalReason : `${signalReason}; ${observation.reason}`,
+      exitActions.length > 0 ? `${exitSummary}; ${reason}` : reason,
+      [],
+      portfolio,
     );
   }
 
@@ -327,7 +615,7 @@ export function decideStocks(
   const perSymbolBudget = capFraction * allocatable;
   const offset = config.stocks.limitOffsetFraction;
 
-  const actions: StockAction[] = [];
+  const actions: StockAction[] = [...exitActions];
   const notes: StockDecisionNote[] = [];
   let remainingCapital = allocatable;
 
@@ -372,15 +660,27 @@ export function decideStocks(
 
   const noteText = notes.map((note) => `${note.symbol}: ${note.reason}`);
   if (actions.length === 0) {
-    return decisionOf([], false, ledger, noteText.join("; ") || "no order survived sizing", notes);
+    return decisionOf(
+      [],
+      false,
+      ledger,
+      noteText.join("; ") || "no order survived sizing",
+      notes,
+      portfolio,
+    );
   }
 
-  const summary = `entries ${actions.length}; capFraction ${capFraction}; reserve ${reserve}`;
+  const entryCount = actions.length - exitActions.length;
+  const summary =
+    exitActions.length === 0
+      ? `entries ${entryCount}; capFraction ${capFraction}; reserve ${reserve}`
+      : `${exitSummary}; entries ${entryCount}; capFraction ${capFraction}; reserve ${reserve}`;
   return decisionOf(
     actions,
     false,
     ledger,
     noteText.length === 0 ? summary : `${summary}; ${noteText.join("; ")}`,
     notes,
+    portfolio,
   );
 }

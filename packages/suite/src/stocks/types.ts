@@ -141,6 +141,24 @@ export interface StockDecisionNote {
   readonly reason: string;
 }
 
+/** Portfolio bookkeeping carried alongside a decision (spec § 6). */
+export interface StockPortfolio {
+  /** cash + position value at the first evaluation with TIX access. */
+  readonly startValue: number;
+  /** signed realized P&L since startValue was taken. */
+  readonly realizedPnl: number;
+  readonly haltedAt: number | null;
+}
+
+/** Optional, non-game inputs to the pure decision (e.g. a BitNode reset). */
+export interface StockDecisionOptions {
+  /**
+   * True when the ledger's BitNode status flipped to `complete`: the
+   * portfolio baseline and realized P&L restart for the new BitNode.
+   */
+  readonly bitnodeComplete?: boolean;
+}
+
 export interface StockDecision {
   readonly actions: readonly StockAction[];
   readonly halt: "none" | "portfolio";
@@ -148,6 +166,12 @@ export interface StockDecision {
   /** One human-readable note per skipped symbol; logged by the executor. */
   readonly notes?: readonly StockDecisionNote[];
   readonly tuning: Readonly<Record<string, TuningState>>;
+  /**
+   * The portfolio state after this cycle's exits and halt evaluation. The
+   * executor persists it before any irreversible order. Omitted only when the
+   * baseline cannot be derived (no TIX access and no persisted portfolio).
+   */
+  readonly portfolio?: StockPortfolio;
 }
 
 /** Durable stock state under `ledger.stocks` (spec § 6). */

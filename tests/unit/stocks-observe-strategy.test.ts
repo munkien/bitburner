@@ -366,7 +366,15 @@ describe("decideStocks allocation", () => {
     });
     const decision = decideStocks(observationInput, stockConfig(), ledger());
 
+    // S5: the positive forecast reverses the short first (exits are allowed
+    // unconditionally), then the long is sized against the observed capacity.
     expect(decision.actions).toEqual([
+      {
+        kind: "exitShort",
+        symbol: "ECP",
+        shares: 100,
+        reason: expect.stringMatching(/forecast reversed/),
+      },
       { kind: "enterLong", symbol: "ECP", shares: 500, limitPrice: null },
     ]);
   });
