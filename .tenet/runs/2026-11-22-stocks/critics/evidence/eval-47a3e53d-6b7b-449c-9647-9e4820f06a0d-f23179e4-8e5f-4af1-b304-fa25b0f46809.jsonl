@@ -1,0 +1,30 @@
+{"check": "npm test", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  62 passed (62)\\nTests  752 passed (752)", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "test_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files  5 passed (5)\\nTests  11 passed (11)", "recorded_by": "test_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files  3 passed (3)\\nTests  15 passed (15)", "recorded_by": "test_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2)\\nTests  17 passed (17)", "recorded_by": "test_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint . (exit 0)", "recorded_by": "test_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no errors)","recorded_by":"market_fidelity_critic"}
+{"check":"unit_integration_sim_prop_bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files 62 passed (62); Tests 752 passed (752)","recorded_by":"market_fidelity_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files 5 passed (5); Tests 11 passed (11)","recorded_by":"market_fidelity_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files 3 passed (3); Tests 15 passed (15)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance","command":"npm run test:acceptance (x2)","exit_code":0,"output_excerpt":"Test Files 2 passed (2); Tests 17 passed (17) both runs","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no findings)","recorded_by":"market_fidelity_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\n(no errors)","recorded_by":"code_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  62 passed (62)\n     Tests  752 passed (752)","recorded_by":"code_critic"}
+{"check":"property","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\n     Tests  11 passed (11)","recorded_by":"code_critic"}
+{"check":"simulation","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\n     Tests  15 passed (15)","recorded_by":"code_critic"}
+{"check":"acceptance-run-1","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  17 passed (17)","recorded_by":"code_critic"}
+{"check":"acceptance-run-2","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  17 passed (17)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint .\n(no errors)","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  62 passed (62)\nTests  752 passed (752)","recorded_by":"stocks_risk_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"stocks_risk_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"stocks_risk_critic"}
+{"check":"acceptance-run-1","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"stocks_risk_critic"}
+{"check":"acceptance-run-2","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint .\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!\nEXIT:0","recorded_by":"stocks_risk_critic"}

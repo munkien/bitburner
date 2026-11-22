@@ -2,7 +2,7 @@
 
 Live snapshot of the Bitburner build. Updated at each milestone.
 
-Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-22
+Branch: `tenet/2026-11-22-stocks` · Last updated: 2026-11-22
 
 ## Where the truth lives
 
@@ -54,4 +54,4 @@ Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-22
 
 ## Last verified gates (2026-11-22, after merging bridge + UI)
 
-`typecheck 0` · `440 tests` · `acceptance 11/11` · `lint 0` · `format 0` · UI prototype `typecheck 0`, `30 tests`, `build ok`.
+`typecheck 0` · `753 tests` · `acceptance 17/17` (twice) · `props 11` (200 seeds) · `sim 15` · `lint 0` · `format 0` · UI prototype `typecheck 0`, `30 tests`, `build ok`.

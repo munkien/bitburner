@@ -1,0 +1,33 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no diagnostics)","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  61 passed (61)\nTests  736 passed (736)","recorded_by":"test_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"test_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"test_critic"}
+{"check":"acceptance run 1","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"test_critic"}
+{"check":"acceptance run 2","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"test_critic"}
+{"check":"stock acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/stocks.test.ts --reporter=verbose","exit_code":0,"output_excerpt":"6 fixture tests passed (rally-one, rally-five, crash, flat, thin-liquidity, short-refusing)","recorded_by":"test_critic"}
+{"check":"stock props","command":"npx vitest run --project prop tests/prop/stocks-simulation.prop.test.ts --reporter=verbose","exit_code":0,"output_excerpt":"2 passed (200 seeded volatile + 200 seeded flat), 714ms","recorded_by":"test_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no errors; ExperimentalWarning only)","recorded_by":"test_critic"}
+{"check":"format:check current tree","command":"npm run format:check","exit_code":1,"output_excerpt":"[warn] config.json\nCode style issues found in the above file. (post-S9 operator commit 641fb0d; S9 SHA formatted clean)","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\n(no output)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\n(no lint errors; only Node ExperimentalWarning)","recorded_by":"code_critic"}
+{"check":"unit-integration-sim-prop-bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  61 passed (61)\n     Tests  736 passed (736)","recorded_by":"code_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\n     Tests  11 passed (11)","recorded_by":"code_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\n     Tests  15 passed (15)","recorded_by":"code_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  17 passed (17)  [run twice, identical]","recorded_by":"code_critic"}
+{"check":"format","command":"npx prettier --check .","exit_code":1,"output_excerpt":"[warn] config.json\n[warn] Code style issues found in the above file. Run Prettier with --write to fix.","recorded_by":"code_critic"}
+{"check":"format-under-eval-files","command":"npx prettier --check packages/suite/src/simulation/runStockScenario.ts tests/prop/stocks-simulation.prop.test.ts tests/sim/stocks-simulation.sim.test.ts","exit_code":0,"output_excerpt":"Checking formatting...\nAll matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check": "unit+integration+sim+prop+bridge suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  61 passed (61) / Tests  736 passed (736) / Duration  2.49s", "recorded_by": "market_fidelity_critic"}
+{"check": "property suite", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files  5 passed (5) / Tests  11 passed (11) / Duration  1.21s", "recorded_by": "market_fidelity_critic"}
+{"check": "simulation suite", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files  3 passed (3) / Tests  15 passed (15) / Duration  727ms", "recorded_by": "market_fidelity_critic"}
+{"check": "acceptance suite (run 1)", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2) / Tests  17 passed (17) / Duration  37.51s", "recorded_by": "market_fidelity_critic"}
+{"check": "acceptance suite (run 2)", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2) / Tests  17 passed (17) / Duration  29.47s", "recorded_by": "market_fidelity_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no diagnostics)", "recorded_by": "market_fidelity_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint . (no errors; only ExperimentalWarning stripTypeScriptTypes)", "recorded_by": "market_fidelity_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no errors)","recorded_by":"stocks_risk_critic"}
+{"check":"npm-test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  61 passed (61) | Tests  736 passed (736)","recorded_by":"stocks_risk_critic"}
+{"check":"test-props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5) | Tests  11 passed (11)","recorded_by":"stocks_risk_critic"}
+{"check":"test-sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3) | Tests  15 passed (15)","recorded_by":"stocks_risk_critic"}
+{"check":"test-acceptance-run1","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2) | Tests  17 passed (17)","recorded_by":"stocks_risk_critic"}
+{"check":"test-acceptance-run2","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2) | Tests  17 passed (17)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . (no errors)","recorded_by":"stocks_risk_critic"}
+{"check":"format-check-at-S9-commit","command":"git archive 1b743d4 | tar -x -C /tmp/opencode/s9-tree && cd /tmp/opencode/s9-tree && /home/munkien/Documents/bitburner4/node_modules/.bin/prettier --check .","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"stocks_risk_critic"}

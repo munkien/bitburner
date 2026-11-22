@@ -1,0 +1,17 @@
+{"check":"unit-integration-sim-prop-bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files 56 passed (56) | Tests 642 passed (642)","recorded_by":"test_critic"}
+{"check":"typecheck-lint-format","command":"npm run typecheck && npm run lint && npm run format:check","exit_code":0,"output_excerpt":"tsc -b --noEmit (no output) | eslint . (clean) | All matched files use Prettier code style!","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output; 0 errors)","recorded_by":"code_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  56 passed (56)\n     Tests  642 passed (642)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . — no findings (only experimental warning)","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":1,"output_excerpt":"Test Files 1 failed | 1 passed (2); Tests 11 passed (11); Cannot find module ../../packages/suite/src/simulation/runStockScenario.ts (S9 not created yet)","recorded_by":"code_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  56 passed (56)\\nTests  642 passed (642)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"Checking formatting...\\nAll matched files use Prettier code style!","recorded_by":"stocks_risk_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"market_fidelity_critic"}
+{"check":"unit-integration-suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files  56 passed (56)\n      Tests  642 passed (642)","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\n(no errors)","recorded_by":"market_fidelity_critic"}
+{"check":"format-check","command":"npm run format:check","exit_code":0,"output_excerpt":"Checking formatting...\nAll matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"stocks-fallbacks-and-fake","command":"npx vitest run tests/unit/stocks-fallbacks.test.ts tests/unit/stocks-market-fake.test.ts","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n      Tests  52 passed (52)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":1,"output_excerpt":"Cannot find module .../simulation/runStockScenario.ts imported from tests/acceptance/stocks.test.ts; Test Files 1 failed | 1 passed; Tests 11 passed (11)","recorded_by":"market_fidelity_critic"}

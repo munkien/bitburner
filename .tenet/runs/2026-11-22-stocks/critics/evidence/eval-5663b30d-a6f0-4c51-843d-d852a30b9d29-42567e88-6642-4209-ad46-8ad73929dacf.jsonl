@@ -1,0 +1,17 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"test_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .","recorded_by":"test_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files 53 passed (53)\nTests 551 passed (551)","recorded_by":"test_critic"}
+{"check":"bn1-acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files 1 passed (1)\nTests 11 passed (11)","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop+bridge suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files  53 passed (53)\n     Tests  551 passed (551)","recorded_by":"code_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nTYPECHECK_EXIT=0","recorded_by":"stocks_risk_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  53 passed (53)\n      Tests  551 passed (551)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\nExperimentalWarning: stripTypeScriptTypes is an experimental feature\nLINT_EXIT=0","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!\nFORMAT_EXIT=0","recorded_by":"stocks_risk_critic"}
+{"check":"bn1-acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n      Tests  11 passed (11)\nACCEPT_EXIT=0","recorded_by":"stocks_risk_critic"}
+{"check":"stocks-market-fake-unit","command":"npx vitest run --project unit tests/unit/stocks-market-fake.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n      Tests  38 passed (38)","recorded_by":"stocks_risk_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no output); TYPECHECK_EXIT=0","recorded_by":"market_fidelity_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  53 passed (53) | Tests  551 passed (551)","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no findings); LINT_EXIT=0","recorded_by":"market_fidelity_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"bn1-acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1) | Tests  11 passed (11)","recorded_by":"market_fidelity_critic"}

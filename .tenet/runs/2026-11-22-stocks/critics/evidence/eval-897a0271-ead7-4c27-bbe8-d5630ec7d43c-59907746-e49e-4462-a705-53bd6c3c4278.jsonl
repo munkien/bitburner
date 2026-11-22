@@ -1,0 +1,22 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output, exit 0)","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop+bridge test suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files  59 passed (59)\n     Tests  709 passed (709)","recorded_by":"test_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no errors, exit 0)","recorded_by":"test_critic"}
+{"check":"format check","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"test_critic"}
+{"check":"BN1 acceptance file","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n     Tests  11 passed (11)","recorded_by":"test_critic"}
+{"check":"S8 integration wiring tests","command":"npx vitest run --config vitest.config.ts tests/unit/stocks-integration-wiring.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n     Tests  7 passed (7)","recorded_by":"test_critic"}
+{"check":"suite safety static + C1 threshold literal tests","command":"npx vitest run --config vitest.config.ts tests/unit/suite-safety-static.test.ts tests/unit/c1-suite-threshold-literals.test.ts","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  12 passed (12)","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit","recorded_by":"market_fidelity_critic"}
+{"check":"unit-integration-sim-prop-bridge suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files  59 passed (59)\nTests  709 passed (709)","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint .\n(ExperimentalWarning only)","recorded_by":"market_fidelity_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"BN1 acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\nTests  11 passed (11)","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  59 passed (59)\n      Tests  709 passed (709)\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint .\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check":"bn1 acceptance","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n      Tests  11 passed (11)\nEXIT:0","recorded_by":"stocks_risk_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit\nEXIT:0", "recorded_by": "code_critic"}
+{"check": "unit+integration+sim+prop+bridge", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  59 passed (59)\n      Tests  709 passed (709)\nEXIT:0", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint .\nEXIT:0", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!\nEXIT:0", "recorded_by": "code_critic"}
+{"check": "bn1-acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts", "exit_code": 0, "output_excerpt": "Test Files  1 passed (1)\n      Tests  11 passed (11)\nEXIT:0", "recorded_by": "code_critic"}

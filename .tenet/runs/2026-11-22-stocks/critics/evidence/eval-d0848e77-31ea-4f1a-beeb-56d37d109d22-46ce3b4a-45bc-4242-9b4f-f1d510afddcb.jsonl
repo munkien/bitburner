@@ -1,0 +1,18 @@
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no errors)","recorded_by":"test_critic"}
+{"check":"npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  55 passed (55) / Tests  613 passed (613)","recorded_by":"test_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no reported problems)","recorded_by":"test_critic"}
+{"check":"format:check","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no output)","recorded_by":"code_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  55 passed (55)\n     Tests  613 passed (613)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (no errors)","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"stocks-exits unit","command":"npx vitest run tests/unit/stocks-exits.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n      Tests  15 passed (15)","recorded_by":"code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> bitburner4@0.0.0 typecheck\n> tsc -b --noEmit\n(no diagnostics)", "recorded_by": "market_fidelity_critic"}
+{"check": "npm test", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  55 passed (55)\n     Tests  613 passed (613)", "recorded_by": "market_fidelity_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> bitburner4@0.0.0 lint\n> eslint .\n(no findings)", "recorded_by": "market_fidelity_critic"}
+{"check": "format:check", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "Checking formatting...\nAll matched files use Prettier code style!", "recorded_by": "market_fidelity_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no errors, HEAD 863bd6e)","recorded_by":"stocks_risk_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  55 passed (55)\n     Tests  613 passed (613)","recorded_by":"stocks_risk_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (only Node ExperimentalWarning)","recorded_by":"stocks_risk_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"stocks_risk_critic"}
+{"check":"stocks-exits unit","command":"npx vitest run --project unit tests/unit/stocks-exits.test.ts","exit_code":0,"output_excerpt":"Test Files  1 passed (1)\n      Tests  15 passed (15)","recorded_by":"stocks_risk_critic"}

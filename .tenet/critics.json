@@ -1,9 +1,24 @@
 {
   "version": 1,
   "critics": [
-    { "id": "code_critic", "builtin": true, "enabled": true, "full_context": true },
-    { "id": "test_critic", "builtin": true, "enabled": true, "full_context": true },
-    { "id": "interaction_e2e", "builtin": true, "enabled": false, "full_context": false },
+    {
+      "id": "code_critic",
+      "builtin": true,
+      "enabled": true,
+      "full_context": true
+    },
+    {
+      "id": "test_critic",
+      "builtin": true,
+      "enabled": true,
+      "full_context": true
+    },
+    {
+      "id": "interaction_e2e",
+      "builtin": true,
+      "enabled": false,
+      "full_context": false
+    },
     {
       "id": "security",
       "builtin": false,
@@ -19,7 +34,7 @@
       "enabled": true,
       "stage": "stocks_risk_critic",
       "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-22-stocks/critics/stocks-risk.md",
+      "prompt_file": ".tenet/critics/stocks-risk.md",
       "full_context": true,
       "parallel_safe": true
     },
@@ -29,7 +44,7 @@
       "enabled": true,
       "stage": "market_fidelity_critic",
       "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-22-stocks/critics/market-fidelity.md",
+      "prompt_file": ".tenet/critics/market-fidelity.md",
       "full_context": true,
       "parallel_safe": true
     }

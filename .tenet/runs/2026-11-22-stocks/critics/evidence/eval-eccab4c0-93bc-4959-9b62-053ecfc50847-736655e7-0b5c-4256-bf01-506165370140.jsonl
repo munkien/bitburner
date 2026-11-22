@@ -1,0 +1,32 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit\nEXIT=0", "recorded_by": "stocks_risk_critic"}
+{"check": "unit+integration+sim+prop+bridge", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  62 passed (62)\n     Tests  741 passed (741)", "recorded_by": "stocks_risk_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files  5 passed (5)\n     Tests  11 passed (11)", "recorded_by": "stocks_risk_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files  3 passed (3)\n     Tests  15 passed (15)", "recorded_by": "stocks_risk_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2)\n     Tests  17 passed (17)  (run twice, both pass)", "recorded_by": "stocks_risk_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint .\nEXIT=0", "recorded_by": "stocks_risk_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "stocks_risk_critic"}
+{"check":"typecheck","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nTYPECHECK_EXIT=0","recorded_by":"test_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm test","exit_code":0,"output_excerpt":"Test Files  62 passed (62)\nTests  741 passed (741)\nTEST_EXIT=0","recorded_by":"test_critic"}
+{"check":"props","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)\nPROPS_EXIT=0","recorded_by":"test_critic"}
+{"check":"sim","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)\nSIM_EXIT=0","recorded_by":"test_critic"}
+{"check":"acceptance run1","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)\nACCEPT1_EXIT=0","recorded_by":"test_critic"}
+{"check":"acceptance run2","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)\nACCEPT2_EXIT=0","recorded_by":"test_critic"}
+{"check":"lint","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run lint","exit_code":0,"output_excerpt":"eslint .\nLINT_EXIT=0","recorded_by":"test_critic"}
+{"check":"format","command":"cd /tmp/opencode/s9-eval (HEAD eab4012 isolated) && npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!\nFORMAT_EXIT=0","recorded_by":"test_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output)","recorded_by":"market_fidelity_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"npm test","exit_code":0,"output_excerpt":"Test Files  62 passed (62)\nTests  741 passed (741)","recorded_by":"market_fidelity_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\nTests  11 passed (11)","recorded_by":"market_fidelity_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\nTests  15 passed (15)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance run 1","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"market_fidelity_critic"}
+{"check":"acceptance run 2","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\nTests  17 passed (17)","recorded_by":"market_fidelity_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"> eslint . (no errors; ExperimentalWarning only)","recorded_by":"market_fidelity_critic"}
+{"check":"format-check","command":"npm run format:check","exit_code":0,"output_excerpt":"Checking formatting...\nAll matched files use Prettier code style!","recorded_by":"market_fidelity_critic"}
+{"check":"stock acceptance (6 fixtures)","command":"npx vitest run --config vitest.acceptance.config.ts tests/acceptance/stocks.test.ts --reporter=verbose","exit_code":0,"output_excerpt":"6 passed: rally-one, rally-five, crash, flat, thin-liquidity, short-refusing","recorded_by":"market_fidelity_critic"}
+{"check":"typecheck","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit\nTYPECHECK_EXIT=0","recorded_by":"code_critic"}
+{"check":"unit+integration+sim+prop+bridge","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm test","exit_code":0,"output_excerpt":"Test Files  62 passed (62)\n     Tests  741 passed (741)\nTEST_EXIT=0","recorded_by":"code_critic"}
+{"check":"props","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run test:props","exit_code":0,"output_excerpt":"Test Files  5 passed (5)\n     Tests  11 passed (11)\nPROPS_EXIT=0","recorded_by":"code_critic"}
+{"check":"sim","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run test:sim","exit_code":0,"output_excerpt":"Test Files  3 passed (3)\n     Tests  15 passed (15)\nSIM_EXIT=0","recorded_by":"code_critic"}
+{"check":"acceptance run1","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  17 passed (17)\nACCEPT_EXIT=0","recorded_by":"code_critic"}
+{"check":"acceptance run2","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files  2 passed (2)\n     Tests  17 passed (17)\nACCEPT2_EXIT=0","recorded_by":"code_critic"}
+{"check":"lint","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run lint","exit_code":0,"output_excerpt":"> eslint .\nLINT_EXIT=0","recorded_by":"code_critic"}
+{"check":"format","command":"cd /tmp/opencode/s9-critic (HEAD eab4012 isolated) && npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!\nFORMAT_EXIT=0","recorded_by":"code_critic"}
