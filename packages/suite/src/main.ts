@@ -32,6 +32,12 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
     augmentations: { ...DEFAULTS.augmentations, ...(candidate.augmentations ?? {}) },
     watchdog: { ...DEFAULTS.watchdog, ...(candidate.watchdog ?? {}) },
     logging: { ...DEFAULTS.logging, ...(candidate.logging ?? {}) },
+    stocks: {
+      ...DEFAULTS.stocks,
+      ...(candidate.stocks ?? {}),
+      access: { ...DEFAULTS.stocks.access, ...(candidate.stocks?.access ?? {}) },
+      tuning: { ...DEFAULTS.stocks.tuning, ...(candidate.stocks?.tuning ?? {}) },
+    },
   };
   const merged: Config =
     config.spending.reserve < 0

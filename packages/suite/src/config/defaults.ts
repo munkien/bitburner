@@ -55,4 +55,28 @@ export const DEFAULTS: Config = {
     tprintDecisions: true,
     maxLines: 20_000,
   },
+  stocks: {
+    enabled: true,
+    access: {
+      enabled: true,
+      netWorthMultiple: 5,
+      spendCap: 50_000_000_000,
+    },
+    entryThreshold: 0.1,
+    minFraction: 0.02,
+    maxFraction: 0.5,
+    perPositionLossLimit: 0.1,
+    portfolioLossLimit: 0.2,
+    tuning: {
+      enabled: true,
+      minThreshold: 0.05,
+      maxThreshold: 0.25,
+      minFractionFloor: 0.01,
+      minFractionCeiling: 0.1,
+      ewmaAlpha: 0.2,
+    },
+    actEveryStockUpdates: 1,
+    limitOffsetFraction: 0.002,
+    statusEveryTicks: 1,
+  },
 };

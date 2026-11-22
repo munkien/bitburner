@@ -15,5 +15,22 @@
   },
   "augmentations": {
     "keepReserve": 500000000000
+  },
+  "stocks": {
+    "access": {
+      "netWorthMultiple": 3,
+      "spendCap": 60000000000
+    },
+    "entryThreshold": 0.08,
+    "minFraction": 0.03,
+    "maxFraction": 0.6,
+    "perPositionLossLimit": 0.12,
+    "portfolioLossLimit": 0.3,
+    "tuning": {
+      "minThreshold": 0.04,
+      "maxThreshold": 0.2,
+      "minFractionFloor": 0.02,
+      "minFractionCeiling": 0.12
+    }
   }
 }

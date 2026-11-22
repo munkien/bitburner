@@ -19,5 +19,19 @@
   },
   "logging": {
     "level": "warn"
+  },
+  "stocks": {
+    "access": {
+      "netWorthMultiple": 8,
+      "spendCap": 20000000000
+    },
+    "entryThreshold": 0.15,
+    "maxFraction": 0.35,
+    "perPositionLossLimit": 0.07,
+    "portfolioLossLimit": 0.15,
+    "tuning": {
+      "minThreshold": 0.05,
+      "maxThreshold": 0.3
+    }
   }
 }

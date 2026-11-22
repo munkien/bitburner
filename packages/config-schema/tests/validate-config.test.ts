@@ -79,6 +79,129 @@ describe("config-schema: validateConfig", () => {
   });
 });
 
+describe("config-schema: stocks block", () => {
+  function mutateStocks(
+    mutator: (stocks: Record<string, unknown>) => void,
+  ): Record<string, unknown> {
+    const bad = clone(DEFAULTS);
+    mutator(child(bad, "stocks"));
+    return bad;
+  }
+
+  it("accepts the documented stock defaults", () => {
+    const config = validateConfig(DEFAULTS);
+    expect(config.stocks.entryThreshold).toBe(0.1);
+    expect(config.stocks.access).toEqual({
+      enabled: true,
+      netWorthMultiple: 5,
+      spendCap: 50_000_000_000,
+    });
+    expect(config.stocks.tuning).toEqual({
+      enabled: true,
+      minThreshold: 0.05,
+      maxThreshold: 0.25,
+      minFractionFloor: 0.01,
+      minFractionCeiling: 0.1,
+      ewmaAlpha: 0.2,
+    });
+    expect(config.stocks.actEveryStockUpdates).toBe(1);
+    expect(config.stocks.statusEveryTicks).toBe(1);
+  });
+
+  it("accepts the root config.json stocks block", () => {
+    const config = validateConfig(rootConfig);
+    expect(config.stocks.enabled).toBe(true);
+    expect(config.stocks.limitOffsetFraction).toBe(0.002);
+  });
+
+  const outOfBounds: ReadonlyArray<
+    readonly [name: string, mutate: (stocks: Record<string, unknown>) => void]
+  > = [
+    ["netWorthMultiple", (s) => (child(s, "access").netWorthMultiple = 0.5)],
+    ["spendCap", (s) => (child(s, "access").spendCap = -1)],
+    ["entryThreshold", (s) => (s.entryThreshold = 0.41)],
+    ["minFraction", (s) => (s.minFraction = 0.0001)],
+    ["maxFraction", (s) => (s.maxFraction = 0.04)],
+    ["perPositionLossLimit", (s) => (s.perPositionLossLimit = 0.51)],
+    ["portfolioLossLimit", (s) => (s.portfolioLossLimit = 0.81)],
+    ["ewmaAlpha", (s) => (child(s, "tuning").ewmaAlpha = 0)],
+    ["actEveryStockUpdates", (s) => (s.actEveryStockUpdates = 0)],
+    ["limitOffsetFraction", (s) => (s.limitOffsetFraction = 0.06)],
+    ["statusEveryTicks", (s) => (s.statusEveryTicks = 0)],
+  ];
+
+  for (const [key, mutate] of outOfBounds) {
+    it(`rejects out-of-bounds stocks.${key} with a message naming it`, () => {
+      const bad = mutateStocks(mutate);
+      expect(() => validateConfig(bad)).toThrow(ConfigError);
+      try {
+        validateConfig(bad);
+      } catch (error) {
+        expect((error as Error).message).toContain(key);
+      }
+    });
+  }
+
+  const badRelations: ReadonlyArray<
+    readonly [name: string, mutate: (stocks: Record<string, unknown>) => void]
+  > = [
+    ["minThreshold", (s) => (child(s, "tuning").minThreshold = 0.1)],
+    ["maxThreshold", (s) => (child(s, "tuning").maxThreshold = 0.05)],
+    ["minFractionFloor", (s) => (child(s, "tuning").minFractionFloor = 0.05)],
+    ["minFractionCeiling", (s) => (child(s, "tuning").minFractionCeiling = 0.005)],
+    [
+      "minFraction",
+      (s) => {
+        s.minFraction = 0.2;
+        s.maxFraction = 0.1;
+      },
+    ],
+  ];
+
+  for (const [key, mutate] of badRelations) {
+    it(`rejects a stocks.tuning relation naming ${key}`, () => {
+      const bad = mutateStocks(mutate);
+      expect(() => validateConfig(bad)).toThrow(ConfigError);
+      try {
+        validateConfig(bad);
+      } catch (error) {
+        expect((error as Error).message).toContain(key);
+      }
+    });
+  }
+
+  it("rejects an unknown stocks key", () => {
+    const bad = mutateStocks((s) => {
+      s.tradeEverything = true;
+    });
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
+  });
+
+  it("rejects a stocks block missing a required key", () => {
+    const bad = mutateStocks((s) => {
+      delete s.tuning;
+    });
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
+  });
+
+  it("merges stock preset overlays over the defaults", () => {
+    const conservative = applyPreset(DEFAULTS, "conservative");
+    expect(conservative.stocks.access.netWorthMultiple).toBe(8);
+    expect(conservative.stocks.entryThreshold).toBe(0.15);
+    expect(conservative.stocks.tuning.maxThreshold).toBe(0.3);
+    expect(conservative.stocks.actEveryStockUpdates).toBe(DEFAULTS.stocks.actEveryStockUpdates);
+    expect(() => validateConfig(conservative)).not.toThrow();
+
+    const aggressive = applyPreset(DEFAULTS, "aggressive");
+    expect(aggressive.stocks.entryThreshold).toBe(0.08);
+    expect(aggressive.stocks.access.netWorthMultiple).toBe(3);
+    expect(aggressive.stocks.tuning.minFractionFloor).toBe(0.02);
+    expect(() => validateConfig(aggressive)).not.toThrow();
+
+    expect(applyPreset(DEFAULTS, "balanced").stocks).toEqual(DEFAULTS.stocks);
+  });
+});
+
 describe("config-schema: applyPreset", () => {
   it("merges preset overlays over the defaults", () => {
     const conservative = applyPreset(DEFAULTS, "conservative");

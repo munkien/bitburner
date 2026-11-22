@@ -11,7 +11,8 @@
     "factions",
     "augmentations",
     "watchdog",
-    "logging"
+    "logging",
+    "stocks"
   ],
   "properties": {
     "preset": {
@@ -152,6 +153,144 @@
           "type": "integer",
           "minimum": 100,
           "description": "Maximum number of lines written to /data/runs/current.txt before recording stops"
+        }
+      }
+    },
+    "stocks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "access",
+        "entryThreshold",
+        "minFraction",
+        "maxFraction",
+        "perPositionLossLimit",
+        "portfolioLossLimit",
+        "tuning",
+        "actEveryStockUpdates",
+        "limitOffsetFraction",
+        "statusEveryTicks"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run the stock-market module alongside the hacking economy"
+        },
+        "access": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "netWorthMultiple", "spendCap"],
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Allow buying the WSE -> TIX -> 4S TIX API access ladder"
+            },
+            "netWorthMultiple": {
+              "type": "number",
+              "minimum": 1,
+              "description": "Balance must be at least this multiple of a tier's cumulative cost"
+            },
+            "spendCap": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Largest cumulative stock-access purchase the suite may make"
+            }
+          }
+        },
+        "entryThreshold": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.4,
+          "description": "Default |forecast - 0.5| gate before tuning"
+        },
+        "minFraction": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 0.2,
+          "description": "Smallest share of allocatable capital one position may target"
+        },
+        "maxFraction": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 1,
+          "description": "Largest share of allocatable capital one position may target"
+        },
+        "perPositionLossLimit": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 0.5,
+          "description": "Fraction of a position's entry value that triggers a forced exit"
+        },
+        "portfolioLossLimit": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.8,
+          "description": "Fraction of portfolio startValue that halts new entries"
+        },
+        "tuning": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "minThreshold",
+            "maxThreshold",
+            "minFractionFloor",
+            "minFractionCeiling",
+            "ewmaAlpha"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Auto-tune entry threshold and minFraction from realized edge"
+            },
+            "minThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Lower clamp for the tuned threshold; must stay below entryThreshold"
+            },
+            "maxThreshold": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Upper clamp for the tuned threshold; must stay above entryThreshold"
+            },
+            "minFractionFloor": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Lower clamp for the tuned minFraction; must not exceed minFraction"
+            },
+            "minFractionCeiling": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Upper clamp for the tuned minFraction; must be at least minFraction"
+            },
+            "ewmaAlpha": {
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1,
+              "description": "EWMA weight for the newest realized-edge sample"
+            }
+          }
+        },
+        "actEveryStockUpdates": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Act at most once per this many market updates"
+        },
+        "limitOffsetFraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.05,
+          "description": "Maker offset from bid/ask for limit entries"
+        },
+        "statusEveryTicks": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Write the stocks summary into /data/status.json every N orchestrator ticks"
         }
       }
     }

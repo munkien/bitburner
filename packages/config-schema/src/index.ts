@@ -16,6 +16,9 @@ export type {
   PresetName,
   ScoreWeights,
   Spending,
+  StockAccess,
+  Stocks,
+  StockTuning,
   Targeting,
   Watchdog,
 } from "./types";

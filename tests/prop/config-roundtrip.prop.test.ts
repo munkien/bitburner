@@ -7,6 +7,53 @@ import { validateConfig } from "../../packages/config-schema/src/validate";
 const finiteDouble = (min: number, max: number) =>
   fc.double({ min, max }).filter((v) => !Number.isNaN(v));
 
+/**
+ * A structurally valid stocks block. Tuning bounds are derived from the base
+ * fractions/threshold so the generated config always satisfies the cross-field
+ * rules enforced by `validateConfig`.
+ */
+const stocksArb = fc
+  .record({
+    enabled: fc.boolean(),
+    accessEnabled: fc.boolean(),
+    netWorthMultiple: finiteDouble(1, 100),
+    spendCap: finiteDouble(0, 1e13),
+    entryThreshold: finiteDouble(0.01, 0.4),
+    minFraction: finiteDouble(0.001, 0.2),
+    maxFraction: finiteDouble(0.05, 1),
+    perPositionLossLimit: finiteDouble(0.01, 0.5),
+    portfolioLossLimit: finiteDouble(0.05, 0.8),
+    tuningEnabled: fc.boolean(),
+    ewmaAlpha: finiteDouble(0.01, 1),
+    actEveryStockUpdates: fc.integer({ min: 1, max: 20 }),
+    limitOffsetFraction: finiteDouble(0, 0.05),
+    statusEveryTicks: fc.integer({ min: 1, max: 20 }),
+  })
+  .map((record) => ({
+    enabled: record.enabled,
+    access: {
+      enabled: record.accessEnabled,
+      netWorthMultiple: record.netWorthMultiple,
+      spendCap: record.spendCap,
+    },
+    entryThreshold: record.entryThreshold,
+    minFraction: record.minFraction,
+    maxFraction: Math.max(record.maxFraction, record.minFraction),
+    perPositionLossLimit: record.perPositionLossLimit,
+    portfolioLossLimit: record.portfolioLossLimit,
+    tuning: {
+      enabled: record.tuningEnabled,
+      minThreshold: record.entryThreshold * 0.5,
+      maxThreshold: record.entryThreshold + (1 - record.entryThreshold) * 0.5,
+      minFractionFloor: record.minFraction * 0.5,
+      minFractionCeiling: record.minFraction + (1 - record.minFraction) * 0.5,
+      ewmaAlpha: record.ewmaAlpha,
+    },
+    actEveryStockUpdates: record.actEveryStockUpdates,
+    limitOffsetFraction: record.limitOffsetFraction,
+    statusEveryTicks: record.statusEveryTicks,
+  }));
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -51,6 +98,7 @@ const configArb = fc.record({
     tprintDecisions: fc.boolean(),
     maxLines: fc.integer({ min: 100, max: 20000 }),
   }),
+  stocks: stocksArb,
 });
 
 describe("config-schema property tests", () => {

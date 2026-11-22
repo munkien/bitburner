@@ -79,6 +79,50 @@ export interface Logging {
   readonly maxLines: number;
 }
 
+export interface StockAccess {
+  readonly enabled: boolean;
+  /** Balance must be at least this multiple of a tier's cumulative cost. */
+  readonly netWorthMultiple: number;
+  /** Largest cumulative stock-access purchase the suite may make. */
+  readonly spendCap: number;
+}
+
+export interface StockTuning {
+  readonly enabled: boolean;
+  /** Lower clamp for the tuned threshold; must stay below `entryThreshold`. */
+  readonly minThreshold: number;
+  /** Upper clamp for the tuned threshold; must stay above `entryThreshold`. */
+  readonly maxThreshold: number;
+  /** Lower clamp for the tuned `minFraction`; must not exceed `minFraction`. */
+  readonly minFractionFloor: number;
+  /** Upper clamp for the tuned `minFraction`; must be at least `minFraction`. */
+  readonly minFractionCeiling: number;
+  /** EWMA weight for the newest realized-edge sample. */
+  readonly ewmaAlpha: number;
+}
+
+export interface Stocks {
+  readonly enabled: boolean;
+  readonly access: StockAccess;
+  /** Default `|forecast - 0.5|` gate before tuning. */
+  readonly entryThreshold: number;
+  /** Smallest share of allocatable capital one position may target. */
+  readonly minFraction: number;
+  /** Largest share of allocatable capital one position may target. */
+  readonly maxFraction: number;
+  /** Fraction of a position's entry value that triggers a forced exit. */
+  readonly perPositionLossLimit: number;
+  /** Fraction of portfolio startValue that halts new entries. */
+  readonly portfolioLossLimit: number;
+  readonly tuning: StockTuning;
+  /** Act at most once per this many market updates. */
+  readonly actEveryStockUpdates: number;
+  /** Maker offset from bid/ask for limit entries. */
+  readonly limitOffsetFraction: number;
+  /** Write the stocks summary into `/data/status.json` every N orchestrator ticks. */
+  readonly statusEveryTicks: number;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -88,4 +132,5 @@ export interface Config {
   readonly augmentations: AugmentationPriority;
   readonly watchdog: Watchdog;
   readonly logging: Logging;
+  readonly stocks: Stocks;
 }
