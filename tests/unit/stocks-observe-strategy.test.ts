@@ -374,6 +374,7 @@ describe("decideStocks allocation", () => {
         symbol: "ECP",
         shares: 100,
         reason: expect.stringMatching(/forecast reversed/),
+        realizedPnl: 100,
       },
       { kind: "enterLong", symbol: "ECP", shares: 500, limitPrice: null },
     ]);

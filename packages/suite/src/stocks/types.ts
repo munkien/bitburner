@@ -121,6 +121,13 @@ export type StockAction =
       readonly symbol: string;
       readonly shares: number;
       readonly reason: string;
+      /**
+       * Signed P&L this exit realizes when it succeeds, computed by the pure
+       * strategy from the entry average and the mark price. The executor
+       * accrues it per successful exit, so one refused exit cannot discard the
+       * P&L of another that did fill.
+       */
+      readonly realizedPnl: number;
     }
   | { readonly kind: "placeLimit"; readonly order: OpenOrder }
   | { readonly kind: "cancelOrder"; readonly order: OpenOrder; readonly reason: string }

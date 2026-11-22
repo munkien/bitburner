@@ -226,11 +226,7 @@ function decisionOf(
   };
 }
 
-/** One planned exit plus the realized P&L the ledger must accrue for it. */
-interface PlannedExit {
-  readonly action: Extract<StockAction, { kind: "exitLong" | "exitShort" }>;
-  readonly realizedPnl: number;
-}
+type ExitAction = Extract<StockAction, { kind: "exitLong" | "exitShort" }>;
 
 function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
@@ -290,8 +286,8 @@ function planExits(
   ledger: StocksLedger,
   positions: ReadonlyMap<string, PositionPair>,
   quotes: ReadonlyMap<string, StockQuote>,
-): PlannedExit[] {
-  const exits: PlannedExit[] = [];
+): ExitAction[] {
+  const exits: ExitAction[] = [];
   const lossLimit = config.stocks.perPositionLossLimit;
   const symbols = [...positions.keys()].sort((left, right) => left.localeCompare(right));
 
@@ -323,12 +319,10 @@ function planExits(
           );
         }
         exits.push({
-          action: {
-            kind: "exitLong",
-            symbol,
-            shares: position.longShares,
-            reason: reasons.join("; "),
-          },
+          kind: "exitLong",
+          symbol,
+          shares: position.longShares,
+          reason: reasons.join("; "),
           realizedPnl:
             Number.isFinite(position.longAvgPrice) && finitePositive(price)
               ? (price - position.longAvgPrice) * position.longShares
@@ -356,12 +350,10 @@ function planExits(
           );
         }
         exits.push({
-          action: {
-            kind: "exitShort",
-            symbol,
-            shares: position.shortShares,
-            reason: reasons.join("; "),
-          },
+          kind: "exitShort",
+          symbol,
+          shares: position.shortShares,
+          reason: reasons.join("; "),
           realizedPnl:
             Number.isFinite(position.shortAvgPrice) && finitePositive(price)
               ? (position.shortAvgPrice - price) * position.shortShares
@@ -404,7 +396,7 @@ function evaluatePortfolio(
   ledger: StocksLedger,
   positions: ReadonlyMap<string, PositionPair>,
   quotes: ReadonlyMap<string, StockQuote>,
-  exits: readonly PlannedExit[],
+  exits: readonly ExitAction[],
   realizedDelta: number,
   options: StockDecisionOptions,
 ): StockPortfolio | undefined {
@@ -422,10 +414,10 @@ function evaluatePortfolio(
     previous !== undefined && Number.isFinite(previous.realizedPnl) ? previous.realizedPnl : 0;
   const realizedPnl = previousRealized + realizedDelta;
   const closedLong = new Set(
-    exits.filter((exit) => exit.action.kind === "exitLong").map((exit) => exit.action.symbol),
+    exits.filter((exit) => exit.kind === "exitLong").map((exit) => exit.symbol),
   );
   const closedShort = new Set(
-    exits.filter((exit) => exit.action.kind === "exitShort").map((exit) => exit.action.symbol),
+    exits.filter((exit) => exit.kind === "exitShort").map((exit) => exit.symbol),
   );
   let unrealized = 0;
   for (const [symbol, position] of positions) {
@@ -456,6 +448,28 @@ function evaluatePortfolio(
 }
 
 /**
+ * A fresh portfolio baseline for a new BitNode: the current cash plus any
+ * marked exposure, zero realized P&L and no halt. Emitted for every access
+ * tier, so an old BitNode's baseline/halt can never leak into the new one
+ * before the access ladder climbs back to TIX/4S.
+ */
+function resetPortfolio(
+  observation: StockObservation,
+  positions: ReadonlyMap<string, PositionPair>,
+  quotes: ReadonlyMap<string, StockQuote>,
+): StockPortfolio | undefined {
+  const startValue = deriveStartValue(observation, positions, quotes);
+  if (startValue === undefined) {
+    return undefined;
+  }
+  return { startValue, realizedPnl: 0, haltedAt: null };
+}
+
+function halted(portfolio: StockPortfolio | undefined): boolean {
+  return portfolio !== undefined && portfolio.haltedAt !== null;
+}
+
+/**
  * Decide one stock update.
  *
  * Deterministic cycle (spec § 7.3): exits (market) -> realized P&L -> halt
@@ -469,27 +483,33 @@ export function decideStocks(
   options: StockDecisionOptions = {},
 ): StockDecision {
   const reset = options.bitnodeComplete === true;
-  const haltPersisted =
-    !reset && ledger.portfolio !== undefined && ledger.portfolio.haltedAt !== null;
+  const positions = positionsBySymbol(observation);
+  const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
+  const resetSnapshot = (): StockPortfolio | undefined =>
+    resetPortfolio(observation, positions, quotes);
 
   if (!config.stocks.enabled) {
-    return decisionOf([], haltPersisted, ledger, "stocks disabled");
+    const portfolio = reset ? resetSnapshot() : ledger.portfolio;
+    return decisionOf([], halted(portfolio), ledger, "stocks disabled", [], portfolio);
   }
 
   // A failed position read leaves exposure unknown. Never trade on an
   // incomplete view: no entries and no exits, with the observation's reason.
   if (!observation.positionsValid) {
+    const portfolio = reset ? resetSnapshot() : ledger.portfolio;
     return decisionOf(
       [],
-      haltPersisted,
+      halted(portfolio),
       ledger,
       observation.reason ?? "position data unavailable; refusing to trade on unknown exposure",
+      [],
+      portfolio,
     );
   }
 
-  const positions = positionsBySymbol(observation);
-  const quotes = new Map(observation.quotes.map((quote) => [quote.symbol, quote]));
-
+  // A BitNode reset is detected before the access early-return: every tier,
+  // including none/wse, must emit a fresh baseline so the previous BitNode's
+  // startValue/realizedPnl/halt cannot survive.
   // Without TIX there is no market to read. Without forecasts there is no
   // signal. Never trade blind; still track the portfolio baseline once TIX
   // access exists so a later 4S purchase starts from the right value.
@@ -498,11 +518,11 @@ export function decideStocks(
       observation.access === "tix"
         ? evaluatePortfolio(observation, config, ledger, positions, quotes, [], 0, options)
         : reset
-          ? undefined
+          ? resetSnapshot()
           : ledger.portfolio;
     return decisionOf(
       [],
-      portfolio !== undefined && portfolio.haltedAt !== null,
+      halted(portfolio),
       ledger,
       observation.reason ?? "no 4S TIX API access; no forecast available",
       [],
@@ -512,20 +532,19 @@ export function decideStocks(
 
   // Exits first: closing exposure must never wait for costs, capital or the
   // halt. The realized P&L of these exits feeds the halt in the same cycle.
-  const plannedExits = planExits(config, ledger, positions, quotes);
-  const realizedDelta = plannedExits.reduce((sum, exit) => sum + exit.realizedPnl, 0);
+  const exitActions = planExits(config, ledger, positions, quotes);
+  const realizedDelta = exitActions.reduce((sum, exit) => sum + exit.realizedPnl, 0);
   const portfolio = evaluatePortfolio(
     observation,
     config,
     ledger,
     positions,
     quotes,
-    plannedExits,
+    exitActions,
     realizedDelta,
     options,
   );
-  const halted = portfolio !== undefined && portfolio.haltedAt !== null;
-  const exitActions = plannedExits.map((exit) => exit.action);
+  const isHalted = halted(portfolio);
   const exitSummary = `exits ${exitActions.length}`;
 
   // Unknown cost data means the *entry* size cannot be trusted; exits are
@@ -533,7 +552,7 @@ export function decideStocks(
   if (!observation.costsValid) {
     return decisionOf(
       exitActions,
-      halted,
+      isHalted,
       ledger,
       observation.reason ?? "stock costs unavailable; refusing to size orders",
       [],
@@ -544,7 +563,7 @@ export function decideStocks(
   if (!Number.isFinite(commission) || commission < 0) {
     return decisionOf(
       exitActions,
-      halted,
+      isHalted,
       ledger,
       `invalid stock commission (${commission}); refusing to size orders`,
       [],
@@ -554,7 +573,7 @@ export function decideStocks(
   if (!Number.isFinite(observation.balance)) {
     return decisionOf(
       exitActions,
-      halted,
+      isHalted,
       ledger,
       `player balance unavailable (${observation.balance}); refusing to size orders`,
       [],
@@ -563,7 +582,7 @@ export function decideStocks(
   }
 
   // Halt only stops new entries; the exits above have already been planned.
-  if (halted) {
+  if (isHalted) {
     return decisionOf(
       exitActions,
       true,

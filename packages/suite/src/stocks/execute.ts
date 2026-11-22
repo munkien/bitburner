@@ -8,9 +8,13 @@
  *
  * P&L is decided by the pure strategy from the observed market price, not from
  * the fill (the game fills at bid/ask while the oracle uses the tick price).
- * The executor therefore adopts `decision.portfolio` only when every planned
- * exit succeeded; a failed exit leaves the previous realised P&L untouched so
- * the next cycle retries instead of double-counting.
+ * Each exit action carries its own realized delta; the executor accrues it
+ * only when that exit actually fills. A refused exit contributes nothing and
+ * its position stays visible, so the next cycle re-plans it. The strategy's
+ * tentative `decision.portfolio` (which assumes every planned exit succeeds) is
+ * adopted only when they did; on a partial failure the ledger is rebuilt from
+ * the persisted P&L plus the exits that succeeded, so a single refusal can
+ * neither discard a real loss nor fabricate one.
  */
 
 import type { Config } from "../config/types.ts";
@@ -69,7 +73,8 @@ export function executeStocks(
   }
 
   let traded = false;
-  let exitFailed = false;
+  let failedExits = 0;
+  let realizedFromExits = 0;
 
   for (const action of decision.actions) {
     switch (action.kind) {
@@ -86,10 +91,12 @@ export function executeStocks(
           error = messageOf(thrown);
         }
         const ok = error === undefined && finitePrice(price);
+        const realizedPnl = Number.isFinite(action.realizedPnl) ? action.realizedPnl : 0;
         if (!ok) {
-          exitFailed = true;
+          failedExits += 1;
         } else {
           traded = true;
+          realizedFromExits += realizedPnl;
         }
         const detail = ok
           ? `sold ${action.shares} ${action.symbol} at ${price} (${action.reason})`
@@ -101,9 +108,11 @@ export function executeStocks(
           ok,
           detail,
         });
+        // C3: symbol, side, shares, price and the reason for every exit.
         logs.push(
-          `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
-            `price=${ok ? price : "unfilled"} reserve=${reserve} reason=${action.reason}`,
+          `stocks: exit symbol=${action.symbol} side=${action.kind} shares=${action.shares} ` +
+            `price=${ok ? price : "unfilled"} cap=${config.stocks.maxFraction} ` +
+            `reserve=${reserve} balance=${cash} reason=${action.reason}`,
         );
         break;
       }
@@ -162,7 +171,27 @@ export function executeStocks(
     }
   }
 
-  const portfolio = exitFailed ? ledger.portfolio : (decision.portfolio ?? ledger.portfolio);
+  // Per-exit accounting: with no refused exit the strategy's tentative state is
+  // exact. With one or more refusals, keep the persisted baseline and add only
+  // the deltas that actually filled; the unexecuted position remains in the
+  // next observation and is retried, and the halt is re-evaluated from the
+  // persisted realized P&L at the start of that next cycle.
+  const previous = ledger.portfolio;
+  let portfolio: StocksLedger["portfolio"];
+  if (decision.portfolio === undefined) {
+    portfolio = previous;
+  } else if (failedExits === 0) {
+    portfolio = decision.portfolio;
+  } else {
+    const baseRealized =
+      previous !== undefined && Number.isFinite(previous.realizedPnl) ? previous.realizedPnl : 0;
+    portfolio = {
+      startValue: previous?.startValue ?? decision.portfolio.startValue,
+      realizedPnl: baseRealized + realizedFromExits,
+      haltedAt: previous?.haltedAt ?? null,
+    };
+  }
+
   const nextLedger: StocksLedger = {
     ...ledger,
     ...(portfolio === undefined ? {} : { portfolio }),
