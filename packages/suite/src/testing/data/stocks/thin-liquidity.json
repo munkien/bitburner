@@ -1,0 +1,18 @@
+{
+  "name": "thin-liquidity",
+  "description": "One viable long candidate with maxShares 100. Proves the order is clipped to getMaxShares with no error.",
+  "access": "4s",
+  "balance": 100000000000,
+  "reserve": 1000000000,
+  "shortsAvailable": false,
+  "orderBookAvailable": false,
+  "positions": {},
+  "symbols": {
+    "ECP": {
+      "ticks": [
+        { "price": 10, "ask": 10, "bid": 9.98, "forecast": 0.8, "maxShares": 100 },
+        { "price": 10, "ask": 10, "bid": 9.98, "forecast": 0.8, "maxShares": 100 }
+      ]
+    }
+  }
+}

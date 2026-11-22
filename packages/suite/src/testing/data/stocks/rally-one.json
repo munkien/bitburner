@@ -1,0 +1,18 @@
+{
+  "name": "rally-one",
+  "description": "One viable long candidate. Proves capFraction = 1 and that the position may take all allocatable capital.",
+  "access": "4s",
+  "balance": 100000000000,
+  "reserve": 1000000000,
+  "shortsAvailable": false,
+  "orderBookAvailable": false,
+  "positions": {},
+  "symbols": {
+    "ECP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.8, "maxShares": 20000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.8, "maxShares": 20000000000 }
+      ]
+    }
+  }
+}

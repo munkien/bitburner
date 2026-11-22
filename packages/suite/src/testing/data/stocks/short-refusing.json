@@ -1,0 +1,24 @@
+{
+  "name": "short-refusing",
+  "description": "A negative-edge symbol while the game refuses shorts (BN1 / no SF8 L2) and a positive-edge symbol. Proves the one-probe durable fallback and that longs keep trading.",
+  "access": "4s",
+  "balance": 100000000000,
+  "reserve": 1000000000,
+  "shortsAvailable": false,
+  "orderBookAvailable": false,
+  "positions": {},
+  "symbols": {
+    "ECP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.2, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.2, "maxShares": 5000000000 }
+      ]
+    },
+    "MGCP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.8, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.8, "maxShares": 5000000000 }
+      ]
+    }
+  }
+}

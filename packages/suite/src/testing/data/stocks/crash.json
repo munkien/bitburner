@@ -1,0 +1,22 @@
+{
+  "name": "crash",
+  "description": "Pre-existing long crashes 10 -> 7 in one update, with no other viable symbol. Proves the per-position loss exit fires, the $3b realized loss accrues, and the portfolio halt trips at 20% of the $15b startValue.",
+  "access": "4s",
+  "balance": 5000000000,
+  "reserve": 1000000000,
+  "shortsAvailable": false,
+  "orderBookAvailable": false,
+  "portfolioStartValue": 15000000000,
+  "positions": {
+    "ECP": { "longShares": 1000000000, "longAvgPrice": 10, "shortShares": 0, "shortAvgPrice": 0 }
+  },
+  "symbols": {
+    "ECP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.55, "maxShares": 20000000000 },
+        { "price": 7, "ask": 7.01, "bid": 6.99, "forecast": 0.2, "maxShares": 20000000000 },
+        { "price": 7, "ask": 7.01, "bid": 6.99, "forecast": 0.2, "maxShares": 20000000000 }
+      ]
+    }
+  }
+}

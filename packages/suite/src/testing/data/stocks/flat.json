@@ -1,0 +1,42 @@
+{
+  "name": "flat",
+  "description": "Five symbols pinned at forecast 0.5 with constant prices. Proves complete inaction: no entries, no exits, no tuning change.",
+  "access": "4s",
+  "balance": 100000000000,
+  "reserve": 1000000000,
+  "shortsAvailable": false,
+  "orderBookAvailable": false,
+  "positions": {},
+  "symbols": {
+    "ECP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 }
+      ]
+    },
+    "MGCP": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 }
+      ]
+    },
+    "FSL": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 }
+      ]
+    },
+    "JGN": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 }
+      ]
+    },
+    "STC": {
+      "ticks": [
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 },
+        { "price": 10, "ask": 10.01, "bid": 9.99, "forecast": 0.5, "maxShares": 5000000000 }
+      ]
+    }
+  }
+}
