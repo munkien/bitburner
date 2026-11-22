@@ -163,18 +163,7 @@ function viableCandidates(
   );
 }
 
-/**
- * Convert a candidate into an integer share count that respects, in order:
- * the per-symbol budget, the remaining symbol capacity, the shared reserve,
- * and the commission. v3.0.1 refuses an oversized order, so this must never
- * emit one and then hope the game clips it.
- */
-function targetShares(
-  candidate: ViableCandidate,
-  budget: number,
-  commission: number,
-  sizingPrice: number,
-): number {
+function affordableShares(budget: number, commission: number, sizingPrice: number): number {
   if (
     !Number.isFinite(budget) ||
     budget <= 0 ||
@@ -189,22 +178,40 @@ function targetShares(
   if (budgetAfterCommission <= 0) {
     return 0;
   }
-  const affordable = Math.floor(budgetAfterCommission / sizingPrice);
+  return Math.max(0, Math.floor(budgetAfterCommission / sizingPrice));
+}
+
+/**
+ * Convert a candidate into an integer share count that respects, in order:
+ * the per-symbol budget, the remaining symbol capacity, the shared reserve,
+ * and the commission. v3.0.1 refuses an oversized order, so this must never
+ * emit one and then hope the game clips it.
+ */
+function targetShares(
+  candidate: ViableCandidate,
+  budget: number,
+  commission: number,
+  sizingPrice: number,
+): number {
+  const affordable = affordableShares(budget, commission, sizingPrice);
   return Math.max(0, Math.min(affordable, candidate.remainingCapacity));
 }
 
+/**
+ * Maker entries are long-only (spec § 7.6): a long `Limit Buy Order` fills at
+ * `price <= limit`, so its cost is bounded by the limit. A short `Limit Buy
+ * Order` fills at `price >= limit`, an unbounded stop-buy that could breach the
+ * reserve between ticks, so shorts always use market `buyShort`.
+ */
 function limitPriceFor(
   candidate: ViableCandidate,
   observation: StockObservation,
   offset: number,
 ): number | null {
-  if (observation.orderBookDisabled) {
+  if (observation.orderBookDisabled || candidate.side !== "long") {
     return null;
   }
-  const price =
-    candidate.side === "long"
-      ? candidate.quote.bid * (1 - offset)
-      : candidate.quote.ask * (1 + offset);
+  const price = candidate.quote.bid * (1 - offset);
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
@@ -666,6 +673,7 @@ export function decideStocks(
     // Size against the worst of the market price and a maker limit so neither
     // the per-symbol cap nor the reserve can be breached by a fill.
     const sizingPrice = limitPrice === null ? marketPrice : Math.max(marketPrice, limitPrice);
+    const affordable = affordableShares(budget, commission, sizingPrice);
     const shares = targetShares(candidate, budget, commission, sizingPrice);
     if (shares <= 0) {
       notes.push({
@@ -673,6 +681,16 @@ export function decideStocks(
         reason: `target rounds to zero shares at ${sizingPrice} (budget ${budget})`,
       });
       continue;
+    }
+    // Name the capacity clamp even when the order still goes out: the S9
+    // thin-liquidity acceptance observes this getMaxShares sizing line.
+    if (affordable > candidate.remainingCapacity) {
+      notes.push({
+        symbol,
+        reason:
+          `sized to getMaxShares capacity ${candidate.remainingCapacity} shares ` +
+          `(budget ${budget} allowed ${affordable})`,
+      });
     }
     const estimatedCost = shares * sizingPrice + commission;
     remainingCapital = Math.max(0, remainingCapital - estimatedCost);

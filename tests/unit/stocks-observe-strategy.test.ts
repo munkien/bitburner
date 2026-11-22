@@ -451,7 +451,7 @@ describe("decideStocks allocation", () => {
     expect(entries(decision.actions).map((action) => action.symbol)).toEqual(["BBB", "AAA", "CCC"]);
   });
 
-  it("emits maker limit entries when the order book is usable", () => {
+  it("emits maker limit entries for longs only when the order book is usable", () => {
     const long = decideStocks(
       observation({ orderBookDisabled: false, quotes: [quote({ bid: 9.99, ask: ASK })] }),
       stockConfig(),
@@ -459,6 +459,7 @@ describe("decideStocks allocation", () => {
     );
     expect(entries(long.actions)[0]?.limitPrice).toBeCloseTo(9.99 * (1 - 0.002), 10);
 
+    // A short limit buy is an unbounded stop-buy: shorts are always market.
     const short = decideStocks(
       observation({
         orderBookDisabled: false,
@@ -467,7 +468,7 @@ describe("decideStocks allocation", () => {
       stockConfig(),
       ledger(),
     );
-    expect(entries(short.actions)[0]?.limitPrice).toBeCloseTo(ASK * (1 + 0.002), 10);
+    expect(entries(short.actions)[0]?.limitPrice).toBeNull();
   });
 });
 
@@ -598,7 +599,7 @@ describe("decideStocks |V|, clamps and commission guards", () => {
     expect(tuned(0.5699).actions).toEqual([]);
   });
 
-  it("uses the configured limitOffsetFraction for maker entries", () => {
+  it("uses the configured limitOffsetFraction for long maker entries", () => {
     const long = decideStocks(
       observation({ orderBookDisabled: false, quotes: [quote({ bid: 9.99, ask: ASK })] }),
       stockConfig({ limitOffsetFraction: 0.01 }),
@@ -614,7 +615,7 @@ describe("decideStocks |V|, clamps and commission guards", () => {
       stockConfig({ limitOffsetFraction: 0.01 }),
       ledger(),
     );
-    expect(entries(short.actions)[0]?.limitPrice).toBeCloseTo(ASK * 1.01, 10);
+    expect(entries(short.actions)[0]?.limitPrice).toBeNull();
   });
 
   it("refuses a NaN commission instead of emitting NaN shares", () => {

@@ -5,8 +5,10 @@
  *
  * - Exits are always market orders (closing exposure must never wait for a
  *   fill), so a refused exit is reported and retried by the next decision.
- * - Entries use the maker-style limit path when the order book is available
- *   and fall back to market orders otherwise.
+ * - Long entries use the maker-style limit path when the order book is
+ *   available and fall back to market orders otherwise. Short entries are
+ *   always market `buyShort` orders: a short limit buy is an unbounded
+ *   stop-buy and could breach the reserve between ticks (spec § 7.6).
  * - Two durable one-probe capabilities are handled here, because a refusal can
  *   only be discovered by calling the game:
  *     * shorts (`buyShort`) refused without BitNode-8 / Source-File 8 L2,
@@ -88,13 +90,11 @@ export interface StockExecutionOptions {
 /** Actions that open exposure; deferred when an exit in the same set failed. */
 type PendingEntry = Extract<StockAction, { kind: "enterLong" | "enterShort" | "placeLimit" }>;
 
-/** The maker entry a limit action describes. */
+/** The maker entry a limit action describes. Long-only (spec § 7.6). */
 interface MakerEntry {
   readonly symbol: string;
   readonly shares: number;
   readonly price: number;
-  readonly long: boolean;
-  readonly type: "Limit Buy Order" | "Limit Sell Order";
 }
 
 interface ProbeRecord {
@@ -418,6 +418,12 @@ export function executeStocks(
   orderBookDisabled = reconciled.orderBookDisabled;
   logs.push(...reconciled.logs);
 
+  // Capacity/sizing notes from the pure strategy (e.g. a getMaxShares clamp).
+  // Logging them keeps a clipped order observable to the acceptance fixture.
+  for (const note of decision.notes ?? []) {
+    logs.push(`stocks: note symbol=${note.symbol} reason=${note.reason}`);
+  }
+
   // Step 2: exits are always market orders and are never blocked by capital,
   // the per-symbol cap, the shared reserve or the portfolio halt.
   for (const action of decision.actions) {
@@ -474,6 +480,26 @@ export function executeStocks(
       }
 
       case "cancelOrder": {
+        // A durably disabled book must never be called again: every game call
+        // would re-trigger the same SF8 L3 refusal. Drop the tracked row and
+        // report the skip instead of probing a capability we already know is
+        // refused.
+        if (orderBookDisabled !== undefined) {
+          openOrders = openOrders.filter((order) => orderKey(order) !== orderKey(action.order));
+          executed.push({
+            action: action.kind,
+            symbol: action.order.symbol,
+            shares: action.order.shares,
+            ok: false,
+            detail: `skipped: order book disabled (${orderBookDisabled.reason})`,
+          });
+          logs.push(
+            `stocks: cancel skipped symbol=${action.order.symbol} side=${action.order.type} ` +
+              `shares=${action.order.shares} price=${action.order.price} ` +
+              `reason=order book disabled (${orderBookDisabled.reason})`,
+          );
+          break;
+        }
         let cancelled = false;
         let error: string | undefined;
         try {
@@ -493,6 +519,7 @@ export function executeStocks(
           if (openOrders.length > 0) {
             openOrders = [];
           }
+          persistBestEffort(snapshot());
           logs.push(`stocks: order book disabled: ${error}; dropped tracked order(s)`);
         } else {
           openOrders = openOrders.filter((order) => orderKey(order) !== orderKey(action.order));
@@ -560,29 +587,26 @@ export function executeStocks(
   }
 
   /**
-   * Attempt a maker entry. Returns true when the submission was handled
+   * Attempt a long maker entry. Returns true when the submission was handled
    * (placed or refused with a final result); false means the caller should
    * fall back to a market order.
    *
-   * Shorts are only ever submitted here after the market probe proved the
-   * capability (`shortsProbedAt`); the first short entry of a run is always a
-   * market `buyShort`, so a limit book can never open short exposure that the
-   * game would refuse.
+   * Maker entries are long-only: a long `Limit Buy Order` fills at
+   * `price <= limit`, so the reservation bounds its cost. A short limit buy is
+   * an unbounded stop-buy and could breach the reserve between ticks, so every
+   * short entry is executed as a market `buyShort` instead (spec § 7.6).
    */
   const tryMakerEntry = (action: PendingEntry, entry: MakerEntry, capFraction: number): boolean => {
     if (orderBookDisabled !== undefined) {
       return false;
     }
-    if (!entry.long && (shortsDisabled !== undefined || shortsProbedAt === undefined)) {
-      return false;
-    }
-    const position: PositionType = entry.long ? "L" : "S";
-    const side = `limit-${entry.long ? "long" : "short"}`;
+    const position: PositionType = "L";
+    const side = "limit-long";
     const order: OpenOrder = {
       symbol: entry.symbol,
       shares: entry.shares,
       price: entry.price,
-      type: entry.type,
+      type: "Limit Buy Order",
       position,
       submittedAt: now,
     };
@@ -669,13 +693,12 @@ export function executeStocks(
 
     submittedOrders.push(order);
     pendingNotional += orderCost;
-    const limitSide = entry.type === "Limit Sell Order" ? "sell" : entry.long ? "buy" : "short";
     executed.push({
       action: action.kind,
       symbol: entry.symbol,
       shares: entry.shares,
       ok: true,
-      detail: `limit ${limitSide} ${entry.shares} ${entry.symbol} @ ${entry.price}`,
+      detail: `limit buy ${entry.shares} ${entry.symbol} @ ${entry.price}`,
     });
     // C3: symbol, side, shares, price, expected edge, applied cap, reserve.
     logs.push(
@@ -844,35 +867,21 @@ export function executeStocks(
           );
           continue;
         }
-        // A strategy-supplied order is submitted exactly as specified. A short
-        // submission is impossible before the shorts capability is proven: the
-        // first short entry is always a market probe (see tryMakerEntry).
-        if (order.position === "S" && shortsDisabled !== undefined) {
+        // Maker entries are long-only (spec § 7.6). A short submission is
+        // never valid: shorts are always market `buyShort` orders, so a
+        // short resting order is refused rather than placed.
+        if (order.position !== "L" || order.type !== "Limit Buy Order") {
           executed.push({
             action: action.kind,
             symbol: order.symbol,
             shares: order.shares,
             ok: false,
-            detail: `shorts disabled: ${shortsDisabled.reason}`,
+            detail: "refused: maker entries are long-only (shorts are market orders)",
           });
           logs.push(
-            `stocks: placeLimit symbol=${order.symbol} side=limit-short ` +
-              `shares=${order.shares} reason=shorts disabled (${shortsDisabled.reason})`,
-          );
-          continue;
-        }
-        if (order.position === "S" && shortsProbedAt === undefined) {
-          executed.push({
-            action: action.kind,
-            symbol: order.symbol,
-            shares: order.shares,
-            ok: false,
-            detail: "refused: a short maker requires a successful market probe first",
-          });
-          logs.push(
-            `stocks: placeLimit symbol=${order.symbol} side=limit-short ` +
+            `stocks: placeLimit refused symbol=${order.symbol} side=limit-${order.position} ` +
               `shares=${order.shares} price=${order.price} ` +
-              `reason=no successful buyShort probe yet`,
+              "reason=maker entries are long-only; shorts use buyShort",
           );
           continue;
         }
@@ -880,10 +889,10 @@ export function executeStocks(
           symbol: order.symbol,
           shares: order.shares,
           price: order.price,
-          long: order.position === "L",
-          type: order.type,
         };
-        if (!tryMakerEntry(action, entry, config.stocks.maxFraction)) {
+        // Log the applied capFraction carried by the action, never the
+        // configured `maxFraction` ceiling.
+        if (!tryMakerEntry(action, entry, action.capFraction)) {
           executed.push({
             action: action.kind,
             symbol: order.symbol,
@@ -897,14 +906,11 @@ export function executeStocks(
 
       const long = action.kind === "enterLong";
       const limitPrice = action.limitPrice;
+      // Maker entries are long-only (spec § 7.6): a long limit buy's cost is
+      // bounded by its limit, so the reserve holds through the fill. Shorts
+      // always take the market path below.
       const makerPossible =
-        orderBookDisabled === undefined &&
-        limitPrice !== null &&
-        finitePrice(limitPrice) &&
-        // A short maker entry first needs the shorts capability proven by a
-        // market `buyShort` probe. A working limit book says nothing about the
-        // SF8 L2 gate, so shorts are market-only until the probe succeeds.
-        (long || (shortsDisabled === undefined && shortsProbedAt !== undefined));
+        long && orderBookDisabled === undefined && limitPrice !== null && finitePrice(limitPrice);
       if (makerPossible && limitPrice !== null) {
         // One pending maker per symbol and side: the strategy re-emits the same
         // target every update, so submitting again would stack duplicate fills
@@ -914,7 +920,7 @@ export function executeStocks(
           (order) =>
             order.symbol === action.symbol &&
             order.type === "Limit Buy Order" &&
-            order.position === (long ? "L" : "S"),
+            order.position === "L",
         );
         if (pending) {
           executed.push({
@@ -936,8 +942,6 @@ export function executeStocks(
             symbol: action.symbol,
             shares: action.shares,
             price: limitPrice,
-            long,
-            type: "Limit Buy Order",
           },
           action.capFraction,
         );

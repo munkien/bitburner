@@ -124,7 +124,11 @@ export type StockAction =
       readonly kind: "enterLong" | "enterShort";
       readonly symbol: string;
       readonly shares: number;
-      /** Maker entry price when the order book is available; null means market. */
+      /**
+       * Maker entry price when the order book is available; null means market.
+       * Long entries only: a short `Limit Buy Order` is a stop-buy whose fill
+       * price is unbounded above, so shorts are always market orders (spec § 7.6).
+       */
       readonly limitPrice: number | null;
       /**
        * The capFraction the strategy applied to size this entry (1 when the
@@ -146,7 +150,16 @@ export type StockAction =
        */
       readonly realizedPnl: number;
     }
-  | { readonly kind: "placeLimit"; readonly order: OpenOrder }
+  | {
+      readonly kind: "placeLimit";
+      readonly order: OpenOrder;
+      /**
+       * The capFraction the strategy applied when sizing the maker entry.
+       * Carried so the C3 line logs the applied cap, never the configured
+       * `maxFraction` ceiling.
+       */
+      readonly capFraction: number;
+    }
   | { readonly kind: "cancelOrder"; readonly order: OpenOrder; readonly reason: string }
   | { readonly kind: "buyAccess"; readonly tier: Exclude<AccessTier, "none"> };
 
@@ -209,10 +222,10 @@ export interface StocksLedger {
   readonly shortsDisabled?: { readonly reason: string; readonly at: number };
   readonly orderBookDisabled?: { readonly reason: string; readonly at: number };
   /**
-   * When the first `buyShort` of this run succeeded. Until it is set, a short
-   * entry is always executed as a market `buyShort` probe; only after that may
-   * a short entry use the maker limit path. A refusal sets `shortsDisabled`
-   * instead, so the capability is probed exactly once.
+   * When the first `buyShort` of this run succeeded. The first short entry is
+   * always the market order probe; every later short entry is a market order
+   * too (a short limit buy is an unbounded stop-buy, spec § 7.6). A refusal
+   * sets `shortsDisabled` instead, so the capability is probed exactly once.
    */
   readonly shortsProbedAt?: number;
   readonly portfolio?: {
