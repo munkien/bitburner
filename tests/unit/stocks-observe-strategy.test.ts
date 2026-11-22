@@ -99,17 +99,26 @@ function quotesFor(count: number, overrides: Partial<StockQuote> = {}): StockQuo
   );
 }
 
-/** Observe through a fake market with one capability method deliberately broken. */
-function observeBroken(name: string, patch: Partial<StockPort>): StockObservation {
+/**
+ * Observe through a fake market with one capability method deliberately
+ * broken. `patch` may be a function so a read can fail for one symbol only
+ * (the real per-symbol failure mode this suite cares about).
+ */
+function observeBroken(
+  name: string,
+  patch: Partial<StockPort> | ((market: StockPort) => Partial<StockPort>),
+  fixtureOverrides: Partial<StockFixture> = {},
+): StockObservation {
   const base = loadBn1Fixture("fresh");
   const handle = createFakeNs({
     fixture: {
       ...base,
       player: { ...base.player, money: START_BALANCE },
-      stock: loadStockFixture(name),
+      stock: { ...loadStockFixture(name), ...fixtureOverrides },
     },
   });
-  const stock = { ...handle.stock, ...patch } as StockPort;
+  const broken = typeof patch === "function" ? patch(handle.stock) : patch;
+  const stock = { ...handle.stock, ...broken } as StockPort;
   return observeStocks({ stock, getPlayer: handle.ns.getPlayer }, { now: 1_000 });
 }
 
@@ -136,6 +145,7 @@ function observation(overrides: Partial<StockObservation> = {}): StockObservatio
       commission: COMMISSION,
     },
     costsValid: true,
+    positionsValid: true,
     quotes: [quote()],
     positions: [],
     shortsDisabled: false,
@@ -281,7 +291,12 @@ describe("observeStocks", () => {
     });
 
     expect(observation.access).toBe("4s");
-    expect(observation.quotes).toEqual([]);
+    // The quote stays visible (so the symbol is still counted in |V|) but its
+    // unreadable forecast leaves it non-viable: it can never enter an order.
+    expect(observation.quotes).toHaveLength(1);
+    expect(observation.quotes[0]?.symbol).toBe("ECP");
+    expect(observation.quotes[0]?.forecast).toBeNull();
+    expect(observation.positionsValid).toBe(true);
     expect(observation.reason).toMatch(/forecast \(forecast boom\)/);
 
     const decision = decideStocks(observation, stockConfig(), ledger());
@@ -747,3 +762,291 @@ describe("decideStocks guards and tuning lookup", () => {
     expect(first.actions.length).toBeGreaterThan(0);
   });
 });
+
+/**
+ * Round-3 regressions.
+ *
+ * The product rule under test: |V| is signal-only, positions are observed
+ * independently of quote reads, and unknown exposure is never traded. Oracles
+ * are recomputed from the pinned formulas (spec § 7.2/§ 7.3), never compared
+ * against implementation output.
+ */
+describe("signal-only |V| and exposure-safe observation", () => {
+  it("excludes a maxShares:0 candidate from |V| so the single viable symbol keeps capFraction 1", () => {
+    const decision = decideStocks(
+      observation({
+        quotes: [
+          quote({ symbol: "AAA", forecast: 0.8, ask: ASK, maxShares: 20_000_000_000 }),
+          quote({ symbol: "BBB", forecast: 0.8, ask: ASK, maxShares: 0 }),
+        ],
+        positions: [],
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // maxShares 0 is explicit in V's definition (spec § 7.2), so |V| = 1.
+    const expectedShares = Math.floor((ALLOCATABLE - COMMISSION) / ASK);
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+    ]);
+    expect(expectedShares).toBe(floorOfFullAllocatable());
+    expect(decision.reason).toMatch(/capFraction 1/);
+  });
+
+  it("keeps a zero-ask candidate in |V| and never emits a zero-price order", () => {
+    const decision = decideStocks(
+      observation({
+        quotes: [
+          quote({ symbol: "AAA", forecast: 0.8, ask: ASK }),
+          quote({ symbol: "BBB", forecast: 0.8, ask: 0 }),
+        ],
+        positions: [],
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // Both symbols are signal-viable (|V| = 2), so the capFraction is 1/2.
+    // The zero-ask symbol is not orderable and gets a note; the valid symbol
+    // receives its equal-weight budget and no order is priced at 0.
+    const perSymbolBudget = 0.5 * ALLOCATABLE;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+    ]);
+    for (const action of entries(decision.actions)) {
+      expect(action.shares).toBeGreaterThan(0);
+    }
+    expect(decision.notes).toEqual([
+      { symbol: "BBB", reason: expect.stringMatching(/no usable ask/) },
+    ]);
+  });
+
+  it("keeps a zero-bid short candidate in |V| without emitting a zero-price order", () => {
+    const decision = decideStocks(
+      observation({
+        quotes: [
+          quote({ symbol: "AAA", forecast: 0.8, ask: ASK }),
+          quote({ symbol: "BBB", forecast: 0.2, bid: 0 }),
+        ],
+        positions: [],
+        shortsDisabled: false,
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // |V| = 2 (one long, one short): the long gets 1/2 of allocatable and the
+    // short candidate is noted as unorderable, never priced at 0.
+    const perSymbolBudget = 0.5 * ALLOCATABLE;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+    ]);
+    expect(decision.notes).toEqual([
+      { symbol: "BBB", reason: expect.stringMatching(/no usable bid/) },
+    ]);
+  });
+
+  it("five signal-viable quotes with four zero asks keep |V| = 5 and cap each entry at 1/5", () => {
+    const decision = decideStocks(
+      observation({
+        quotes: [
+          quote({ symbol: "AAA", forecast: 0.8, ask: ASK }),
+          quote({ symbol: "BBB", forecast: 0.8, ask: 0 }),
+          quote({ symbol: "CCC", forecast: 0.8, ask: 0 }),
+          quote({ symbol: "DDD", forecast: 0.8, ask: 0 }),
+          quote({ symbol: "EEE", forecast: 0.8, ask: 0 }),
+        ],
+        positions: [],
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    // The bug: dropping the four zero-ask quotes left |V| = 1 and a ~$99b order.
+    // Signal-only V keeps |V| = 5, so the one orderable symbol gets 0.2.
+    const perSymbolBudget = 0.2 * ALLOCATABLE;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    expect(decision.reason).toMatch(/capFraction 0\.2/);
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+    ]);
+    expect(expectedShares).toBeLessThan(floorOfFullAllocatable());
+    expect(decision.notes?.map((note) => note.symbol)).toEqual(["BBB", "CCC", "DDD", "EEE"]);
+    expect(decision.notes?.every((note) => /no usable ask/.test(note.reason))).toBe(true);
+  });
+
+  it("observes a short position without swapping shortShares and shortAvgPrice", () => {
+    const observed = observeBroken(
+      "rally-one",
+      {},
+      {
+        positions: {
+          ECP: {
+            longShares: 0,
+            longAvgPrice: 0,
+            shortShares: 4_000_000_000,
+            shortAvgPrice: 12.5,
+          },
+        },
+      },
+    );
+
+    expect(observed.positionsValid).toBe(true);
+    expect(observed.positions).toEqual([
+      {
+        symbol: "ECP",
+        longShares: 0,
+        longAvgPrice: 0,
+        shortShares: 4_000_000_000,
+        shortAvgPrice: 12.5,
+      },
+    ]);
+  });
+
+  it("counts open short exposure as committed capital and sizes from the reduced allocatable", () => {
+    const shortShares = 4_000_000_000;
+    const decision = decideStocks(
+      observation({
+        quotes: [quote({ maxShares: 20_000_000_000 })],
+        positions: [position({ shortShares, shortAvgPrice: 10 })],
+      }),
+      stockConfig(),
+      ledger(),
+    );
+
+    const committed = shortShares * 10;
+    const allocatable = ALLOCATABLE - committed;
+    const expectedShares = Math.floor((allocatable - COMMISSION) / ASK);
+    expect(entries(decision.actions)).toEqual([
+      { kind: "enterLong", symbol: "ECP", shares: expectedShares, limitPrice: null },
+    ]);
+    expect(expectedShares).toBeLessThan(floorOfFullAllocatable());
+    const cost = expectedShares * ASK + COMMISSION;
+    expect(START_BALANCE - cost).toBeGreaterThanOrEqual(RESERVE);
+  });
+
+  it("keeps a position visible when its quote read fails and does not over-allocate the rest", () => {
+    const longShares = 4_000_000_000;
+    const observed = observeBroken(
+      "rally-five",
+      (market) => ({
+        getAskPrice: (symbol: string) => {
+          if (symbol === "ECP") {
+            throw new Error("ask boom");
+          }
+          return market.getAskPrice(symbol);
+        },
+      }),
+      {
+        positions: {
+          ECP: { longShares, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
+        },
+      },
+    );
+
+    // The failed ask must not hide the position: exposure stays observable.
+    expect(observed.positionsValid).toBe(true);
+    expect(observed.positions).toEqual([
+      { symbol: "ECP", longShares, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
+    ]);
+    expect(observed.reason).toMatch(/ECP: ask \(ask boom\)/);
+
+    const decision = decideStocks(observed, stockConfig(), ledger());
+    // ECP is signal-viable (its price/forecast read fine) but not orderable,
+    // so |V| stays 5 and every other symbol is capped at 1/5 of the reduced
+    // allocatable: 100b - 1b reserve - 40b committed = 59b -> 11.8b each.
+    const committed = longShares * 10;
+    const allocatable = START_BALANCE - RESERVE - committed;
+    const perSymbolBudget = allocatable / 5;
+    const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
+    expect(decision.reason).toMatch(/capFraction 0\.2/);
+    expect(entries(decision.actions)).toHaveLength(4);
+    for (const action of entries(decision.actions)) {
+      expect(action.symbol).not.toBe("ECP");
+      expect(action.shares).toBe(expectedShares);
+    }
+    expect(decision.notes).toEqual([
+      { symbol: "ECP", reason: expect.stringMatching(/no usable ask/) },
+    ]);
+    const committedByOrders = entries(decision.actions).reduce(
+      (sum, action) => sum + action.shares * ASK + COMMISSION,
+      0,
+    );
+    expect(committed + committedByOrders).toBeLessThanOrEqual(ALLOCATABLE);
+    expect(START_BALANCE - committedByOrders).toBeGreaterThanOrEqual(RESERVE);
+  });
+
+  it("still counts a held position when its forecast read fails (symbol non-viable)", () => {
+    const longShares = 4_000_000_000;
+    const observed = observeBroken(
+      "rally-five",
+      (market) => ({
+        getForecast: (symbol: string) => {
+          if (symbol === "ECP") {
+            throw new Error("forecast boom");
+          }
+          return market.getForecast(symbol);
+        },
+      }),
+      {
+        positions: {
+          ECP: { longShares, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
+        },
+      },
+    );
+
+    expect(observed.positionsValid).toBe(true);
+    expect(observed.positions).toEqual([
+      { symbol: "ECP", longShares, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
+    ]);
+    expect(observed.reason).toMatch(/ECP: forecast \(forecast boom\)/);
+
+    const decision = decideStocks(observed, stockConfig(), ledger());
+    // ECP has no signal, so |V| = 4 and each survivor gets 1/4 of the reduced
+    // allocatable (59b / 4), never the uncommitted 99b.
+    const committed = longShares * 10;
+    const allocatable = START_BALANCE - RESERVE - committed;
+    const expectedShares = Math.floor((allocatable / 4 - COMMISSION) / ASK);
+    expect(decision.reason).toMatch(/capFraction 0\.25/);
+    expect(entries(decision.actions)).toHaveLength(4);
+    for (const action of entries(decision.actions)) {
+      expect(action.shares).toBe(expectedShares);
+    }
+  });
+
+  it("refuses all actions when a position read fails, even with other symbols readable", () => {
+    const observed = observeBroken("rally-five", {
+      getPosition: () => {
+        throw new Error("position boom");
+      },
+    });
+
+    expect(observed.positionsValid).toBe(false);
+    expect(observed.reason).toMatch(/position boom/);
+
+    const decision = decideStocks(observed, stockConfig(), ledger());
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/position boom/);
+  });
+
+  it("refuses all actions when the symbol list is unavailable", () => {
+    const observed = observeBroken("rally-one", {
+      getSymbols: () => {
+        throw new Error("symbols boom");
+      },
+    });
+
+    expect(observed.positionsValid).toBe(false);
+    const decision = decideStocks(observed, stockConfig(), ledger());
+    expect(decision.actions).toEqual([]);
+    expect(decision.reason).toMatch(/symbol list unavailable/);
+  });
+});
+
+/** Oracle for the capFraction = 1 case, recomputed from the spec formula. */
+function floorOfFullAllocatable(): number {
+  return Math.floor((ALLOCATABLE - COMMISSION) / ASK);
+}

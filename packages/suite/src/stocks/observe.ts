@@ -106,17 +106,53 @@ export function observeStocks(
   const access: AccessTier = hasTix ? (has4S ? "4s" : "tix") : hasWse ? "wse" : "none";
 
   // Quotes and positions need TIX. Without it the module waits: no blind trades.
+  //
+  // Positions are read for EVERY symbol independently of the quote fields. A
+  // failed quote/forecast makes the symbol non-viable for a new entry, but the
+  // exposure it already holds is real: hiding it would overstate allocatable
+  // capital and let the remaining symbols breach the committed-capital cap. A
+  // failed *position* read is different: exposure is unknown, so the whole
+  // observation is marked `positionsValid: false` and the strategy refuses to
+  // trade (Iron Law 7).
   const quotes: StockQuote[] = [];
   const positions: StockPosition[] = [];
+  let positionsValid = true;
   if (hasTix) {
     let symbols: string[] = [];
     try {
       symbols = stock.getSymbols();
     } catch (error) {
+      // Without the symbol list we cannot know any position: exposure unknown.
+      positionsValid = false;
       errors.push(`symbol list unavailable (${messageOf(error)})`);
     }
 
     for (const symbol of symbols) {
+      // 1. Position first and unconditionally for this symbol.
+      try {
+        const [longShares, longAvgPrice, shortShares, shortAvgPrice] = stock.getPosition(symbol);
+        const finite =
+          Number.isFinite(longShares) &&
+          Number.isFinite(longAvgPrice) &&
+          Number.isFinite(shortShares) &&
+          Number.isFinite(shortAvgPrice);
+        if (!finite || longShares < 0 || shortShares < 0) {
+          positionsValid = false;
+          errors.push(
+            `${symbol}: position is not finite/non-negative ` +
+              `(${longShares}, ${longAvgPrice}, ${shortShares}, ${shortAvgPrice})`,
+          );
+        } else if (longShares > 0 || shortShares > 0) {
+          positions.push({ symbol, longShares, longAvgPrice, shortShares, shortAvgPrice });
+        }
+      } catch (error) {
+        positionsValid = false;
+        errors.push(`${symbol}: position (${messageOf(error)})`);
+      }
+
+      // 2. Quote fields, each read independently. A failed field is recorded
+      //    and left unreadable (NaN / 0 / null); the strategy then treats the
+      //    symbol as non-viable or non-orderable without losing its position.
       const symbolErrors: string[] = [];
       const price = readOr(
         () => stock.getPrice(symbol),
@@ -157,39 +193,10 @@ export function observeStocks(
             )
           : null;
 
-      if (!Number.isFinite(price) || !Number.isFinite(ask) || !Number.isFinite(bid)) {
-        if (symbolErrors.length === 0) {
-          symbolErrors.push("quote is not finite");
-        }
-      }
       if (symbolErrors.length > 0) {
         errors.push(`${symbol}: ${symbolErrors.join(", ")}`);
-        continue;
       }
-
       quotes.push({ symbol, price, ask, bid, maxShares, forecast, volatility });
-
-      const position = readOr(
-        () => stock.getPosition(symbol),
-        null,
-        (message) => errors.push(`${symbol}: position (${message})`),
-      );
-      if (position !== null) {
-        const [longShares, longAvgPrice, shortShares, shortAvgPrice] = position;
-        if (
-          Number.isFinite(longShares) &&
-          Number.isFinite(shortShares) &&
-          (longShares > 0 || shortShares > 0)
-        ) {
-          positions.push({
-            symbol,
-            longShares,
-            longAvgPrice,
-            shortShares,
-            shortAvgPrice,
-          });
-        }
-      }
     }
   }
 
@@ -234,6 +241,7 @@ export function observeStocks(
     balance,
     costs,
     costsValid,
+    positionsValid,
     quotes: Object.freeze(quotes),
     positions: Object.freeze(positions),
     shortsDisabled: options.shortsDisabled === true,

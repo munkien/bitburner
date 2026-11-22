@@ -119,13 +119,17 @@ function viableCandidates(
 ): ViableCandidate[] {
   const candidates: ViableCandidate[] = [];
   for (const quote of observation.quotes) {
+    // Spec § 7.2: V is the *signal* filter only — a present forecast,
+    // |edge| >= the tuned threshold, maxShares > 0, price > 0, side permitted.
+    // The execution price (ask/bid) is deliberately NOT part of V: a signal-
+    // viable quote whose book is momentarily zero still counts towards |V|, so
+    // it cannot shrink |V| and silently widen every other symbol's capFraction.
+    // Orderability (finite entry price, remaining capacity) is checked in the
+    // entry pass, where each rejected symbol gets a note.
     if (quote.forecast === null || !Number.isFinite(quote.forecast)) {
       continue;
     }
     const edge = quote.forecast - FORECAST_NEUTRAL;
-    if (edge === 0) {
-      continue;
-    }
     if (!Number.isFinite(quote.price) || quote.price <= 0) {
       continue;
     }
@@ -136,18 +140,14 @@ function viableCandidates(
     if (side === "short" && observation.shortsDisabled) {
       continue;
     }
-    const entryPrice = side === "long" ? quote.ask : quote.bid;
-    if (!Number.isFinite(entryPrice) || entryPrice <= 0) {
-      continue;
-    }
     const threshold = tunedThreshold(quote.symbol, config, ledger);
     if (Math.abs(edge) + EDGE_TOLERANCE < threshold) {
       continue;
     }
     const position = positionFor(positions, quote.symbol);
-    // Spec § 7.2: viability is the signal filter only. Remaining capacity is
-    // *not* part of V (it decides orderability in the entry pass), so a symbol
-    // already at its cap still counts towards |V| and the capFraction split.
+    // Remaining capacity is *not* part of V either (it decides orderability in
+    // the entry pass), so a symbol already at its cap still counts towards |V|
+    // and the capFraction split.
     const room = quote.maxShares - position.longShares - position.shortShares;
     const remainingCapacity = Number.isFinite(room) ? Math.max(0, Math.floor(room)) : 0;
     candidates.push({ quote, edge, side, threshold, remainingCapacity });
@@ -239,6 +239,17 @@ export function decideStocks(
     return decisionOf([], haltPersisted, ledger, "stocks disabled");
   }
 
+  // A failed position read leaves exposure unknown. Never trade on an
+  // incomplete view: no entries and no exits, with the observation's reason.
+  if (!observation.positionsValid) {
+    return decisionOf(
+      [],
+      haltPersisted,
+      ledger,
+      observation.reason ?? "position data unavailable; refusing to trade on unknown exposure",
+    );
+  }
+
   // Without forecasts there is no signal. Never trade blind.
   if (observation.access !== "4s") {
     return decisionOf(
@@ -322,13 +333,22 @@ export function decideStocks(
 
   for (const candidate of candidates) {
     const symbol = candidate.quote.symbol;
+    const marketPrice = candidate.side === "long" ? candidate.quote.ask : candidate.quote.bid;
+    // Orderability, not viability: a signal-viable symbol with no usable
+    // execution price stays in |V| but cannot produce an order.
+    if (!Number.isFinite(marketPrice) || marketPrice <= 0) {
+      notes.push({
+        symbol,
+        reason: `no usable ${candidate.side === "long" ? "ask" : "bid"} (${marketPrice}); not orderable`,
+      });
+      continue;
+    }
     if (candidate.remainingCapacity <= 0) {
       notes.push({ symbol, reason: "at maxShares (remaining 0)" });
       continue;
     }
     const budget = Math.min(perSymbolBudget, remainingCapital);
     const limitPrice = limitPriceFor(candidate, observation, offset);
-    const marketPrice = candidate.side === "long" ? candidate.quote.ask : candidate.quote.bid;
     // Size against the worst of the market price and a maker limit so neither
     // the per-symbol cap nor the reserve can be breached by a fill.
     const sizingPrice = limitPrice === null ? marketPrice : Math.max(marketPrice, limitPrice);

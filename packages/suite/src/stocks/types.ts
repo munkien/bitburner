@@ -88,6 +88,13 @@ export interface StockObservation {
    * (Iron Law 7: unknown state is never silently treated as zero).
    */
   readonly costsValid: boolean;
+  /**
+   * `false` when a position (or the symbol list) could not be read. Exposure is
+   * then unknown: the strategy must return no actions rather than size against
+   * an incomplete view (Iron Law 7). A failed *quote* read only makes its
+   * symbol non-viable; any position it holds is still reported in `positions`.
+   */
+  readonly positionsValid: boolean;
   readonly quotes: readonly StockQuote[];
   readonly positions: readonly StockPosition[];
   /** Durable capability flag: shorts refused by this run's BitNode/SF8 level. */
