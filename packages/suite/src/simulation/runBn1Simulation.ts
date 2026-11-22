@@ -113,7 +113,7 @@ export interface SimulationResult {
   readonly parked: boolean;
   readonly parkedReason: string | null;
   readonly gameBoundary: GameBoundary;
-  /** Number of `singularity.destroyW0r1dD43mN` calls the run made. */
+  /** Number of `singularity.destroyW0r1dD43m0n` calls the run made. */
   readonly singularityDestroyCalls: number;
 }
 
@@ -342,7 +342,7 @@ export async function runBn1Simulation(
       worldDaemonBackdoorInstalled: daemon?.backdoorInstalled ?? false,
     },
     singularityDestroyCalls: fake.calls.filter(
-      (call) => call.method === "singularity.destroyW0r1dD43mN",
+      (call) => call.method === "singularity.destroyW0r1dD43m0n",
     ).length,
   };
 }

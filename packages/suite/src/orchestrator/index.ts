@@ -53,6 +53,7 @@ export type {
   ExecutionResult,
   BatchLauncher,
   BatchLaunchContext,
+  DestroyCommitResult,
   DestroyContext,
   DestroyWorldDaemon,
 } from "./act.ts";

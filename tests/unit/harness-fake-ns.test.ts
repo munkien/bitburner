@@ -280,39 +280,52 @@ describe("fake NS: singularity destruction refusals leave the game boundary unto
     return inspect().servers.find((server) => server.hostname === "w0r1d_d43m0n");
   }
 
-  it("refuses without The Red Pill installed", async () => {
+  it("is a void no-op without The Red Pill installed", () => {
     const { ns, mutate, inspect } = setup();
     mutate.setHacking(3_000);
     mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
 
-    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+    // v3.0.1 returns nothing: an unmet gate logs and returns before enterBitNode.
+    expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
 
     expect(inspect().bitNodeFinished).toBe(false);
     expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
   });
 
-  it("refuses below the hacking floor even with the Red Pill", async () => {
+  it("is a void no-op below the hacking floor even with the Red Pill", () => {
     const { ns, mutate, inspect } = setup();
     mutate.setInstalled(["The Red Pill"]);
     mutate.setHacking(2_999);
     mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
 
-    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+    expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
 
     expect(inspect().bitNodeFinished).toBe(false);
     expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
   });
 
-  it("refuses when the target lacks admin rights even at the level floor", async () => {
+  it("is a void no-op when the target lacks admin rights even at the level floor", () => {
     const { ns, mutate, inspect } = setup();
     mutate.setInstalled(["The Red Pill"]);
     mutate.setHacking(3_000);
     mutate.setServer("w0r1d_d43m0n", { hasAdminRights: false });
 
-    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+    expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
 
     expect(inspect().bitNodeFinished).toBe(false);
     expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
+  });
+
+  it("marks the daemon backdoored and finishes the BitNode when every gate is met", () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setInstalled(["The Red Pill"]);
+    mutate.setHacking(3_000);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
+
+    expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
+
+    expect(inspect().bitNodeFinished).toBe(true);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(true);
   });
 });
 
@@ -321,13 +334,13 @@ describe("fake NS: a fresh BN1 has no Source-File 4", () => {
     return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
   }
 
-  it("throws the singularity-access error instead of returning a falsy default", async () => {
+  it("throws the singularity-access error instead of returning a falsy default", () => {
     const { ns } = freshSetup();
-    expect(() => ns.singularity.getFactionInvitations()).toThrow(/Source-File 4/);
+    expect(() => ns.singularity.checkFactionInvitations()).toThrow(/Source-File 4/);
     expect(() => ns.singularity.joinFaction("CyberSec")).toThrow(/Source-File 4/);
     expect(() => ns.singularity.getUpgradeHomeRamCost()).toThrow(/Source-File 4/);
     expect(() => ns.singularity.getOwnedAugmentations(false)).toThrow(/Source-File 4/);
-    await expect(ns.singularity.destroyW0r1dD43mN(2)).rejects.toThrow(/Source-File 4/);
+    expect(() => ns.singularity.destroyW0r1dD43m0n(2)).toThrow(/Source-File 4/);
   });
 
   it("does not expose owned augmentations through the v3.0.1-absent top-level API", () => {

@@ -6,7 +6,6 @@ import {
   recordAugmentationPurchase,
 } from "../../packages/suite/src/orchestrator/ledger";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
-import type { NsPort } from "../../packages/suite/src/orchestrator/ns";
 import type { Decision } from "../../packages/suite/src/orchestrator/types";
 import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
@@ -410,7 +409,7 @@ describe("orchestrator action executor", () => {
     ).rejects.toThrow(/batch launcher/i);
   });
 
-  it("does not complete or emit an event when the destruction boundary records no backdoor", async () => {
+  it("does not complete or emit an event when the destruction boundary refuses", async () => {
     const { fixture, fake } = setup();
     fake.mutate.setHacking(3_000);
     fake.mutate.setInstalled(["The Red Pill"]);
@@ -418,22 +417,13 @@ describe("orchestrator action executor", () => {
       fake.mutate.setServer(server.hostname, { hasAdminRights: true });
     }
     let destroyCalls = 0;
-    const ns = new Proxy(fake.ns, {
-      get(target, prop, receiver) {
-        if (prop === "singularity") {
-          const singularity = Reflect.get(target, prop, receiver) as NsPort["singularity"];
-          return {
-            ...singularity,
-            destroyW0r1dD43mN: async (): Promise<boolean> => {
-              destroyCalls += 1;
-              return true;
-            },
-          };
-        }
-        return Reflect.get(target, prop, receiver);
+    const executor = createActionExecutor(fake.ns, {
+      config: fixture.config,
+      destroyWorldDaemon: () => {
+        destroyCalls += 1;
+        return { destroyed: false, reason: "the game refused the final hack" };
       },
-    }) as unknown as NsPort;
-    const executor = createActionExecutor(ns, { config: fixture.config });
+    });
     const ledger = createLedger("run", 0);
 
     const result = await executor.execute(
@@ -444,11 +434,10 @@ describe("orchestrator action executor", () => {
       { observation: observe(fake.ns), ledger, now: 12_000 },
     );
 
-    // The API said true, but the game's server object did not record it, so
-    // the guard must refuse: no completion ledger write and no event.
+    // The boundary refused without committing: no completion write and no event.
     expect(destroyCalls).toBe(1);
     expect(result.results[0]?.ok).toBe(false);
-    expect(result.warnings.join(" ")).toMatch(/not marked backdoored/);
+    expect(result.warnings.join(" ")).toMatch(/the game refused the final hack/);
     expect(result.events).toEqual([]);
     expect(result.ledger.bitnodes["1"]).toMatchObject({
       status: "in_progress",
@@ -462,9 +451,10 @@ describe("orchestrator action executor", () => {
     expect(fake.inspect().bitNodeFinished).toBe(false);
   });
 
-  it("persists the ledger before destroying the world daemon and records completion", async () => {
+  it("persists completion before destruction and records it exactly once", async () => {
     const { fixture, fake } = setup();
     const order: string[] = [];
+    let ledgerAtDestroy: string | undefined;
     const ns = new Proxy(fake.ns, {
       get(target, prop, receiver) {
         if (prop === "write") {
@@ -478,7 +468,9 @@ describe("orchestrator action executor", () => {
     });
     const executor = createActionExecutor(ns, {
       config: fixture.config,
-      destroyWorldDaemon: () => {
+      destroyWorldDaemon: (_target, context) => {
+        order.push(`commit:${context.commit().ok}`);
+        ledgerAtDestroy = fake.fs.read(LEDGER_PATH);
         order.push("destroy");
       },
     });
@@ -492,9 +484,16 @@ describe("orchestrator action executor", () => {
       { observation, ledger: createLedger("run", 0), now: 12_000 },
     );
 
-    expect(order[0]).toBe("ledger-write");
-    expect(order).toContain("destroy");
-    expect(order.indexOf("ledger-write")).toBeLessThan(order.indexOf("destroy"));
+    // Engaged write, then the completion write from commit(), then the game.
+    expect(order).toEqual(["ledger-write", "ledger-write", "commit:true", "destroy"]);
+    const persistedAtDestroy = JSON.parse(ledgerAtDestroy ?? "{}") as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(persistedAtDestroy.bitnodes["1"]).toEqual({
+      status: "complete",
+      startedAt: 0,
+      completedAt: 12_000,
+    });
     expect(result.ledger.bitnodes["1"]).toEqual({
       status: "complete",
       startedAt: 0,
@@ -504,6 +503,11 @@ describe("orchestrator action executor", () => {
       "worldDaemonDestroyed",
       "bitnodeCompleted",
     ]);
+    // Calling commit() inside the hook plus the executor's safety call must not
+    // double-write or duplicate milestones.
+    expect(result.ledger.milestones.filter((m) => m.id === "world_daemon_destroyed")).toHaveLength(
+      1,
+    );
     const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
       bitnodes: Record<string, { status: string }>;
     };

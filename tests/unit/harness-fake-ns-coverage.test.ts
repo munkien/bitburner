@@ -34,7 +34,7 @@ describe("fake NS: implemented method coverage", () => {
     }
     const singularity = [
       "getOwnedAugmentations",
-      "getFactionInvitations",
+      "checkFactionInvitations",
       "getFactionRep",
       "getFactionFavor",
       "workForFaction",
@@ -45,7 +45,11 @@ describe("fake NS: implemented method coverage", () => {
       "joinFaction",
       "purchaseAugmentation",
       "installAugmentations",
-      "destroyW0r1dD43mN",
+      "purchaseTor",
+      "purchaseProgram",
+      "getUpgradeHomeRamCost",
+      "upgradeHomeRam",
+      "destroyW0r1dD43m0n",
     ];
     for (const method of singularity) {
       expect(
@@ -53,10 +57,23 @@ describe("fake NS: implemented method coverage", () => {
         `singularity.${method}`,
       ).toBe("function");
     }
+    // The v3.0.1-absent names must be gone from the fake, not silently aliased.
+    const renamedAway = ["getFactionInvitations", "destroyW0r1dD43mN"];
+    for (const method of renamedAway) {
+      expect(method in ns.singularity, `singularity.${method} must not exist`).toBe(false);
+      expect(
+        () =>
+          (ns.singularity as unknown as Record<string, (...args: unknown[]) => unknown>)[method]!(
+            2,
+          ),
+        `singularity.${method} must throw UnmockedNsCall`,
+      ).toThrow(/UnmockedNsCall/);
+    }
     const topLevelGone = [
       "getOwnedAugmentations",
       "getFactionRep",
       "getFactionFavor",
+      "checkFactionInvitations",
       "getFactionInvitations",
       "getAugmentationsFromFaction",
       "getAugmentationRepReq",

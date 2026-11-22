@@ -7,7 +7,7 @@
  *   of claiming a completion it cannot produce.
  * - `sf4`: Source-File 4 unlocks the singularity API, so the production
  *   controller/worker path can run the whole chain through
- *   `singularity.destroyW0r1dD43mN`.
+ *   `singularity.destroyW0r1dD43m0n`.
  *
  * These are state-based and deliberately NOT part of `npm test`; run them with
  * `npm run test:acceptance`. Each test maps to a scenario in

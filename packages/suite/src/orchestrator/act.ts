@@ -37,10 +37,24 @@ export type BatchLauncher = (
   context: BatchLaunchContext,
 ) => Promise<BatchLaunchResult> | BatchLaunchResult;
 
+/** Result of persisting the completion ledger before the irreversible destroy. */
+export interface DestroyCommitResult {
+  readonly ledger: Ledger;
+  readonly ok: boolean;
+}
+
 export interface DestroyContext {
   readonly ns: NsPort;
   readonly observation: Observation;
   readonly now: number;
+  /**
+   * Persist the completion ledger (`world_daemon_destroyed` + `completeBitnode`)
+   * before the irreversible game call. v3.0.1 `destroyW0r1dD43m0n` returns
+   * `void` and resets the run, so there is no post-call write to rely on. The
+   * callback is idempotent: a second call returns the same result and writes
+   * nothing, so the executor can safely ensure completion exactly once.
+   */
+  readonly commit: () => DestroyCommitResult;
 }
 
 /**
@@ -280,23 +294,35 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       };
     }
     const hook = options.destroyWorldDaemon ?? destroyWorldDaemon;
+    let committed: DestroyCommitResult | undefined;
+    const commit = (): DestroyCommitResult => {
+      if (committed !== undefined) {
+        return committed;
+      }
+      const destroyedMark = recordMilestone(engaged, "world_daemon_destroyed", context.now);
+      const completed = completeBitnode(destroyedMark, context.now);
+      committed = { ledger: completed, ok: persistLedger(ns, completed) };
+      return committed;
+    };
     const outcome = await hook(action.target, {
       ns,
       observation: context.observation,
       now: context.now,
+      commit,
     });
     if (outcome !== undefined && !outcome.destroyed) {
       return {
         result: result(action.type, false, outcome.reason, `worlddaemon: ${outcome.reason}`),
-        ledger: engaged,
+        ledger: committed?.ledger ?? engaged,
         events: [],
       };
     }
-    const destroyed = recordMilestone(engaged, "world_daemon_destroyed", context.now);
-    const completed = completeBitnode(destroyed, context.now);
-    const persisted = persistLedger(ns, completed);
+    // The game boundary commits inside the hook before calling the void API. A
+    // custom hook that only signals success still gets exactly one completion
+    // write here; `commit` is idempotent, so the real path does not write twice.
+    const completion = commit();
     return {
-      result: persisted
+      result: completion.ok
         ? result(action.type, true, `destroyed ${action.target}`)
         : result(
             action.type,
@@ -304,7 +330,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
             `destroyed ${action.target}`,
             "BitNode destruction succeeded but the completion ledger write failed",
           ),
-      ledger: completed,
+      ledger: completion.ledger,
       events: [
         { type: "worldDaemonDestroyed", target: action.target, at: context.now },
         { type: "bitnodeCompleted", bitnode: DEFAULT_BITNODE, at: context.now },

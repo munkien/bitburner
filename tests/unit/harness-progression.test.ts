@@ -48,11 +48,11 @@ describe("mock game progression: actions become levels", () => {
 
   it("invites a faction only when its gate is met", () => {
     const fake = setup();
-    expect(fake.ns.singularity.getFactionInvitations()).not.toContain("CyberSec");
+    expect(fake.ns.singularity.checkFactionInvitations()).not.toContain("CyberSec");
 
     fake.mutate.setHacking(50);
 
-    expect(fake.ns.singularity.getFactionInvitations()).toContain("CyberSec");
+    expect(fake.ns.singularity.checkFactionInvitations()).toContain("CyberSec");
   });
 
   it("invites Daedalus only after 30 augmentations, $100b and level 2500", () => {
@@ -66,11 +66,11 @@ describe("mock game progression: actions become levels", () => {
     fake.mutate.setInstalled(first29);
     fake.mutate.setMoney(100_000_000_000);
     fake.mutate.setHacking(2_500);
-    expect(fake.ns.singularity.getFactionInvitations()).not.toContain("Daedalus");
+    expect(fake.ns.singularity.checkFactionInvitations()).not.toContain("Daedalus");
 
     fake.mutate.setInstalled([names[29]!]);
 
-    expect(fake.ns.singularity.getFactionInvitations()).toContain("Daedalus");
+    expect(fake.ns.singularity.checkFactionInvitations()).toContain("Daedalus");
   });
 
   it("install applies the augmentation multiplier and resets money, not ownership", () => {

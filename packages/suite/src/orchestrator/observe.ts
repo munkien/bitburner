@@ -97,9 +97,11 @@ function observePortOpeners(ns: NsPort): string[] {
 }
 
 function observeFactions(ns: NsPort, joined: readonly string[] = []): FactionObservation[] {
-  const invited = new Set(ns.singularity.getFactionInvitations());
+  // v3.0.1 `checkFactionInvitations()` triggers an invitation check and returns
+  // the outstanding invitations; there is no `getFactionInvitations`.
+  const invited = new Set(ns.singularity.checkFactionInvitations());
   const members = new Set(joined);
-  // v3.0.1 splits the state: `getFactionInvitations` returns only unjoined
+  // v3.0.1 splits the state: `checkFactionInvitations` returns only unjoined
   // invitations, while membership lives on `getPlayer().factions`. The decision
   // layer needs both to know whether it must call `joinFaction` first.
   const names = [...new Set([...invited, ...members])].sort((a, b) => a.localeCompare(b));

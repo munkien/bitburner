@@ -11,7 +11,7 @@ const READ_METHODS = new Set([
   "getHackingLevel",
   "singularity.getOwnedAugmentations",
   "fileExists",
-  "singularity.getFactionInvitations",
+  "singularity.checkFactionInvitations",
   "singularity.getFactionRep",
   "singularity.getFactionFavor",
   "singularity.getAugmentationsFromFaction",

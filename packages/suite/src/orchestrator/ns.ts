@@ -69,7 +69,13 @@ export interface SingularityPort {
    * yet installed augmentations.
    */
   getOwnedAugmentations(purchased?: boolean): string[];
-  getFactionInvitations(): string[];
+  /**
+   * v3.0.1 `checkFactionInvitations`: triggers the game's invitation check and
+   * returns the factions whose invite requirements are currently met (an
+   * outstanding, unjoined invitation). There is no `getFactionInvitations` in
+   * v3.0.1.
+   */
+  checkFactionInvitations(): string[];
   getFactionRep(name: string): number;
   getFactionFavor(name: string): number;
   getAugmentationsFromFaction(name: string): string[];
@@ -89,12 +95,14 @@ export interface SingularityPort {
   getUpgradeHomeRamCost(): number;
   upgradeHomeRam(): boolean;
   /**
-   * Destroy the current BitNode. v3.0.1 gates it on The Red Pill, hacking
-   * 3000+, and the singularity access check; on success the game marks
-   * `w0r1d_d43m0n` backdoored and finishes the BitNode. `nextBN` is the
+   * Destroy the current BitNode. v3.0.1
+   * `destroyW0r1dD43m0n(nextBN, callbackScript?, bitNodeOptions?)` returns
+   * `void`: it marks `w0r1d_d43m0n` backdoored and calls `enterBitNode`, which
+   * resets the run and can kill the calling script. Durable completion state
+   * must therefore be written before the call, not after it. `nextBN` is the
    * BitNode to enter afterwards.
    */
-  destroyW0r1dD43mN(nextBN?: number): Promise<boolean>;
+  destroyW0r1dD43m0n(nextBN: number, callbackScript?: string, bitNodeOptions?: unknown): void;
 }
 
 export interface NsPort {

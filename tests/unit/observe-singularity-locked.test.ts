@@ -135,7 +135,7 @@ describe("v3.0.1 singularity namespace", () => {
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const singularity = new Proxy(fake.ns.singularity as object, {
       get(target, prop, receiver) {
-        if (prop === "getFactionInvitations") {
+        if (prop === "checkFactionInvitations") {
           return () => {
             throw new Error("boom");
           };

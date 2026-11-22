@@ -666,16 +666,20 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       recordPurchase("singularity.purchaseProgram", program, price);
       return true;
     },
-    getFactionInvitations: (): string[] => {
-      assertSingularityAccess("getFactionInvitations");
+    // v3.0.1 `checkFactionInvitations()` triggers the game's invitation check
+    // and returns the outstanding, unjoined invitations. There is no
+    // `getFactionInvitations` in v3.0.1.
+    checkFactionInvitations: (): string[] => {
+      assertSingularityAccess("checkFactionInvitations");
       refreshInvites();
       return [...factionState.values()].filter((f) => f.invited && !f.member).map((f) => f.name);
     },
     joinFaction: (name: string): boolean => {
       assertSingularityAccess("joinFaction");
       const f = faction(name);
+      // v3.0.1 returns false (and logs) when the player is already a member.
       if (f.member) {
-        return true;
+        return false;
       }
       if (!f.invited) {
         return false;
@@ -789,22 +793,30 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         launch(callback, HOME, N.one, []);
       }
     },
-    destroyW0r1dD43mN: async (nextBN?: number): Promise<boolean> => {
-      assertSingularityAccess("destroyW0r1dD43mN");
+    // v3.0.1 `destroyW0r1dD43m0n(nextBN, callbackScript?, bitNodeOptions?)`
+    // returns void and calls `enterBitNode`, which resets the run. The fake
+    // records the observable boundary effects (backdoor installed + BitNode
+    // finished) and returns nothing. Unmet requirements are a no-op, exactly
+    // like the game's `return` before `enterBitNode`.
+    destroyW0r1dD43m0n: (
+      nextBN: number,
+      _callbackScript?: string,
+      _bitNodeOptions?: unknown,
+    ): void => {
+      assertSingularityAccess("destroyW0r1dD43m0n");
       if (!installedAugs.includes("The Red Pill")) {
-        return false;
+        return;
       }
       if (player.hacking < N.worldDaemonHackingFloor) {
-        return false;
+        return;
       }
       const daemon = server("w0r1d_d43m0n");
       if (!daemon.hasAdminRights) {
-        return false;
+        return;
       }
       daemon.backdoorInstalled = true;
       bitNodeFinished = true;
-      recordPurchase("singularity.destroyW0r1dD43mN", `BitNode ${nextBN ?? "next"}`, N.zero);
-      return true;
+      recordPurchase("singularity.destroyW0r1dD43m0n", `BitNode ${nextBN}`, N.zero);
     },
   };
 

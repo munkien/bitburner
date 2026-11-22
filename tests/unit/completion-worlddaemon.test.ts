@@ -7,6 +7,13 @@ import {
 } from "../../packages/suite/src/completion/worldDaemon";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
 import type { NsPort } from "../../packages/suite/src/orchestrator/ns";
+import {
+  LEDGER_PATH,
+  createLedger,
+  markBitnodeComplete,
+  persistLedger,
+} from "../../packages/suite/src/orchestrator/ledger";
+import type { DestroyContext } from "../../packages/suite/src/orchestrator/act";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
@@ -37,16 +44,20 @@ function prepare(
   }
 }
 
-function context(fake: FakeNsHandle) {
-  return { ns: fake.ns, observation: observe(fake.ns), now: 1_000 };
+function context(
+  fake: FakeNsHandle,
+  commit: DestroyContext["commit"] = () => ({ ledger: createLedger("run", 1_000), ok: true }),
+  ns: NsPort = fake.ns,
+): DestroyContext {
+  return { ns, observation: observe(fake.ns), now: 1_000, commit };
 }
 
 function destroyedCalls(fake: FakeNsHandle): number {
-  return fake.calls.filter((call) => call.method === "singularity.destroyW0r1dD43mN").length;
+  return fake.calls.filter((call) => call.method === "singularity.destroyW0r1dD43m0n").length;
 }
 
 describe("world daemon destruction", () => {
-  it("calls singularity.destroyW0r1dD43mN and follows the recorded backdoor", async () => {
+  it("calls singularity.destroyW0r1dD43m0n after commit and follows the recorded backdoor", async () => {
     const fake = sf4Fake();
     prepare(fake);
 
@@ -57,6 +68,61 @@ describe("world daemon destruction", () => {
     const daemon = fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON);
     expect(daemon?.backdoorInstalled).toBe(true);
     expect(fake.inspect().bitNodeFinished).toBe(true);
+  });
+
+  it("persists completion through commit before the irreversible game call", async () => {
+    const fake = sf4Fake();
+    prepare(fake);
+    const committedLedger = markBitnodeComplete(createLedger("run", 1_000), "1", 1_000);
+    const commitCallsAtCommit: number[] = [];
+    let commitCalls = 0;
+
+    const outcome = await destroyWorldDaemon(
+      WORLD_DAEMON,
+      context(fake, () => {
+        commitCalls += 1;
+        const ok = persistLedger(fake.ns, committedLedger);
+        commitCallsAtCommit.push(fake.calls.length);
+        return { ledger: committedLedger, ok };
+      }),
+    );
+
+    expect(outcome.destroyed).toBe(true);
+    expect(commitCalls).toBe(1);
+    // The commit happened while no destroy call existed yet, and the very next
+    // recorded call was the void game API.
+    expect(fake.calls.slice(commitCallsAtCommit[0])[0]?.method).toBe(
+      "singularity.destroyW0r1dD43m0n",
+    );
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]).toEqual({
+      status: "complete",
+      startedAt: 1_000,
+      completedAt: 1_000,
+    });
+  });
+
+  it("refuses and does not call the game when the completion write fails", async () => {
+    const fake = sf4Fake();
+    prepare(fake);
+    let commitCalls = 0;
+
+    const outcome = await destroyWorldDaemon(
+      WORLD_DAEMON,
+      context(fake, () => {
+        commitCalls += 1;
+        return { ledger: createLedger("run", 1_000), ok: false };
+      }),
+    );
+
+    expect(outcome.destroyed).toBe(false);
+    expect(outcome.reason).toMatch(/persist the completion ledger/i);
+    expect(commitCalls).toBe(1);
+    expect(destroyedCalls(fake)).toBe(0);
+    expect(fake.inspect().bitNodeFinished).toBe(false);
+    expect(fake.fs.exists(LEDGER_PATH)).toBe(false);
   });
 
   it("refuses below the hacking floor and makes no destruction call", async () => {
@@ -93,44 +159,6 @@ describe("world daemon destruction", () => {
     expect(destroyedCalls(fake)).toBe(0);
   });
 
-  it("refuses when singularity returns true but the game did not mark the target backdoored", async () => {
-    const fake = sf4Fake();
-    prepare(fake);
-    let singularityCalls = 0;
-    // Return `true` without touching the server: a boolean from the API is not
-    // proof the game recorded the destruction, so the post-call re-read must
-    // refuse and the executor must not write completion.
-    const stubNs = new Proxy(fake.ns, {
-      get(target, prop, receiver) {
-        if (prop === "singularity") {
-          const singularity = Reflect.get(target, prop, receiver) as NsPort["singularity"];
-          return {
-            ...singularity,
-            destroyW0r1dD43mN: async (): Promise<boolean> => {
-              singularityCalls += 1;
-              return true;
-            },
-          };
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    }) as NsPort;
-
-    const outcome = await destroyWorldDaemon(WORLD_DAEMON, {
-      ns: stubNs,
-      observation: observe(fake.ns),
-      now: 1_000,
-    });
-
-    expect(outcome.destroyed).toBe(false);
-    expect(outcome.reason).toMatch(/not marked backdoored/);
-    expect(singularityCalls).toBe(1);
-    expect(
-      fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON)?.backdoorInstalled,
-    ).toBe(false);
-    expect(fake.inspect().bitNodeFinished).toBe(false);
-  });
-
   it("refuses when a rooted scan path exists but the target lacks admin rights", async () => {
     const fake = sf4Fake();
     prepare(fake);
@@ -150,23 +178,26 @@ describe("world daemon destruction", () => {
     ).toBe(false);
   });
 
-  it("fails loudly when Source-File 4 is missing in a fresh BN1", async () => {
+  it("refuses without calling the game when singularity is locked in a fresh BN1", async () => {
     const fake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
     prepare(fake);
     // A locked observation cannot see Red Pill state through singularity; seed
-    // it directly so the test reaches the gated destruction call itself.
+    // it directly so the test reaches the singularity-access gate itself.
     const lockedObservation = {
       ...observe(fake.ns),
       installedAugmentations: ["The Red Pill"],
     };
 
-    await expect(
-      destroyWorldDaemon(WORLD_DAEMON, {
-        ns: fake.ns,
-        observation: lockedObservation,
-        now: 1_000,
-      }),
-    ).rejects.toThrow(/Source-File 4/);
+    const outcome = await destroyWorldDaemon(WORLD_DAEMON, {
+      ns: fake.ns,
+      observation: lockedObservation,
+      now: 1_000,
+      commit: () => ({ ledger: createLedger("run", 1_000), ok: true }),
+    });
+
+    expect(outcome.destroyed).toBe(false);
+    expect(outcome.reason).toMatch(/Source-File 4|singularity is locked/i);
+    expect(destroyedCalls(fake)).toBe(0);
     expect(fake.inspect().bitNodeFinished).toBe(false);
   });
 });

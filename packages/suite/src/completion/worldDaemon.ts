@@ -89,13 +89,20 @@ export function findPath(
  * Destroy the BitNode through the game's own boundary.
  *
  * v3.0.1 does not destroy `w0r1d_d43m0n` from a scripted `ns.hack`: only a
- * terminal manual hack, `installBackdoor`, or `singularity.destroyW0r1dD43mN`
- * sets `backdoorInstalled`, which is what `isBitNodeFinished` checks. The suite
- * therefore calls the singularity API and then re-reads the server: a boolean
- * from the call alone is not proof that the game recorded the destruction.
+ * terminal manual hack, `installBackdoor`, or
+ * `singularity.destroyW0r1dD43m0n(nextBN)` sets `backdoorInstalled`, which is
+ * what `isBitNodeFinished` checks.
  *
- * Refuses with `destroyed: false` (so the executor parks) when the Red Pill is
- * missing, the level floor is unmet, or no rooted scan path exists.
+ * `destroyW0r1dD43m0n` returns `void` and calls `enterBitNode`, which resets the
+ * run and can kill this script. Completion is therefore persisted through
+ * `context.commit()` *before* the call; if that write fails the game is never
+ * called, because a reset would otherwise erase an unrecorded victory. There is
+ * no post-call re-read: the game offers no boolean and the script may not
+ * survive to observe the reset.
+ *
+ * Refuses with `destroyed: false` (so the executor parks) when the singularity
+ * API is locked, the Red Pill is missing, the level floor is unmet, or no rooted
+ * scan path exists.
  */
 export async function destroyWorldDaemon(
   target: string,
@@ -114,6 +121,12 @@ export async function destroyWorldDaemon(
       reason: `${RED_PILL} is not installed; refusing to destroy ${target}`,
     };
   }
+  if (!context.observation.singularityAvailable) {
+    return {
+      destroyed: false,
+      reason: `singularity is locked (Source-File 4 required); refusing to destroy ${target}`,
+    };
+  }
   const path = findPath(context.ns, target);
   if (path === null) {
     return {
@@ -129,23 +142,19 @@ export async function destroyWorldDaemon(
     };
   }
   context.ns.print(`[worlddaemon] path ${path.join(" -> ")}; hacking ${level}`);
-  const destroyed = await context.ns.singularity.destroyW0r1dD43mN(gates.nextBitnode);
-  if (!destroyed) {
+  // Ledger-before-irreversible: the game call resets the run and returns
+  // nothing, so the completion record must already be durable here.
+  const committed = context.commit();
+  if (!committed.ok) {
     return {
       destroyed: false,
-      reason: `singularity.destroyW0r1dD43mN(${gates.nextBitnode}) refused for ${target}`,
+      reason: `could not persist the completion ledger; refusing to call singularity.destroyW0r1dD43m0n(${gates.nextBitnode})`,
     };
   }
-  const after = context.ns.getServer(target);
-  if (after.backdoorInstalled !== true) {
-    return {
-      destroyed: false,
-      reason: `singularity.destroyW0r1dD43mN returned true but ${target} is not marked backdoored; the game did not record the destruction`,
-    };
-  }
+  context.ns.singularity.destroyW0r1dD43m0n(gates.nextBitnode);
   return {
     destroyed: true,
-    reason: `destroyed ${target} via singularity.destroyW0r1dD43mN(${gates.nextBitnode}); backdoorInstalled=true`,
+    reason: `destroyed ${target} via singularity.destroyW0r1dD43m0n(${gates.nextBitnode})`,
   };
 }
 

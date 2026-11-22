@@ -35,7 +35,7 @@ Branch: `tenet/2026-11-20-bn1-suite` · Last updated: 2026-11-22
 - Orchestrator: observe → decide → act, phase machine (money → rep → augments → redpill → worlddaemon), ledger with corruption quarantine, watchdog with crash budget, run recorder + `tools/ingest-run.mjs`.
 - Economy: target scoring by potential, HWGW thread sizing with correct finish order, rooting, budgeted purchases.
 - Progression: faction membership lifecycle (join → work → purchase), augmentation planning, ledger-first install, prestige resets (membership/roots/Tor/programs) with home RAM preserved.
-- Completion: Daedalus gate, Red Pill, world-daemon path, `singularity.destroyW0r1dD43mN` with real game-boundary modelling.
+- Completion: Daedalus gate, Red Pill, world-daemon path, `singularity.destroyW0r1dD43m0n` with real game-boundary modelling.
 - Two-fixture acceptance: fresh BN1 parks with a singularity-locked reason; SF4 run reaches completion (25,261 ticks, hacking 3007, 31 augs, ledger complete).
 - In-game packaging: esbuild bundles, `game-upload/`, install guide, static source-safety scanner.
 - Bridge (milestone 2.5): WebSocket server, protocol/save decode, repo mirror (repo wins, no deletes), file watcher, command channel, fake game client, restart handshake + in-game supervisor.
