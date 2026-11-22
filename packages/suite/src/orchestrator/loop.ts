@@ -14,6 +14,9 @@ import {
   withRunId,
 } from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
+import { stockStatusSummary } from "../stocks/status.ts";
+import { stocksLedgerOrEmpty } from "../stocks/types.ts";
+import type { StocksStatus } from "../stocks/types.ts";
 import type { Recorder, RecorderEntry, RunSummaryInput } from "./recorder.ts";
 import type {
   Action,
@@ -70,6 +73,7 @@ export function buildStatus(
   warnings: readonly string[],
   runState: RunState,
   incomePerSec: number,
+  stocks?: StocksStatus,
 ): Status {
   return {
     updatedAt: now,
@@ -83,6 +87,7 @@ export function buildStatus(
     thresholds: decision.thresholds,
     warnings: [...warnings],
     runState,
+    ...(stocks === undefined ? {} : { stocks }),
   };
 }
 
@@ -109,7 +114,17 @@ function incomeSince(observation: Observation, previous: PreviousTick | undefine
  * function returns, so a kill after the tick leaves an accurate status file.
  */
 export async function runTick(context: TickContext): Promise<TickResult> {
-  const observation = observe(context.ns, { now: context.now, tick: context.tick });
+  const stockLedger = stocksLedgerOrEmpty(context.ledger.stocks);
+  const observation = observe(context.ns, {
+    now: context.now,
+    tick: context.tick,
+    stocks: {
+      enabled: context.config.stocks.enabled,
+      shortsDisabled: stockLedger.shortsDisabled !== undefined,
+      orderBookDisabled: stockLedger.orderBookDisabled !== undefined,
+      reconcileOrders: (stockLedger.openOrders?.length ?? 0) > 0,
+    },
+  });
   const decision = decide(observation, context.config, context.ledger);
   const execution = await context.executor.execute(decision, {
     observation,
@@ -124,6 +139,18 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       warnings.push(warning);
     }
   }
+  // The stocks feed is written on its configured cadence. It reflects the
+  // ledger after this tick's execution and the positions/actions observed in it.
+  const stocksCadence = Math.max(1, Math.floor(context.config.stocks.statusEveryTicks));
+  const stockStatus =
+    observation.stocks !== undefined && context.tick % stocksCadence === 0
+      ? stockStatusSummary(
+          observation.stocks,
+          stocksLedgerOrEmpty(execution.ledger.stocks),
+          execution.stocks?.executed ?? [],
+          execution.stockAccess ?? observation.stocks.access,
+        )
+      : undefined;
   const status = buildStatus(
     context.runId,
     context.now,
@@ -132,6 +159,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     warnings,
     "running",
     incomeSince(observation, context.previous),
+    stockStatus,
   );
   const written = writeStatus(context.ns, status);
   const finalStatus = written

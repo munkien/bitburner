@@ -13,6 +13,7 @@
 
 import type { Config } from "../config/types.ts";
 import { effectiveReserve } from "../orchestrator/budget.ts";
+import { realizedEdge } from "./tuning.ts";
 import type {
   StockAction,
   StockDecision,
@@ -112,6 +113,25 @@ export function tunedThreshold(
     return tuned;
   }
   return config.stocks.entryThreshold;
+}
+
+/**
+ * The symbol's tuned `minFraction`, or the configured default when absent.
+ *
+ * Auto-tuning may lower this toward `tuning.minFractionFloor` or raise it toward
+ * `tuning.minFractionCeiling`; either way the hard per-symbol ceiling
+ * (`stocks.maxFraction`) still binds, so learning can never widen a cap.
+ */
+export function tunedMinFraction(
+  symbol: string,
+  config: Pick<Config, "stocks">,
+  ledger: StocksLedger,
+): number {
+  const tuned = ledger.tuning[symbol]?.minFraction;
+  if (typeof tuned === "number" && Number.isFinite(tuned) && tuned >= 0) {
+    return Math.min(tuned, config.stocks.maxFraction);
+  }
+  return config.stocks.minFraction;
 }
 
 function viableCandidates(
@@ -482,6 +502,9 @@ export function decideStocks(
     }
   }
   const hasEdges = Object.keys(edges).length > 0;
+  // Realized edge per planned exit, keyed by kind+symbol. The executor feeds it
+  // to auto-tuning only for exits that actually fill (spec § 7.7).
+  const realizedEdges: Record<string, number> = {};
   const decisionOf = (
     actions: readonly StockAction[],
     halted: boolean,
@@ -494,6 +517,7 @@ export function decideStocks(
     halt: halted ? "portfolio" : "none",
     tuning: decisionLedger.tuning,
     ...(hasEdges ? { edges } : {}),
+    ...(Object.keys(realizedEdges).length === 0 ? {} : { realizedEdges }),
     ...(reason === undefined ? {} : { reason }),
     ...(notes.length === 0 ? {} : { notes }),
     ...(portfolio === undefined ? {} : { portfolio }),
@@ -546,6 +570,15 @@ export function decideStocks(
   // Exits first: closing exposure must never wait for costs, capital or the
   // halt. The realized P&L of these exits feeds the halt in the same cycle.
   const exitActions = planExits(config, ledger, positions, quotes);
+  for (const exit of exitActions) {
+    const position = positionFor(positions, exit.symbol);
+    const entryPrice = exit.kind === "exitLong" ? position.longAvgPrice : position.shortAvgPrice;
+    const exitPrice = quotes.get(exit.symbol)?.price ?? Number.NaN;
+    const edge = realizedEdge(exit.kind === "exitLong" ? "long" : "short", entryPrice, exitPrice);
+    if (edge !== undefined) {
+      realizedEdges[`${exit.kind}:${exit.symbol}`] = edge;
+    }
+  }
   const realizedDelta = exitActions.reduce((sum, exit) => sum + exit.realizedPnl, 0);
   const portfolio = evaluatePortfolio(
     observation,
@@ -638,13 +671,12 @@ export function decideStocks(
     );
   }
 
-  const minFraction = config.stocks.minFraction;
   const maxFraction = config.stocks.maxFraction;
   // |V| is the signal-viable count, including symbols with no remaining
   // capacity, so the equal-weight split cannot be widened by a full book.
-  const capFraction =
-    candidates.length === 1 ? 1 : clamp(1 / candidates.length, minFraction, maxFraction);
-  const perSymbolBudget = capFraction * allocatable;
+  const equalWeight = candidates.length === 1 ? 1 : 1 / candidates.length;
+  const summaryCapFraction =
+    candidates.length === 1 ? 1 : clamp(equalWeight, config.stocks.minFraction, maxFraction);
 
   const actions: StockAction[] = [...exitActions];
   const notes: StockDecisionNote[] = [];
@@ -652,6 +684,15 @@ export function decideStocks(
 
   for (const candidate of candidates) {
     const symbol = candidate.quote.symbol;
+    // Auto-tuning adjusts each symbol's own `minFraction` (spec § 7.7); the
+    // equal-weight target is clamped by that per-symbol floor. A single viable
+    // symbol always targets all allocatable capital. The hard `maxFraction`
+    // ceiling still binds, so tuning can never widen a cap.
+    const capFraction =
+      candidates.length === 1
+        ? 1
+        : clamp(equalWeight, tunedMinFraction(symbol, config, ledger), maxFraction);
+    const perSymbolBudget = capFraction * allocatable;
     const marketPrice = candidate.side === "long" ? candidate.quote.ask : candidate.quote.bid;
     // Orderability, not viability: a signal-viable symbol with no usable
     // execution price stays in |V| but cannot produce an order.
@@ -717,8 +758,8 @@ export function decideStocks(
   const entryCount = actions.length - exitActions.length;
   const summary =
     exitActions.length === 0
-      ? `entries ${entryCount}; capFraction ${capFraction}; reserve ${reserve}`
-      : `${exitSummary}; entries ${entryCount}; capFraction ${capFraction}; reserve ${reserve}`;
+      ? `entries ${entryCount}; capFraction ${summaryCapFraction}; reserve ${reserve}`
+      : `${exitSummary}; entries ${entryCount}; capFraction ${summaryCapFraction}; reserve ${reserve}`;
   return decisionOf(
     actions,
     false,

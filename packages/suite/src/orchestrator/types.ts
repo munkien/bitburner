@@ -6,6 +6,14 @@
  * and executed by `act.ts`. Nothing in this module touches the game.
  */
 
+import type { AccessPlan } from "../stocks/access.ts";
+import type {
+  StockDecision,
+  StockObservation,
+  StocksLedger,
+  StocksStatus,
+} from "../stocks/types.ts";
+
 /** The phases defined by spec § 7. `idle` is the "nothing to do" state. */
 export type Phase = "money" | "rep" | "augments" | "redpill" | "worlddaemon" | "idle";
 
@@ -94,6 +102,12 @@ export interface Observation {
    * instead of crashing every tick.
    */
   readonly singularityAvailable: boolean;
+  /**
+   * The stock-market view of this tick, present only when `stocks.enabled`.
+   * `observe.ts` delegates every stock read to `stocks/observe.ts`; a disabled
+   * module produces no field and therefore makes zero stock calls.
+   */
+  readonly stocks?: StockObservation;
 }
 
 /** Ledger entry for one augmentation. `installedAt` is null until installed. */
@@ -126,6 +140,8 @@ export interface Ledger {
   readonly milestones: readonly LedgerMilestone[];
   readonly lastRunId: string;
   readonly lastInstallAt?: number;
+  /** Durable stock state (fallback flags, portfolio baseline, tuning). */
+  readonly stocks?: StocksLedger;
   readonly [key: string]: unknown;
 }
 
@@ -143,6 +159,11 @@ export interface Status {
   readonly warnings: readonly string[];
   /** Run lifecycle; spec § 5.2 is the data shape, this is the control field. */
   readonly runState: RunState;
+  /**
+   * Stock summary for the milestone-3 UI feed (spec § 7.9), written every
+   * `stocks.statusEveryTicks` ticks. Absent when stocks are disabled.
+   */
+  readonly stocks?: StocksStatus;
 }
 
 /** A decision is a pure description of what the executor should do next. */
@@ -189,6 +210,17 @@ export interface Decision {
   readonly thresholds: Readonly<Record<string, number | string | boolean>>;
   /** True when the phase cannot advance because required state is unknown. */
   readonly parked: boolean;
+  /**
+   * The pure stock action set for this tick, present only when `stocks.enabled`.
+   * It never participates in the phase machine: stocks are an always-on module.
+   */
+  readonly stocks?: StockDecision;
+  /**
+   * The next access-ladder step, or null when the 4S TIX API is already held.
+   * `act.ts` executes it before any stock entry; a newly bought tier is usable
+   * on the following cycle.
+   */
+  readonly access?: AccessPlan | null;
 }
 
 export interface ActionResult {

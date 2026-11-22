@@ -48,6 +48,7 @@
 import type { Config } from "../config/types.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import { applyTuningSamples, realizedEdge, type TuningSample } from "./tuning.ts";
 import type {
   OpenOrder,
   PositionType,
@@ -295,11 +296,15 @@ export function executeStocks(
   let shortsProbedAt: number | undefined = ledger.shortsProbedAt;
   let openOrders: OpenOrder[] = [...(ledger.openOrders ?? [])];
   let portfolio: StocksLedger["portfolio"];
+  let tuning: StocksLedger["tuning"] = ledger.tuning;
+  /** Realized-edge samples from exits that actually filled this cycle. */
+  const tuningSamples: TuningSample[] = [];
   // Entry actions are collected and only run on a clean exit cycle.
   const pendingEntries: PendingEntry[] = [];
 
   const snapshot = (orders: readonly OpenOrder[] = openOrders): StocksLedger => ({
     ...ledger,
+    tuning,
     ...(portfolio === undefined ? {} : { portfolio }),
     ...(shortsDisabled === undefined ? {} : { shortsDisabled }),
     ...(orderBookDisabled === undefined ? {} : { orderBookDisabled }),
@@ -447,6 +452,25 @@ export function executeStocks(
         } else {
           traded = true;
           realizedFromExits += realizedPnl;
+          // The pure strategy carries the exact realized edge for this planned
+          // exit. Fall back to deriving it from the fill price and the realized
+          // P&L when a hand-built decision omits it, so a successful close
+          // always trains the policy (spec § 7.7).
+          const carried = decision.realizedEdges?.[`${action.kind}:${action.symbol}`];
+          const derived =
+            action.shares > 0
+              ? realizedEdge(
+                  exitLong ? "long" : "short",
+                  exitLong
+                    ? price - realizedPnl / action.shares
+                    : price + realizedPnl / action.shares,
+                  price,
+                )
+              : undefined;
+          const edge = typeof carried === "number" && Number.isFinite(carried) ? carried : derived;
+          if (edge !== undefined) {
+            tuningSamples.push({ symbol: action.symbol, realizedEdge: edge });
+          }
         }
         const detail = ok
           ? `sold ${action.shares} ${action.symbol} at ${price} (${action.reason})`
@@ -574,6 +598,17 @@ export function executeStocks(
       realizedPnl: baseRealized + realizedFromExits,
       haltedAt: previous?.haltedAt ?? null,
     };
+  }
+
+  // Step 4 (spec § 7.3): learn from the exits that filled, then persist the
+  // tuned map. A refused exit contributes no sample above, so a policy cannot be
+  // trained on a trade that never happened. Tuning changes no cap, reserve or
+  // loss limit; `applyTuningSamples` only returns the durable map.
+  if (tuningSamples.length > 0) {
+    const update = applyTuningSamples(tuning, config, tuningSamples, now);
+    tuning = update.tuning;
+    logs.push(...update.logs);
+    persistBestEffort(snapshot());
   }
 
   /**

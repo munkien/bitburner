@@ -210,6 +210,14 @@ export interface StockDecision {
    * market read; `undefined` when the observation had no forecast.
    */
   readonly edges?: Readonly<Record<string, number>>;
+  /**
+   * The realized edge of each planned exit, keyed by `${kind}:${symbol}` (e.g.
+   * `exitLong:ECP`). The executor feeds it into auto-tuning only when that exit
+   * actually fills, so a refused close cannot train the policy on a trade that
+   * never happened. The pure strategy computes it from the entry average and the
+   * tick price (spec § 7.7).
+   */
+  readonly realizedEdges?: Readonly<Record<string, number>>;
   readonly tuning: Readonly<Record<string, TuningState>>;
   /**
    * The portfolio state after this cycle's exits and halt evaluation. The
@@ -252,6 +260,31 @@ export interface StocksLedger {
       }
     >
   >;
+}
+
+/**
+ * The forward-feed summary written into `/data/status.json` (spec § 7.9). It is
+ * deliberately small: the milestone-3 UI reads it through the bridge and never
+ * has to reverse-engineer stock state from log lines.
+ */
+export interface StocksStatus {
+  readonly access: AccessTier;
+  readonly openPositions: number;
+  readonly totalPnl: number;
+  readonly halted: boolean;
+  readonly shortsDisabled: boolean;
+  readonly orderBookDisabled: boolean;
+  readonly tuning: Readonly<Record<string, { readonly edge: number; readonly threshold: number }>>;
+}
+
+/** An empty durable stock ledger: the module's state before it has ever run. */
+export const EMPTY_STOCKS_LEDGER: StocksLedger = Object.freeze({
+  tuning: Object.freeze({}),
+});
+
+/** The durable stock ledger, or the frozen empty one when none is recorded. */
+export function stocksLedgerOrEmpty(ledger: StocksLedger | undefined): StocksLedger {
+  return ledger ?? EMPTY_STOCKS_LEDGER;
 }
 
 /** The v3.0.1 constants object exposed by `ns.stock.getConstants()`. */

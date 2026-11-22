@@ -1,4 +1,5 @@
 import type { NsPort, ServerInfo } from "./ns.ts";
+import { observeStocks } from "../stocks/observe.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
@@ -7,9 +8,26 @@ import type {
   HomeObservation,
 } from "./types.ts";
 
+/** The stock slice the orchestrator may read for one tick. */
+export interface ObserveStocksOptions {
+  /** When false the stock module is skipped entirely: zero `ns.stock.*` calls. */
+  readonly enabled: boolean;
+  /** Durable `ledger.stocks.shortsDisabled` flag. */
+  readonly shortsDisabled?: boolean;
+  /** Durable `ledger.stocks.orderBookDisabled` flag. */
+  readonly orderBookDisabled?: boolean;
+  /** Read `getOrders()` only when the ledger tracks a live submission. */
+  readonly reconcileOrders?: boolean;
+}
+
 export interface ObserveOptions {
   readonly now?: number;
   readonly tick?: number;
+  /**
+   * Stock observation request. Omitted or `enabled: false` means the module is
+   * disabled and `observe()` makes no stock call at all.
+   */
+  readonly stocks?: ObserveStocksOptions;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -158,9 +176,20 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     ownedAugmentations = [];
   }
 
+  const now = options.now ?? Date.now();
+  const stocks =
+    options.stocks?.enabled === true
+      ? observeStocks(ns, {
+          now,
+          shortsDisabled: options.stocks.shortsDisabled === true,
+          orderBookDisabled: options.stocks.orderBookDisabled === true,
+          reconcileOrders: options.stocks.reconcileOrders === true,
+        })
+      : undefined;
+
   return deepFreeze({
     tick: options.tick ?? 0,
-    now: options.now ?? Date.now(),
+    now,
     player: {
       money: player.money,
       hackingLevel: ns.getHackingLevel(),
@@ -173,5 +202,6 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     installedAugmentations,
     ownedAugmentations,
     singularityAvailable,
+    ...(stocks === undefined ? {} : { stocks }),
   });
 }

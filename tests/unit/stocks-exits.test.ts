@@ -701,8 +701,11 @@ describe("per-exit realized accounting", () => {
     const execution = executeStocks(decision, nsFor(handle.stock, 0), config, state, {
       now: 4_444,
     });
-    expect(execution.logs).toHaveLength(1);
-    const line = execution.logs[0] ?? "";
+    // The exit emits exactly one C3 order line; a successful close may add one
+    // auto-tuning line (spec § 7.7/§ 7.8), which is not an order.
+    const orderLines = execution.logs.filter((entry) => entry.includes("side=exitLong"));
+    expect(orderLines).toHaveLength(1);
+    const line = orderLines[0] ?? "";
     expect(line).toMatch(/symbol=AAA/);
     expect(line).toMatch(/side=exitLong/);
     expect(line).toMatch(/shares=1000000000/);

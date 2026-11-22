@@ -11,6 +11,9 @@ import {
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
+import { purchaseAccess } from "../stocks/access.ts";
+import { executeStocks, type StockExecution } from "../stocks/execute.ts";
+import { stocksLedgerOrEmpty, type AccessTier } from "../stocks/types.ts";
 import type {
   Action,
   ActionResult,
@@ -83,6 +86,10 @@ export interface ExecutionResult {
   readonly results: readonly ActionResult[];
   readonly warnings: readonly string[];
   readonly events: readonly OrchestratorEvent[];
+  /** What the stock module actually did this tick, for telemetry and tests. */
+  readonly stocks?: StockExecution;
+  /** The access tier after this tick's ladder step, when one was purchased. */
+  readonly stockAccess?: AccessTier;
 }
 
 export interface ActionExecutor {
@@ -400,6 +407,44 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       const warnings: string[] = [];
       const events: OrchestratorEvent[] = [];
       const spendState: SpendState = { balance: context.observation.player.money };
+
+      // Stocks are an always-on module, executed before the phase actions so a
+      // newly bought access tier is usable next cycle. A disabled module has no
+      // `decision.stocks`/`decision.access` and therefore makes zero stock calls.
+      let stockExecution: StockExecution | undefined;
+      let stockAccess: AccessTier | undefined;
+      if (decision.access !== undefined && decision.access !== null) {
+        const access = purchaseAccess(decision.access, ns.stock, {
+          balance: context.observation.player.money,
+        });
+        for (const line of access.logs) {
+          ns.print(line);
+        }
+        if (access.purchased && access.tier !== null) {
+          stockAccess = access.tier;
+        }
+      }
+      if (decision.stocks !== undefined) {
+        stockExecution = executeStocks(
+          decision.stocks,
+          ns,
+          options.config,
+          stocksLedgerOrEmpty(ledger.stocks),
+          {
+            now: context.now,
+            // Ledger before an irreversible order: the hook writes the whole
+            // ledger with the projected stock state, so a restart cannot replay
+            // a trade the durable ledger never saw.
+            persist: (candidate) => persistLedger(ns, { ...ledger, stocks: candidate }),
+          },
+        );
+        for (const line of stockExecution.logs) {
+          ns.print(line);
+        }
+        ledger = { ...ledger, stocks: stockExecution.ledger };
+        persistLedger(ns, ledger);
+      }
+
       for (const action of decision.actions) {
         const outcome = await executeOne(
           action,
@@ -414,7 +459,14 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           warnings.push(outcome.result.warning);
         }
       }
-      return { ledger, results, warnings, events };
+      return {
+        ledger,
+        results,
+        warnings,
+        events,
+        ...(stockExecution === undefined ? {} : { stocks: stockExecution }),
+        ...(stockAccess === undefined ? {} : { stockAccess }),
+      };
     },
   };
 }

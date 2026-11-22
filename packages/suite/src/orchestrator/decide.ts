@@ -2,6 +2,9 @@ import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
 import { isTargetEligible, securityExcess } from "../economy/scoring.ts";
 import { planProgression } from "../progression/planner.ts";
+import { nextAccessPurchase } from "../stocks/access.ts";
+import { decideStocks } from "../stocks/strategy.ts";
+import { stocksLedgerOrEmpty } from "../stocks/types.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
 import {
@@ -440,10 +443,10 @@ function worldDaemonDecision(view: View): Decision {
 }
 
 /**
- * Pure decision step. Same observation, config and ledger always produce the
+ * Pure phase decision. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
-export function decide(observation: Observation, config: Config, ledger: Ledger): Decision {
+function decidePhase(observation: Observation, config: Config, ledger: Ledger): Decision {
   const view: View = {
     config,
     obs: observation,
@@ -498,4 +501,38 @@ export function decide(observation: Observation, config: Config, ledger: Ledger)
   }
 
   return progressionDecision(view);
+}
+
+/**
+ * Attach the always-on stock module to a phase decision.
+ *
+ * The phase machine is untouched: stocks never decide a phase, never block one,
+ * and are omitted entirely when the module is disabled (so a disabled run makes
+ * zero stock calls). Both `nextAccessPurchase` and `decideStocks` are pure, so
+ * the whole decision remains a function of observation + config + ledger.
+ */
+function withStocks(
+  observation: Observation,
+  config: Config,
+  ledger: Ledger,
+  decision: Decision,
+): Decision {
+  const stockObservation = observation.stocks;
+  if (!config.stocks.enabled || stockObservation === undefined) {
+    return decision;
+  }
+  const stocks = stocksLedgerOrEmpty(ledger.stocks);
+  const stockDecision = decideStocks(stockObservation, config, stocks, {
+    ...(isBitnodeComplete(ledger) ? { bitnodeComplete: true } : {}),
+  });
+  const access = nextAccessPurchase(stockObservation, config, stocks);
+  return Object.freeze({ ...decision, stocks: stockDecision, access });
+}
+
+/**
+ * Pure decision step. Same observation, config and ledger always produce the
+ * same decision. This function has no access to `NS` and must not import it.
+ */
+export function decide(observation: Observation, config: Config, ledger: Ledger): Decision {
+  return withStocks(observation, config, ledger, decidePhase(observation, config, ledger));
 }
