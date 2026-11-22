@@ -840,6 +840,68 @@ describe("halted clearing-exit refusal", () => {
     ).toBe(true);
   });
 
+  it("treats a clearing exit that returns 0 shares as refused and keeps the halt", () => {
+    const handle = marketForFixture(clearingFixture());
+    const config = stockConfig();
+    const state = haltedState();
+
+    const decision = decideStocks(
+      observeStocks(handle.ns, { now: 1_000, shortsDisabled: true }),
+      config,
+      state,
+    );
+    // Same oracle as the throwing variant: the clearing exit would lift the
+    // halt, so the strategy plans the exit *and* the entry.
+    expect(decision.halt).toBe("none");
+    expect(decision.actions.map((action) => action.kind)).toEqual(["exitLong", "enterLong"]);
+    expect(decision.portfolio?.haltedAt).toBeNull();
+
+    let buyCalls = 0;
+    const zeroFill: StockPort = {
+      ...handle.stock,
+      // v3.0.1 reports a refused market order by returning 0, not by throwing.
+      // That refusal must be treated exactly like an exception: finitePrice(0)
+      // is false, so the exit fails and the durable halt must survive.
+      sellStock: () => 0,
+      buyStock: (symbol, shares) => {
+        buyCalls += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+
+    let execution: StockExecution | undefined;
+    expect(() => {
+      execution = executeStocks(decision, nsFor(zeroFill, 50_000_000_000), config, state, {
+        now: 1_000,
+      });
+    }).not.toThrow();
+    if (execution === undefined) {
+      throw new Error("a 0-return clearing exit must not throw out of the executor");
+    }
+
+    // A zero return is a failure, not a silent success: no entry may open and
+    // the durable halt may not be cleared.
+    expect(buyCalls).toBe(0);
+    const exitResult = execution.executed.find((entry) => entry.action === "exitLong");
+    expect(exitResult?.ok).toBe(false);
+    expect(exitResult?.detail).toMatch(/price 0/);
+    const deferred = execution.executed.find((entry) => entry.action === "enterLong");
+    expect(deferred?.ok).toBe(false);
+    expect(deferred?.detail).toMatch(/deferred/);
+    expect(execution.ledger.portfolio).toEqual({
+      startValue: START,
+      realizedPnl: REALIZED,
+      haltedAt: HALTED_AT,
+    });
+    expect(execution.ledger.lastTradeAt).toBeUndefined();
+    expect(
+      handle.stock.inspect().positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0,
+    ).toBe(0);
+    expect(
+      handle.stock.inspect().positions.find((entry) => entry.symbol === "AAA")?.longShares,
+    ).toBe(2_000_000_000);
+  });
+
   it("executes entries in the same cycle when every exit succeeds", () => {
     const handle = marketForFixture(clearingFixture());
     const config = stockConfig();
@@ -870,6 +932,160 @@ describe("halted clearing-exit refusal", () => {
     expect(execution.executed.every((entry) => entry.ok)).toBe(true);
     expect(buyCalls).toBe(1);
     expect(execution.ledger.portfolio?.haltedAt).toBeNull();
+  });
+});
+
+describe("non-halted exit failure defers entries", () => {
+  it("defers the viable entry when one of several exits fails, then fills it next cycle", () => {
+    const fixture = stockFixture({
+      name: "partial-exit-failure",
+      balance: 50_000_000_000,
+      shortsAvailable: false,
+      orderBookAvailable: false,
+      positions: {
+        AAA: longPosition(1_000_000_000, 10),
+        CCC: longPosition(1_000_000_000, 10),
+      },
+      symbols: {
+        // AAA and CCC both trip the forecast-reversal exit; BBB is the viable
+        // long that must wait until every planned exit has succeeded.
+        AAA: {
+          ticks: [
+            tick({
+              price: 7.5,
+              ask: 7.51,
+              bid: 7.49,
+              forecast: 0.2,
+              maxShares: 10_000_000_000,
+            }),
+          ],
+        },
+        CCC: {
+          ticks: [
+            tick({
+              price: 7.5,
+              ask: 7.51,
+              bid: 7.49,
+              forecast: 0.2,
+              maxShares: 10_000_000_000,
+            }),
+          ],
+        },
+        BBB: {
+          ticks: [
+            tick({
+              price: 10,
+              ask: 10.01,
+              bid: 9.99,
+              forecast: 0.8,
+              maxShares: 10_000_000_000,
+            }),
+          ],
+        },
+      },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig({ perPositionLossLimit: 0.5, portfolioLossLimit: 0.2 });
+    // The -$5b of realized losses this cycle is far inside a $1t baseline, so
+    // this is deliberately a non-halted cycle: the deferral cannot be explained
+    // by the persisted haltedAt flag.
+    const state = ledger({
+      portfolio: { startValue: 1_000_000_000_000, realizedPnl: 0, haltedAt: null },
+    });
+
+    const decision = decideStocks(
+      observeStocks(handle.ns, { now: 1_000, shortsDisabled: true }),
+      config,
+      state,
+    );
+    expect(decision.halt).toBe("none");
+    expect(decision.actions.map((action) => action.kind)).toEqual([
+      "exitLong",
+      "exitLong",
+      "enterLong",
+    ]);
+    expect(exits(decision.actions).map((action) => action.symbol)).toEqual(["AAA", "CCC"]);
+    const entry = decision.actions.find((action) => action.kind === "enterLong");
+    expect(entry).toMatchObject({ kind: "enterLong", symbol: "BBB" });
+
+    let buyCalls = 0;
+    const failing: StockPort = {
+      ...handle.stock,
+      sellStock: (symbol, shares) => {
+        if (symbol === "AAA") {
+          throw new Error("AAA exit refused for test");
+        }
+        return handle.stock.sellStock(symbol, shares);
+      },
+      buyStock: (symbol, shares) => {
+        buyCalls += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+
+    const execution = executeStocks(decision, nsFor(failing, 50_000_000_000), config, state, {
+      now: 1_000,
+    });
+
+    // The failed exit is reported, and the other exit was still attempted
+    // independently and filled despite the failure ahead of it.
+    const aaaExit = execution.executed.find(
+      (entry) => entry.action === "exitLong" && entry.symbol === "AAA",
+    );
+    const cccExit = execution.executed.find(
+      (entry) => entry.action === "exitLong" && entry.symbol === "CCC",
+    );
+    expect(aaaExit?.ok).toBe(false);
+    expect(cccExit?.ok).toBe(true);
+
+    // The viable entry is deferred even though the portfolio was never halted.
+    const deferred = execution.executed.find((entry) => entry.action === "enterLong");
+    expect(deferred?.ok).toBe(false);
+    expect(deferred?.detail).toMatch(/deferred/);
+    expect(buyCalls).toBe(0);
+
+    const firstMark = handle.stock.inspect();
+    expect(firstMark.positions.find((entry) => entry.symbol === "AAA")?.longShares).toBe(
+      1_000_000_000,
+    );
+    expect(firstMark.positions.find((entry) => entry.symbol === "CCC")?.longShares).toBe(0);
+    expect(firstMark.positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0).toBe(0);
+    // Only CCC's -$2.5b moved to realized; AAA's loss stays on the open position
+    // and is retried next cycle.
+    expect(execution.ledger.portfolio).toEqual({
+      startValue: 1_000_000_000_000,
+      realizedPnl: -2_500_000_000,
+      haltedAt: null,
+    });
+
+    // Next clean cycle: AAA is retried, and once every exit succeeds the entry
+    // executes.
+    const retry = decideStocks(
+      observeStocks(handle.ns, { now: 6_000, shortsDisabled: true }),
+      config,
+      execution.ledger,
+    );
+    expect(retry.halt).toBe("none");
+    expect(retry.actions.map((action) => action.kind)).toEqual(["exitLong", "enterLong"]);
+
+    let retryBuys = 0;
+    const working: StockPort = {
+      ...handle.stock,
+      buyStock: (symbol, shares) => {
+        retryBuys += 1;
+        return handle.stock.buyStock(symbol, shares);
+      },
+    };
+    const retried = executeStocks(retry, nsFor(working, 50_000_000_000), config, execution.ledger, {
+      now: 6_000,
+    });
+
+    expect(retried.executed.every((entry) => entry.ok)).toBe(true);
+    expect(retryBuys).toBe(1);
+    expect(
+      (handle.stock.inspect().positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0) >
+        0,
+    ).toBe(true);
   });
 });
 
