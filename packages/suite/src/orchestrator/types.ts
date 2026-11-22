@@ -103,6 +103,12 @@ export interface Observation {
    */
   readonly singularityAvailable: boolean;
   /**
+   * An unrelated singularity failure (anything other than the Source-File 4
+   * access refusal). It is not "locked": the loop surfaces it as a status
+   * warning so a suite defect cannot hide behind a stale lock message.
+   */
+  readonly singularityError?: string;
+  /**
    * The stock-market view of this tick, present only when `stocks.enabled`.
    * `observe.ts` delegates every stock read to `stocks/observe.ts`; a disabled
    * module produces no field and therefore makes zero stock calls.

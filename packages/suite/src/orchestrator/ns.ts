@@ -62,6 +62,13 @@ export interface CloudPort {
 }
 
 export interface SingularityPort {
+  /**
+   * v3.0.1 exposes this only as `ns.singularity.getOwnedAugmentations`.
+   * There is no top-level `ns.getOwnedAugmentations`; calling one on the real
+   * game is a TypeError. `purchased` includes installed plus purchased but not
+   * yet installed augmentations.
+   */
+  getOwnedAugmentations(purchased?: boolean): string[];
   getFactionInvitations(): string[];
   getFactionRep(name: string): number;
   getFactionFavor(name: string): number;
@@ -99,7 +106,6 @@ export interface NsPort {
   getServer(host: string): ServerInfo;
   getServerMaxRam(host: string): number;
   scan(host?: string): string[];
-  getOwnedAugmentations(purchased?: boolean): string[];
   fileExists(path: string, host?: string): boolean;
 
   // Hacking analyzers. `formulas` is unavailable in BN1; these are the

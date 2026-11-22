@@ -142,6 +142,21 @@ function observeAugmentations(factions: readonly FactionObservation[], ns: NsPor
 }
 
 /**
+ * The v3.0.1 `checkSingularityAccess` refusal. This is the only singularity
+ * error that means "this save has no Source-File 4"; everything else is a
+ * defect that must surface instead of being misreported as a locked save.
+ */
+const SOURCE_FILE_4_REFUSAL = /requires Source-File 4/i;
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function sortedUnique(values: readonly string[]): string[] {
+  return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+}
+
+/**
  * Build an immutable observation. This is the only module that reads game
  * state; `decide` never receives `ns`.
  */
@@ -156,24 +171,32 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
   };
 
   // Singularity is locked outside BitNode 4 (or without Source-File 4). A fresh
-  // BN1 run must degrade to economy-only, not throw every tick.
+  // BN1 run must degrade to economy-only, not throw every tick. Only the real
+  // access refusal is treated as "locked": any other error is surfaced so a
+  // suite bug (such as calling the v3.0.1-nonexistent top-level
+  // `ns.getOwnedAugmentations`) cannot masquerade as a missing Source-File.
   let singularityAvailable = true;
+  let singularityError: string | undefined;
   let factions: FactionObservation[] = [];
+  let augmentations: AugmentationObservation[] = [];
   let installedAugmentations: string[] = [];
   let ownedAugmentations: string[] = [];
   try {
     factions = observeFactions(ns, player.factions ?? []);
-    installedAugmentations = [...new Set(ns.getOwnedAugmentations(false))].sort((a, b) =>
-      a.localeCompare(b),
-    );
-    ownedAugmentations = [...new Set(ns.getOwnedAugmentations(true))].sort((a, b) =>
-      a.localeCompare(b),
-    );
-  } catch {
-    singularityAvailable = false;
+    installedAugmentations = sortedUnique(ns.singularity.getOwnedAugmentations(false));
+    ownedAugmentations = sortedUnique(ns.singularity.getOwnedAugmentations(true));
+    augmentations = observeAugmentations(factions, ns);
+  } catch (error) {
     factions = [];
+    augmentations = [];
     installedAugmentations = [];
     ownedAugmentations = [];
+    const message = messageOf(error);
+    if (SOURCE_FILE_4_REFUSAL.test(message)) {
+      singularityAvailable = false;
+    } else {
+      singularityError = message;
+    }
   }
 
   const now = options.now ?? Date.now();
@@ -198,10 +221,11 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     home,
     servers: discover(ns),
     factions,
-    augmentations: singularityAvailable ? observeAugmentations(factions, ns) : [],
+    augmentations,
     installedAugmentations,
     ownedAugmentations,
     singularityAvailable,
+    ...(singularityError === undefined ? {} : { singularityError }),
     ...(stocks === undefined ? {} : { stocks }),
   });
 }

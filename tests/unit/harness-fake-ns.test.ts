@@ -326,12 +326,18 @@ describe("fake NS: a fresh BN1 has no Source-File 4", () => {
     expect(() => ns.singularity.getFactionInvitations()).toThrow(/Source-File 4/);
     expect(() => ns.singularity.joinFaction("CyberSec")).toThrow(/Source-File 4/);
     expect(() => ns.singularity.getUpgradeHomeRamCost()).toThrow(/Source-File 4/);
+    expect(() => ns.singularity.getOwnedAugmentations(false)).toThrow(/Source-File 4/);
     await expect(ns.singularity.destroyW0r1dD43mN(2)).rejects.toThrow(/Source-File 4/);
   });
 
-  it("still reports owned augmentations through the top-level API", () => {
+  it("does not expose owned augmentations through the v3.0.1-absent top-level API", () => {
     const { ns } = freshSetup();
-    expect(ns.getOwnedAugmentations(false)).toEqual([]);
+    expect("getOwnedAugmentations" in ns).toBe(false);
+    expect(() =>
+      (
+        ns as unknown as { getOwnedAugmentations: (purchased?: boolean) => string[] }
+      ).getOwnedAugmentations(false),
+    ).toThrow(/UnmockedNsCall/);
   });
 
   it("models Source-File 4 as an unlocked profile with identical economy", () => {

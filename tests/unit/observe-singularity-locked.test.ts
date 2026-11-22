@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
 import { decide } from "../../packages/suite/src/orchestrator/decide";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
+import { runTick } from "../../packages/suite/src/orchestrator/loop";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
 import type { NsPort } from "../../packages/suite/src/orchestrator/ns";
-import { makeConfig, makeObservation } from "./orchestrator-fixtures";
+import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
+import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { GEN1, makeConfig, makeObservation } from "./orchestrator-fixtures";
 
 /**
  * A fresh BitNode 1 has no Source-File 4, so every ns.singularity call throws.
@@ -74,5 +78,109 @@ describe("singularity-locked game (fresh BN1)", () => {
     );
 
     expect(decision.phase).toBe("money");
+  });
+});
+
+/**
+ * v3.0.1 regression: `getOwnedAugmentations` lives on `ns.singularity`, not on
+ * the top-level `ns` object. The shipped suite called the nonexistent
+ * top-level method and its catch-all turned the resulting TypeError into
+ * "singularity locked: no Source-File 4" on real SF4 saves.
+ */
+describe("v3.0.1 singularity namespace", () => {
+  it("reads owned augmentations through ns.singularity on an SF4 save", () => {
+    const fake = createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
+    fake.mutate.setInstalled([GEN1]);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 12_345, favor: 4 });
+
+    const observation = observe(fake.ns);
+
+    expect(observation.singularityAvailable).toBe(true);
+    expect(observation.singularityError).toBeUndefined();
+    expect(observation.factions.map((faction) => faction.name)).toContain("CyberSec");
+    expect(observation.augmentations.find((augmentation) => augmentation.name === GEN1)).toEqual({
+      name: GEN1,
+      price: 70_000_000,
+      repRequirement: 10_000,
+      prerequisites: [],
+      factions: ["CyberSec"],
+    });
+    expect(observation.installedAugmentations).toEqual([GEN1]);
+    expect(observation.ownedAugmentations).toEqual([GEN1]);
+
+    // Both owned-augmentation reads use the real game surface, and no call
+    // reaches a top-level method that v3.0.1 does not define.
+    expect(
+      fake.calls.filter((call) => call.method === "singularity.getOwnedAugmentations"),
+    ).toHaveLength(2);
+    expect(fake.calls.some((call) => call.method === "getOwnedAugmentations")).toBe(false);
+  });
+
+  it("reports a fresh save as locked only for the actual Source-File 4 refusal", () => {
+    const fake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+
+    const observation = observe(fake.ns);
+
+    expect(observation.singularityAvailable).toBe(false);
+    expect(observation.singularityError).toBeUndefined();
+    expect(observation.factions).toEqual([]);
+
+    const decision = decide(observation, makeConfig(), createLedger("run-locked-2", 0));
+    expect(decision.reason).toMatch(/singularity locked/i);
+    expect(decision.reason).toMatch(/Source-File 4/i);
+  });
+
+  it("surfaces an unrelated singularity error instead of misreporting a lock", async () => {
+    const fixture = loadBn1Fixture("sf4");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const singularity = new Proxy(fake.ns.singularity as object, {
+      get(target, prop, receiver) {
+        if (prop === "getFactionInvitations") {
+          return () => {
+            throw new Error("boom");
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as typeof fake.ns.singularity;
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "singularity") {
+          return singularity;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as typeof fake.ns;
+
+    const observation = observe(ns);
+    expect(observation.singularityAvailable).toBe(true);
+    expect(observation.singularityError).toBe("boom");
+    expect(observation.singularityError).not.toMatch(/Source-File 4/i);
+
+    const config = { ...fixture.config, stocks: { ...fixture.config.stocks, enabled: false } };
+    const result = await runTick({
+      ns,
+      config,
+      ledger: createLedger("run-boom", 0),
+      runId: "run-boom",
+      tick: 0,
+      now: 1_000,
+      executor: createActionExecutor(ns, { config }),
+    });
+
+    expect(result.status.warnings).toContain("singularity error: boom");
+    expect(result.status.warnings.join(" ")).not.toMatch(/singularity locked/i);
+    expect(result.status.warnings.join(" ")).not.toMatch(/no Source-File 4/i);
+  });
+
+  it("fails loudly when the removed top-level getOwnedAugmentations is called", () => {
+    const fake = createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
+
+    expect("getOwnedAugmentations" in fake.ns).toBe(false);
+    expect(() =>
+      (
+        fake.ns as unknown as { getOwnedAugmentations: (purchased?: boolean) => string[] }
+      ).getOwnedAugmentations(false),
+    ).toThrow(/UnmockedNsCall/);
   });
 });

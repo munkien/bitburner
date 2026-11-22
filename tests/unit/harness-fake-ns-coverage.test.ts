@@ -25,7 +25,6 @@ describe("fake NS: implemented method coverage", () => {
       "hackAnalyzeSecurity",
       "growthAnalyzeSecurity",
       "weakenAnalyze",
-      "getOwnedAugmentations",
       "fileExists",
       "getScriptRam",
       "run",
@@ -34,6 +33,7 @@ describe("fake NS: implemented method coverage", () => {
       expect(typeof (ns as unknown as Record<string, unknown>)[method], method).toBe("function");
     }
     const singularity = [
+      "getOwnedAugmentations",
       "getFactionInvitations",
       "getFactionRep",
       "getFactionFavor",
@@ -54,6 +54,7 @@ describe("fake NS: implemented method coverage", () => {
       ).toBe("function");
     }
     const topLevelGone = [
+      "getOwnedAugmentations",
       "getFactionRep",
       "getFactionFavor",
       "getFactionInvitations",

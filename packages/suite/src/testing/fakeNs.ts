@@ -610,14 +610,16 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     sleep: (ms: number): Promise<void> => delay(ms),
     asleep: (ms: number): Promise<void> => delay(ms),
-
-    // --- augmentations (installed/purchased state; the rest is singularity) ---
-    getOwnedAugmentations: (purchased: boolean = false): string[] =>
-      purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs],
   };
 
   // v3.0.1 namespaces the faction/augmentation API under ns.singularity.*.
   const singularity = {
+    // v3.0.1 exposes owned augmentations only here; the top-level
+    // ns.getOwnedAugmentations does not exist.
+    getOwnedAugmentations: (purchased: boolean = false): string[] => {
+      assertSingularityAccess("getOwnedAugmentations");
+      return purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs];
+    },
     // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
     // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
     getUpgradeHomeRamCost: (): number => {

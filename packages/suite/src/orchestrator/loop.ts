@@ -193,6 +193,14 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       warnings.push(warning);
     }
   }
+  // An unrelated singularity failure is not a locked save. Surface it verbatim
+  // through status.json so it cannot hide behind the Source-File 4 message.
+  if (observation.singularityError !== undefined) {
+    const warning = `singularity error: ${observation.singularityError}`;
+    if (!warnings.includes(warning)) {
+      warnings.push(warning);
+    }
+  }
   // The stocks feed is written on its configured cadence. It reflects the
   // ledger after this tick's execution and the positions/actions observed in it.
   const stocksCadence = Math.max(1, Math.floor(context.config.stocks.statusEveryTicks));
