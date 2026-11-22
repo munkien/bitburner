@@ -237,7 +237,7 @@ describe("orchestrator recorder wiring", () => {
   });
 
   it("rewrites the summary on phase change and on augmentation install", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const inner = createRecorder(fake.ns, {
       runId: "run-rewrite",
@@ -266,7 +266,7 @@ describe("orchestrator recorder wiring", () => {
         if (executions === 1) {
           // Make the next observe/decide cycle enter the redpill phase.
           fake.mutate.setInstalled(INSTALLED_30);
-          fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
+          fake.mutate.setFaction("Daedalus", { invited: true, member: true, rep: 2_500_000 });
           fake.ns.singularity.purchaseAugmentation("Daedalus", "The Red Pill");
           const events: OrchestratorEvent[] = [
             { type: "augmentationInstalled", names: ["Buffer Overflow"], at: context.now },

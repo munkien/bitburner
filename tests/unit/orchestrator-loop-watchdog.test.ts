@@ -182,7 +182,7 @@ describe("orchestrator loop", () => {
   });
 
   it("writes a parked Daedalus goal and warning to /data/status.json", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const daedalus = fixture.factions.find((faction) => faction.name === "Daedalus");
     if (daedalus === undefined) {
       throw new Error("fixture is missing Daedalus");
@@ -221,10 +221,10 @@ describe("orchestrator loop", () => {
   });
 
   it("writes a refused executor action warning to /data/status.json", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setInstalled(INSTALLED_30);
-    fake.mutate.setFaction("Daedalus", { invited: true, rep: 2_500_000 });
+    fake.mutate.setFaction("Daedalus", { invited: true, member: true, rep: 2_500_000 });
     expect(fake.ns.singularity.purchaseAugmentation("Daedalus", "The Red Pill")).toBe(true);
     const ns = failLedgerWritesOnly(fake.ns);
     const executor = createActionExecutor(ns, { config: fixture.config });

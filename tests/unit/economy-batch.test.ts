@@ -560,11 +560,14 @@ describe("economy proto-batcher launcher", () => {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
+    // Full and quiet, so neither the grow nor the weaken prep applies; the
+    // 4 GB hosts cannot fit even the smallest proto-batch.
+    fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
     const observation = observe(fake.ns, { now: 0, tick: 0 });
 
     const outcome = launchHwgwBatch(
       fake.ns,
-      makeConfig(),
+      makeConfig({ targeting: { minMoneyRatio: 0 } }),
       { target: "n00dles", phase: "money", reason: "test" },
       observation,
     );

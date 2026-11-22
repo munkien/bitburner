@@ -8,7 +8,7 @@ import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
 function setup() {
-  return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+  return createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
 }
 
 describe("mock game progression: v3.0.1 skill curve", () => {
@@ -28,15 +28,19 @@ describe("mock game progression: v3.0.1 skill curve", () => {
 });
 
 describe("mock game progression: actions become levels", () => {
-  it("a hack/grow/weaken batch raises hacking level and experience", () => {
+  it("hack, grow and weaken raise hacking level and experience", async () => {
     const fake = setup();
     fake.ns.nuke("n00dles");
     expect(fake.ns.getHackingLevel()).toBe(1);
     expect(fake.inspect().expHacking).toBe(0);
 
-    const outcome = fake.mutate.runBatch("n00dles", { hack: 2, grow: 10, weaken: 2 });
+    void fake.ns.hack("n00dles", { threads: 2 });
+    await fake.clock.advance(fake.ns.getHackTime("n00dles"));
+    void fake.ns.grow("n00dles", { threads: 10 });
+    await fake.clock.advance(fake.ns.getGrowTime("n00dles"));
+    void fake.ns.weaken("n00dles", { threads: 2 });
+    await fake.clock.advance(fake.ns.getWeakenTime("n00dles"));
 
-    expect(outcome.expGained).toBeGreaterThan(0);
     expect(fake.inspect().expHacking).toBeGreaterThan(0);
     expect(fake.inspect().hacking).toBeGreaterThan(1);
     expect(fake.ns.getHackingLevel()).toBe(fake.inspect().hacking);
@@ -53,7 +57,7 @@ describe("mock game progression: actions become levels", () => {
 
   it("invites Daedalus only after 30 augmentations, $100b and level 2500", () => {
     const fake = setup();
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const names = fixture.augmentations
       .map((augmentation) => augmentation.name)
       .filter((name) => name !== "The Red Pill");
@@ -73,6 +77,7 @@ describe("mock game progression: actions become levels", () => {
     const fake = setup();
     fake.mutate.setFaction("CyberSec", { invited: true, rep: 20_000 });
     fake.mutate.setMoney(200_000_000);
+    expect(fake.ns.singularity.joinFaction("CyberSec")).toBe(true);
 
     expect(
       fake.ns.singularity.purchaseAugmentation("CyberSec", "Cranial Signal Processors - Gen I"),

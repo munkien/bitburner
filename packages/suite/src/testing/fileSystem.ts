@@ -43,6 +43,12 @@ export interface HomeFileSystem {
   seed(path: string, data: string): void;
   /** Paths for which a deletion was attempted. */
   deletionAttempts(): string[];
+  /**
+   * Game-boundary reset (v3.0.1 prestigeAugmentation deletes programs). This is
+   * the game changing its own state, not a suite action: it is never reachable
+   * through `ns.rm`, and it is not recorded as a deletion attempt.
+   */
+  forget(path: string): void;
 }
 
 export function createFileSystem(): HomeFileSystem {
@@ -66,5 +72,8 @@ export function createFileSystem(): HomeFileSystem {
       files.set(path, data);
     },
     deletionAttempts: () => attempts.slice(N.zero),
+    forget(path) {
+      files.delete(path);
+    },
   };
 }

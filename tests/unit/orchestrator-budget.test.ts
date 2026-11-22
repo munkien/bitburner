@@ -10,10 +10,10 @@ const PRICE = 70_000_000;
 const RESERVE = 50_000_000;
 
 function setupPurchase(balance: number) {
-  const fixture = loadBn1Fixture("fresh");
+  const fixture = loadBn1Fixture("sf4");
   const fake = createFakeNs({ fixture, scriptRam: {} });
   fake.mutate.setMoney(balance);
-  fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+  fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
   const config = makeConfig({ spending: { reserve: RESERVE }, augmentations: { keepReserve: 0 } });
   const executor = createActionExecutor(fake.ns, { config });
   return { fake, config, executor, balance };

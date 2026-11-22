@@ -2,7 +2,7 @@ import { DEFAULTS, deepMerge } from "bitburner4-config-schema";
 import type { Config } from "../config/types.ts";
 import bn1 from "./data/bn1.json";
 
-export type FixtureKind = "fresh" | "fuzzedBalance" | "crashLoop";
+export type FixtureKind = "fresh" | "sf4" | "fuzzedBalance" | "crashLoop";
 
 export interface FixtureServer {
   hostname: string;
@@ -83,6 +83,11 @@ export interface FixtureUnresolved {
 export interface Bn1Fixture {
   kind: FixtureKind;
   source: FixtureSource;
+  /**
+   * A real BN1 save has no Source-File 4, so the singularity API is gated.
+   * `sf4` models the review/verification profile where it is unlocked.
+   */
+  sourceFile4: boolean;
   servers: FixtureServer[];
   player: FixturePlayer;
   home: FixtureHome;
@@ -94,6 +99,7 @@ export interface Bn1Fixture {
 
 interface KindOverlay {
   money?: number;
+  sourceFile4?: boolean;
   watchdog?: Partial<Config["watchdog"]>;
 }
 
@@ -124,6 +130,7 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
   return {
     kind,
     source: base.source,
+    sourceFile4: (overlay.sourceFile4 ?? base.sourceFile4) === true,
     servers: base.servers,
     player,
     home: base.home,

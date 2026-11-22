@@ -21,7 +21,7 @@ const READ_METHODS = new Set([
 ]);
 
 function setup() {
-  return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+  return createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
 }
 
 describe("orchestrator observe", () => {
@@ -86,7 +86,7 @@ describe("orchestrator observe", () => {
   it("tracks purchased and installed augmentations separately", () => {
     const { ns, mutate } = setup();
     mutate.setMoney(1_000_000_000);
-    mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
     expect(ns.singularity.purchaseAugmentation("CyberSec", GEN1)).toBe(true);
 
     const purchased = observe(ns);

@@ -325,6 +325,21 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           events: [],
         };
       }
+      case "joinFaction": {
+        const joined = ns.singularity.joinFaction(action.faction);
+        return {
+          result: joined
+            ? result(action.type, true, `joined ${action.faction}`)
+            : result(
+                action.type,
+                false,
+                `join ${action.faction} refused`,
+                `joinFaction(${action.faction}) returned false`,
+              ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
       case "workForFaction": {
         const working = ns.singularity.workForFaction(action.faction, action.workType);
         return {

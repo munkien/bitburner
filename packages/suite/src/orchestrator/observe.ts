@@ -78,17 +78,21 @@ function observePortOpeners(ns: NsPort): string[] {
   return PORT_OPENERS.filter((program) => ns.fileExists(program));
 }
 
-function observeFactions(ns: NsPort): FactionObservation[] {
-  const invited = [...new Set(ns.singularity.getFactionInvitations())].sort((a, b) =>
-    a.localeCompare(b),
-  );
-  return invited.map((name) => ({
+function observeFactions(ns: NsPort, joined: readonly string[] = []): FactionObservation[] {
+  const invited = new Set(ns.singularity.getFactionInvitations());
+  const members = new Set(joined);
+  // v3.0.1 splits the state: `getFactionInvitations` returns only unjoined
+  // invitations, while membership lives on `getPlayer().factions`. The decision
+  // layer needs both to know whether it must call `joinFaction` first.
+  const names = [...new Set([...invited, ...members])].sort((a, b) => a.localeCompare(b));
+  return names.map((name) => ({
     name,
     rep: ns.singularity.getFactionRep(name),
     favor: ns.singularity.getFactionFavor(name),
     augmentations: [...new Set(ns.singularity.getAugmentationsFromFaction(name))].sort((a, b) =>
       a.localeCompare(b),
     ),
+    isMember: members.has(name),
   }));
 }
 
@@ -140,7 +144,7 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
   let installedAugmentations: string[] = [];
   let ownedAugmentations: string[] = [];
   try {
-    factions = observeFactions(ns);
+    factions = observeFactions(ns, player.factions ?? []);
     installedAugmentations = [...new Set(ns.getOwnedAugmentations(false))].sort((a, b) =>
       a.localeCompare(b),
     );

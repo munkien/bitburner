@@ -22,7 +22,7 @@ import {
 } from "./orchestrator-fixtures";
 
 function setup() {
-  const fixture = loadBn1Fixture("fresh");
+  const fixture = loadBn1Fixture("sf4");
   const fake = createFakeNs({ fixture, scriptRam: {} });
   return { fixture, fake };
 }

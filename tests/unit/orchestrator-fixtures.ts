@@ -49,6 +49,9 @@ export function makeFaction(
     rep: 0,
     favor: 0,
     augmentations: [],
+    // Test observations usually describe an already-joined faction; tests that
+    // exercise joining set `isMember: false` explicitly.
+    isMember: true,
     ...rest,
   };
 }

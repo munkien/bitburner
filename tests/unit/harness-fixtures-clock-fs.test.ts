@@ -7,7 +7,7 @@ import {
 } from "../../packages/suite/src/testing/fileSystem";
 import { loadBn1Fixture, type FixtureKind } from "../../packages/suite/src/testing/fixtures";
 
-const KINDS: FixtureKind[] = ["fresh", "fuzzedBalance", "crashLoop"];
+const KINDS: FixtureKind[] = ["fresh", "sf4", "fuzzedBalance", "crashLoop"];
 
 describe("BN1 fixtures", () => {
   it.each(KINDS)("%s: two loads are deep-equal but share no references", (kind) => {
@@ -20,12 +20,22 @@ describe("BN1 fixtures", () => {
     expect(loadBn1Fixture(kind)).toEqual(b);
   });
 
-  it("fresh save: hacking 1, $1000, 4 GB home, multipliers all 1", () => {
+  it("fresh save: hacking 1, $1000, 4 GB home, multipliers all 1, no Source-File 4", () => {
     const f = loadBn1Fixture("fresh");
     expect(f.player.hacking).toBe(1);
     expect(f.player.money).toBe(1000);
     expect(f.home.maxRam).toBe(4);
+    expect(f.sourceFile4).toBe(false);
     expect(Object.values(f.player.multipliers).every((m) => m === 1)).toBe(true);
+  });
+
+  it("sf4 has the same economy profile and Source-File 4 unlocked", () => {
+    const fresh = loadBn1Fixture("fresh");
+    const sf4 = loadBn1Fixture("sf4");
+    expect(sf4.sourceFile4).toBe(true);
+    expect(sf4.player).toEqual(fresh.player);
+    expect(sf4.servers).toEqual(fresh.servers);
+    expect(sf4.home).toEqual(fresh.home);
   });
 
   it("has the early-game server table with a symmetric topology", () => {

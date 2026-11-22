@@ -10,7 +10,7 @@ function hackTimeMs(requiredHacking: number, security: number, hacking: number):
 }
 
 function setup() {
-  return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: SCRIPT_RAM });
+  return createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: SCRIPT_RAM });
 }
 
 describe("fake NS: unmocked members", () => {
@@ -176,6 +176,8 @@ describe("fake NS: implemented behaviour", () => {
     mutate.setMoney(1e9);
     expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(false); // not invited
     mutate.setFaction("CyberSec", { invited: true, rep: 20000 });
+    expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(false); // invited, not joined
+    expect(ns.singularity.joinFaction("CyberSec")).toBe(true);
     expect(ns.singularity.purchaseAugmentation("CyberSec", gen2)).toBe(false); // prereq missing
     expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(true);
     expect(ns.singularity.purchaseAugmentation("CyberSec", gen1)).toBe(false); // already owned
@@ -189,12 +191,102 @@ describe("fake NS: implemented behaviour", () => {
     expect(ns.singularity.getFactionRep("CyberSec")).toBe(0);
   });
 
-  it("accrues faction rep on the clock while working", async () => {
+  it("requires membership, not just an invitation, before work and purchase", () => {
+    const { ns, mutate } = setup();
+    mutate.setMoney(1e9);
+    mutate.setFaction("CyberSec", { invited: true, rep: 20_000 });
+    expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(false);
+    expect(
+      ns.singularity.purchaseAugmentation("CyberSec", "Cranial Signal Processors - Gen I"),
+    ).toBe(false);
+    expect(ns.singularity.joinFaction("CyberSec")).toBe(true);
+    expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(true);
+    expect(
+      ns.singularity.purchaseAugmentation("CyberSec", "Cranial Signal Processors - Gen I"),
+    ).toBe(true);
+  });
+
+  it("a prestige install resets membership, invitations, rep, roots, Tor, programs and home RAM", () => {
+    const fake = setup();
+    fake.mutate.setMoney(1e9);
+    fake.mutate.setHacking(975);
+    fake.mutate.setFaction("CyberSec", { invited: true, rep: 20_000 });
+    expect(fake.ns.singularity.joinFaction("CyberSec")).toBe(true);
+    expect(fake.ns.singularity.workForFaction("CyberSec", "hacking")).toBe(true);
+    fake.ns.nuke("n00dles");
+    fake.mutate.giveProgram("BruteSSH.exe");
+    expect(fake.ns.brutessh("CSEC")).toBe(true);
+    expect(fake.ns.nuke("CSEC")).toBe(true);
+    expect(fake.ns.singularity.purchaseTor()).toBe(true);
+    expect(fake.ns.singularity.purchaseProgram("FTPCrack.exe")).toBe(true);
+    expect(fake.ns.singularity.upgradeHomeRam()).toBe(true);
+    expect(
+      fake.ns.singularity.purchaseAugmentation("CyberSec", "Cranial Signal Processors - Gen I"),
+    ).toBe(true);
+
+    fake.ns.singularity.installAugmentations();
+
+    const after = fake.inspect();
+    expect(after.installedAugmentations).toContain("Cranial Signal Processors - Gen I");
+    expect(after.factions.find((faction) => faction.name === "CyberSec")).toMatchObject({
+      member: false,
+      invited: false,
+      rep: 0,
+    });
+    expect(fake.ns.getPlayer().factions).toEqual([]);
+    expect(after.servers.find((server) => server.hostname === "n00dles")?.hasAdminRights).toBe(
+      false,
+    );
+    expect(after.servers.find((server) => server.hostname === "CSEC")?.hasAdminRights).toBe(false);
+    expect(after.servers.find((server) => server.hostname === "CSEC")?.openPorts).toEqual([]);
+    expect(after.torOwned).toBe(false);
+    expect(fake.fs.exists("FTPCrack.exe")).toBe(false);
+    expect(fake.ns.getServerMaxRam("home")).toBe(4);
+  });
+
+  it("accrues faction rep at the v3.0.1 rate of hacking/975 per 200 ms cycle", async () => {
     const { ns, clock, mutate } = setup();
     expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(false);
     mutate.setFaction("CyberSec", { invited: true });
+    expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(false); // not joined
+    expect(ns.singularity.joinFaction("CyberSec")).toBe(true);
+    // hacking 975 makes one cycle worth exactly 1 reputation.
+    mutate.setHacking(975);
     expect(ns.singularity.workForFaction("CyberSec", "hacking")).toBe(true);
-    await clock.advance(5000);
-    expect(ns.singularity.getFactionRep("CyberSec")).toBe(50);
+    await clock.advance(200);
+    expect(ns.singularity.getFactionRep("CyberSec")).toBeCloseTo(1, 12);
+    await clock.advance(800);
+    expect(ns.singularity.getFactionRep("CyberSec")).toBeCloseTo(5, 12);
+    await clock.advance(1000);
+    // 10 cycles at hacking/975 per cycle = 10/s at level 975.
+    expect(ns.singularity.getFactionRep("CyberSec")).toBeCloseTo(10, 12);
+  });
+});
+
+describe("fake NS: a fresh BN1 has no Source-File 4", () => {
+  function freshSetup() {
+    return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+  }
+
+  it("throws the singularity-access error instead of returning a falsy default", async () => {
+    const { ns } = freshSetup();
+    expect(() => ns.singularity.getFactionInvitations()).toThrow(/Source-File 4/);
+    expect(() => ns.singularity.joinFaction("CyberSec")).toThrow(/Source-File 4/);
+    expect(() => ns.singularity.getUpgradeHomeRamCost()).toThrow(/Source-File 4/);
+    await expect(ns.singularity.destroyW0r1dD43mN(2)).rejects.toThrow(/Source-File 4/);
+  });
+
+  it("still reports owned augmentations through the top-level API", () => {
+    const { ns } = freshSetup();
+    expect(ns.getOwnedAugmentations(false)).toEqual([]);
+  });
+
+  it("models Source-File 4 as an unlocked profile with identical economy", () => {
+    const fresh = loadBn1Fixture("fresh");
+    const sf4 = loadBn1Fixture("sf4");
+    expect(fresh.sourceFile4).toBe(false);
+    expect(sf4.sourceFile4).toBe(true);
+    expect(sf4.player).toEqual(fresh.player);
+    expect(sf4.servers).toEqual(fresh.servers);
   });
 });

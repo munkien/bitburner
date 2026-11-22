@@ -29,7 +29,7 @@
 
 import type { Config } from "../config/types.ts";
 import type { BatchLauncher, BatchLaunchContext } from "../orchestrator/act.ts";
-import type { NsPort } from "../orchestrator/ns.ts";
+import type { NsPort, ServerInfo } from "../orchestrator/ns.ts";
 import type {
   BatchLaunchRequest,
   BatchLaunchResult,
@@ -101,6 +101,12 @@ export interface BatchPlanInput {
 export interface BatchPlan {
   readonly target: string;
   readonly fits: boolean;
+  /**
+   * True when the full analyzer-sized HWGW batch did not fit the host and this
+   * is the smaller proto-batch that does. Proto batches keep the economy alive
+   * on 4-16 GB servers before home RAM and larger hosts are available.
+   */
+  readonly proto?: boolean;
   readonly reason: string;
   readonly threads: BatchThreads;
   readonly predictedThreads: BatchThreads;
@@ -130,6 +136,74 @@ export function createBatchAnalyzer(ns: NsPort): BatchAnalyzer {
     growDuration: (target) => ns.getGrowTime(target),
     weakenDuration: (target) => ns.getWeakenTime(target),
   };
+}
+
+/**
+ * The smallest useful HWGW batch: one hack thread, as many grow threads as
+ * fit, and enough weaken threads for both legs. This is the production
+ * proto-batcher the early game needs; it is not a simulation shortcut. The
+ * thread ratio is necessarily looser than the analyzer-sized plan, which is
+ * why `proto` is explicit.
+ */
+function planProtoBatch(input: BatchPlanInput): BatchPlan | undefined {
+  const { target, analyzer, workerRam, freeRam } = input;
+  const hackThreads = 1;
+  const perHack = analyzer.hackFraction(target.hostname);
+  const weakenPerThread = analyzer.weakenAmount(1);
+  if (!(perHack > 0) || !(weakenPerThread > 0) || !(target.moneyAvailable > 0)) {
+    return undefined;
+  }
+  const hackSecurity = analyzer.hackSecurity(hackThreads);
+  const hackLeg = ceilThreads(hackSecurity / weakenPerThread);
+  const maxGrow = Math.floor((freeRam - hackThreads * workerRam.hack) / workerRam.grow);
+  for (let growThreads = maxGrow; growThreads >= 1; growThreads -= 1) {
+    const growSecurity = analyzer.growSecurity(growThreads);
+    const growLeg = ceilThreads(growSecurity / weakenPerThread);
+    const weakenThreads = Math.max(hackLeg, growLeg);
+    const totalRam =
+      hackThreads * workerRam.hack +
+      growThreads * workerRam.grow +
+      weakenThreads * 2 * workerRam.weaken;
+    if (totalRam > freeRam + CEIL_EPSILON) {
+      continue;
+    }
+    const stolen = Math.min(1, perHack * hackThreads);
+    const remaining = 1 - stolen;
+    const moneyAfterHack = target.moneyAvailable * remaining;
+    const growMultiplier =
+      target.moneyMax > 0 && moneyAfterHack > 0 ? Math.max(1, target.moneyMax / moneyAfterHack) : 1;
+    const predictedGrowRaw =
+      growMultiplier > 1 ? analyzer.growthThreads(target.hostname, growMultiplier) : 0;
+    const durations = durationsFor(input);
+    return {
+      target: target.hostname,
+      fits: true,
+      proto: true,
+      reason: `proto ${target.hostname}: hack=${hackThreads} grow=${growThreads} weaken=${weakenThreads} using ${totalRam.toFixed(3)}/${freeRam} GB (full batch did not fit)`,
+      threads: {
+        hack: hackThreads,
+        grow: growThreads,
+        weaken1: weakenThreads,
+        weaken2: weakenThreads,
+      },
+      predictedThreads: {
+        hack: hackThreads,
+        grow: predictedGrowRaw,
+        weaken1: hackSecurity / weakenPerThread,
+        weaken2: growSecurity / weakenPerThread,
+      },
+      delays: planDelays(durations, input.safetyMarginMs),
+      durations,
+      totalRam,
+      freeRam,
+      hackFraction: perHack,
+      growMultiplier,
+      threadRatioError: Number.isFinite(predictedGrowRaw)
+        ? Math.abs(growThreads - Math.max(1, predictedGrowRaw)) / Math.max(1, predictedGrowRaw)
+        : 0,
+    };
+  }
+  return undefined;
 }
 
 function emptyPlan(input: BatchPlanInput, reason: string): BatchPlan {
@@ -339,6 +413,8 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
     };
   }
 
+  // A full batch fitted RAM but no candidate met the configured tolerance:
+  // park, rather than silently launching an over-tolerance plan.
   if (Number.isFinite(bestError)) {
     return {
       ...emptyPlan(
@@ -347,6 +423,13 @@ export function planHwgwBatch(input: BatchPlanInput): BatchPlan {
       ),
       threadRatioError: bestError,
     };
+  }
+
+  // No full batch fits this host at all. Fall back to the production
+  // proto-batcher so a small early host can still earn.
+  const proto = planProtoBatch(input);
+  if (proto !== undefined) {
+    return proto;
   }
 
   return emptyPlan(input, `no HWGW thread combination fits ${freeRam} GB on ${target.hostname}`);
@@ -394,6 +477,143 @@ function runningWorkers(ns: NsPort, observation: Observation): number {
     }
   }
   return workers;
+}
+
+function liveSecurityExcess(info: ServerInfo): number {
+  return info.minDifficulty > 0
+    ? Math.max(0, (info.hackDifficulty - info.minDifficulty) / info.minDifficulty)
+    : 0;
+}
+
+function liveMoneyRatio(info: ServerInfo): number {
+  return info.moneyMax > 0 ? info.moneyAvailable / info.moneyMax : 0;
+}
+
+/**
+ * Production weaken preparation. When a target is noisier than
+ * `config.targeting.maxSecurityRatio`, the launcher spends one action cleaning
+ * it instead of launching a batch that would earn less. This is the production
+ * counterpart of the old simulation-only weaken prep: the real weaken worker
+ * runs through `ns.exec`, so config changes move real game state.
+ */
+function launchWeakenPrep(
+  ns: NsPort,
+  observation: Observation,
+  target: ServerObservation,
+  config: Config,
+): BatchLaunchOutcome | undefined {
+  const analyzer = createBatchAnalyzer(ns);
+  const liveTarget = ns.getServer(target.hostname);
+  const neededExcess = Math.max(0, liveTarget.hackDifficulty - liveTarget.minDifficulty);
+  if (!(neededExcess > 0)) {
+    return undefined;
+  }
+  const weakenPerThread = analyzer.weakenAmount(1);
+  if (!(weakenPerThread > 0)) {
+    return undefined;
+  }
+  const neededThreads = Math.ceil(neededExcess / weakenPerThread);
+  const warnings: string[] = [];
+  for (const candidate of candidateHosts(observation)) {
+    const missing = ensureWorkerFiles(ns, candidate.hostname);
+    if (missing.length > 0) {
+      warnings.push(`weakenPrep: ${candidate.hostname} is missing ${missing.join(", ")}`);
+      continue;
+    }
+    const ram = workerRamOn(ns, candidate.hostname);
+    if (ram === undefined) {
+      continue;
+    }
+    const live = ns.getServer(candidate.hostname);
+    const freeRam = live.maxRam - live.ramUsed;
+    const capacity = Math.floor(freeRam / ram.weaken);
+    const threads = Math.min(capacity, Math.max(1, neededThreads));
+    if (threads < 1) {
+      continue;
+    }
+    const pid = ns.exec(WEAKEN_WORKER, candidate.hostname, threads, target.hostname, 0);
+    if (pid === 0) {
+      continue;
+    }
+    ns.print(
+      `[economy] weakenPrep ${target.hostname}: ${threads} thread(s) on ${candidate.hostname}; security excess ${liveSecurityExcess(liveTarget).toFixed(3)} > maxSecurityRatio ${config.targeting.maxSecurityRatio}`,
+    );
+    return { launched: 1, ...(warnings.length > 0 ? { warnings } : {}) };
+  }
+  return { launched: 0, ...(warnings.length > 0 ? { warnings } : {}) };
+}
+
+/**
+ * Production grow preparation. When a target is below
+ * `config.targeting.minMoneyRatio` (or empty), the launcher grows it before
+ * hacking. A weaken leg lands after the grow so the extra security is paid
+ * back; both are the real workers.
+ */
+function launchGrowPrep(
+  ns: NsPort,
+  observation: Observation,
+  target: ServerObservation,
+  config: Config,
+): BatchLaunchOutcome | undefined {
+  const analyzer = createBatchAnalyzer(ns);
+  const liveTarget = ns.getServer(target.hostname);
+  const weakenPerThread = analyzer.weakenAmount(1);
+  if (!(weakenPerThread > 0)) {
+    return undefined;
+  }
+  const growTime = analyzer.growDuration(target.hostname);
+  const weakenTime = analyzer.weakenDuration(target.hostname);
+  const warnings: string[] = [];
+  for (const candidate of candidateHosts(observation)) {
+    const missing = ensureWorkerFiles(ns, candidate.hostname);
+    if (missing.length > 0) {
+      warnings.push(`growPrep: ${candidate.hostname} is missing ${missing.join(", ")}`);
+      continue;
+    }
+    const ram = workerRamOn(ns, candidate.hostname);
+    if (ram === undefined) {
+      continue;
+    }
+    const live = ns.getServer(candidate.hostname);
+    const freeRam = live.maxRam - live.ramUsed;
+    const capacity = Math.floor(freeRam / ram.grow);
+    for (let growThreads = capacity; growThreads >= 1; growThreads -= 1) {
+      const weakenThreads = ceilThreads(analyzer.growSecurity(growThreads) / weakenPerThread);
+      const totalRam = growThreads * ram.grow + weakenThreads * ram.weaken;
+      if (totalRam > freeRam + CEIL_EPSILON) {
+        continue;
+      }
+      // Weaken is slower than grow; delaying the grow makes the weaken land
+      // `safetyMarginMs` after the grow finishes.
+      const growDelay = Math.max(0, weakenTime - growTime + config.batching.safetyMarginMs);
+      const growPid = ns.exec(
+        GROW_WORKER,
+        candidate.hostname,
+        growThreads,
+        target.hostname,
+        growDelay,
+      );
+      if (growPid === 0) {
+        continue;
+      }
+      const weakenPid = ns.exec(
+        WEAKEN_WORKER,
+        candidate.hostname,
+        weakenThreads,
+        target.hostname,
+        0,
+      );
+      if (weakenPid === 0) {
+        ns.kill(growPid);
+        continue;
+      }
+      ns.print(
+        `[economy] growPrep ${target.hostname}: grow=${growThreads} weaken=${weakenThreads} on ${candidate.hostname}; money ratio ${liveMoneyRatio(liveTarget).toFixed(3)} < minMoneyRatio ${config.targeting.minMoneyRatio}`,
+      );
+      return { launched: 1, ...(warnings.length > 0 ? { warnings } : {}) };
+    }
+  }
+  return { launched: 0, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 
 /** Hosts ordered by free RAM descending, then hostname (deterministic). */
@@ -461,6 +681,23 @@ export function launchHwgwBatch(
   }
   if (!target.hasAdminRights) {
     return { launched: 0, warnings: [`batch: ${target.hostname} is not rooted`] };
+  }
+
+  const liveTarget = ns.getServer(target.hostname);
+  if (liveSecurityExcess(liveTarget) > config.targeting.maxSecurityRatio) {
+    const prep = launchWeakenPrep(ns, observation, target, config);
+    if (prep !== undefined && prep.launched > 0) {
+      return prep;
+    }
+  }
+  if (
+    liveTarget.moneyAvailable <= 0 ||
+    liveMoneyRatio(liveTarget) < config.targeting.minMoneyRatio
+  ) {
+    const prep = launchGrowPrep(ns, observation, target, config);
+    if (prep !== undefined && prep.launched > 0) {
+      return prep;
+    }
   }
 
   const analyzer = createBatchAnalyzer(ns);
@@ -533,6 +770,7 @@ export function launchHwgwBatch(
       launched: 1,
       plan,
       host: candidate.hostname,
+      threadRatioError: plan.threadRatioError,
       ...(warnings.length > 0 ? { warnings } : {}),
     };
   }

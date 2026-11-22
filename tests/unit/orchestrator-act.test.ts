@@ -11,7 +11,7 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 import { GEN1, WORLD_DAEMON, makeConfig, makeObservation } from "./orchestrator-fixtures";
 
 function setup() {
-  const fixture = loadBn1Fixture("fresh");
+  const fixture = loadBn1Fixture("sf4");
   const fake = createFakeNs({ fixture, scriptRam: {} });
   return { fixture, fake };
 }
@@ -108,7 +108,7 @@ describe("orchestrator action executor", () => {
   it("records a purchase in the ledger and emits an event", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);
-    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
     const executor = createActionExecutor(fake.ns, {
       config: makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
     });
@@ -145,7 +145,7 @@ describe("orchestrator action executor", () => {
   it("does not double-buy an augmentation already recorded and owned", async () => {
     const { fixture, fake } = setup();
     fake.mutate.setMoney(1_000_000_000);
-    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
     const executor = createActionExecutor(fake.ns, { config: fixture.config });
     const ledger = recordAugmentationPurchase(createLedger("run", 0), GEN1, "CyberSec", 1);
     const observation = makeObservation({ ownedAugmentations: [GEN1] });
@@ -374,7 +374,7 @@ describe("orchestrator action executor", () => {
   it("refuses a purchase that would breach the configured reserve", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);
-    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
     const executor = createActionExecutor(fake.ns, {
       config: makeConfig({ augmentations: { priority: [GEN1], keepReserve: 500_000_000_000 } }),
     });
@@ -456,10 +456,21 @@ describe("orchestrator action executor", () => {
     expect(onDisk.bitnodes["1"]?.status).toBe("complete");
   });
 
-  it("works for a faction through the executor and calls the singularity namespace", async () => {
+  it("joins a faction, then works it through the executor", async () => {
     const { fixture, fake } = setup();
     fake.mutate.setFaction("CyberSec", { invited: true });
+    fake.mutate.setHacking(975);
     const executor = createActionExecutor(fake.ns, { config: fixture.config });
+
+    const joined = await executor.execute(
+      decision([{ type: "joinFaction", faction: "CyberSec", reason: "invited" }], "rep"),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 1 },
+    );
+    expect(joined.results[0]).toMatchObject({ ok: true, action: "joinFaction" });
+    expect(fake.calls).toContainEqual({
+      method: "singularity.joinFaction",
+      args: ["CyberSec"],
+    });
 
     const result = await executor.execute(
       decision(
@@ -482,14 +493,15 @@ describe("orchestrator action executor", () => {
       args: ["CyberSec", "hacking"],
     });
     await fake.clock.advance(5_000);
-    expect(fake.inspect().factions.find((f) => f.name === "CyberSec")?.rep).toBe(50);
+    // 25 cycles at hacking/975 = 25 reputation at level 975.
+    expect(fake.inspect().factions.find((f) => f.name === "CyberSec")?.rep).toBeCloseTo(25, 9);
   });
 
   it("carries one running balance across a multi-purchase decision", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(400_000_000);
-    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
-    fake.mutate.setFaction("Daedalus", { invited: true, rep: 15_000 });
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
+    fake.mutate.setFaction("Daedalus", { invited: true, member: true, rep: 15_000 });
     const executor = createActionExecutor(fake.ns, {
       config: makeConfig({ spending: { reserve: 100_000_000 }, augmentations: { keepReserve: 0 } }),
     });
@@ -529,7 +541,7 @@ describe("orchestrator action executor", () => {
   it("refuses a purchase action that has no authoritative price", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(1_000_000_000);
-    fake.mutate.setFaction("CyberSec", { invited: true, rep: 10_000 });
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
     const executor = createActionExecutor(fake.ns, {
       config: makeConfig({ spending: { reserve: 0 }, augmentations: { keepReserve: 0 } }),
     });

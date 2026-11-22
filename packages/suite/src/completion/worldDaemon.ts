@@ -13,6 +13,7 @@ export const WORLD_DAEMON: string = gates.worldDaemonHost;
 export const WORLD_DAEMON_HACKING_FLOOR: number = gates.worldDaemonHackingLevel;
 
 const HOME = "home";
+const RED_PILL: string = gates.redPill;
 
 export type WorldDaemonState =
   | { readonly kind: "complete" }
@@ -85,9 +86,16 @@ export function findPath(
 }
 
 /**
- * The final hack. Refuses (returns `destroyed: false`) rather than throwing
- * when the level floor or the rooted path is not satisfied, so the executor
- * parks instead of recording a completion that did not happen.
+ * Destroy the BitNode through the game's own boundary.
+ *
+ * v3.0.1 does not destroy `w0r1d_d43m0n` from a scripted `ns.hack`: only a
+ * terminal manual hack, `installBackdoor`, or `singularity.destroyW0r1dD43mN`
+ * sets `backdoorInstalled`, which is what `isBitNodeFinished` checks. The suite
+ * therefore calls the singularity API and then re-reads the server: a boolean
+ * from the call alone is not proof that the game recorded the destruction.
+ *
+ * Refuses with `destroyed: false` (so the executor parks) when the Red Pill is
+ * missing, the level floor is unmet, or no rooted scan path exists.
  */
 export async function destroyWorldDaemon(
   target: string,
@@ -100,6 +108,12 @@ export async function destroyWorldDaemon(
       reason: `hacking level ${level} is below the ${WORLD_DAEMON_HACKING_FLOOR} floor for ${target}`,
     };
   }
+  if (!context.observation.installedAugmentations.includes(RED_PILL)) {
+    return {
+      destroyed: false,
+      reason: `${RED_PILL} is not installed; refusing to destroy ${target}`,
+    };
+  }
   const path = findPath(context.ns, target);
   if (path === null) {
     return {
@@ -107,9 +121,32 @@ export async function destroyWorldDaemon(
       reason: `no rooted scan path from ${HOME} to ${target}`,
     };
   }
+  const live = context.ns.getServer(target);
+  if (!live.hasAdminRights) {
+    return {
+      destroyed: false,
+      reason: `${target} does not have admin rights; root it before destroying the BitNode`,
+    };
+  }
   context.ns.print(`[worlddaemon] path ${path.join(" -> ")}; hacking ${level}`);
-  await context.ns.hack(target);
-  return { destroyed: true, reason: `hacked ${target} via ${path.join(" -> ")}` };
+  const destroyed = await context.ns.singularity.destroyW0r1dD43mN(gates.nextBitnode);
+  if (!destroyed) {
+    return {
+      destroyed: false,
+      reason: `singularity.destroyW0r1dD43mN(${gates.nextBitnode}) refused for ${target}`,
+    };
+  }
+  const after = context.ns.getServer(target);
+  if (after.backdoorInstalled !== true) {
+    return {
+      destroyed: false,
+      reason: `singularity.destroyW0r1dD43mN returned true but ${target} is not marked backdoored; the game did not record the destruction`,
+    };
+  }
+  return {
+    destroyed: true,
+    reason: `destroyed ${target} via singularity.destroyW0r1dD43mN(${gates.nextBitnode}); backdoorInstalled=true`,
+  };
 }
 
 /** Completion write: BitNode 1 complete with a non-null `completedAt`. */

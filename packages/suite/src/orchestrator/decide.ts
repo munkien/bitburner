@@ -1,6 +1,6 @@
 import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
-import { isTargetEligible, scoreTarget } from "../economy/scoring.ts";
+import { isTargetEligible, securityExcess } from "../economy/scoring.ts";
 import { planProgression } from "../progression/planner.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
@@ -92,14 +92,36 @@ function installDecision(view: View, phase: Phase, names: readonly string[]): De
 }
 
 /**
- * Score a server by what it can become, not by its current noise. The grow and
- * weaken legs of a batch exist to refill a drained server and clean a noisy
- * one; folding the live security penalty into target choice would filter out
- * every server that still needs cleaning, so the run would never clean one and
- * would stay pinned to whichever server happened to start at minimum security.
+ * The configured target score.
+ *
+ * Value potential (`maxMoney / minSecurity`) carries the ranking, so a drained
+ * high-value server still beats a full low-value one: the grow and weaken legs
+ * exist to recover it. The live security penalty is bounded
+ * (`excess/(1+excess)`), which keeps `scoreWeights.security` live without
+ * letting a noisy server starve the best target. `minMoneyRatio` and
+ * `maxSecurityRatio` are enforced by the production launcher as grow/weaken
+ * preparation steps, so they change behaviour without being applied twice.
  */
-function potentialScore(server: ServerObservation, config: Config): number {
-  return scoreTarget({ ...server, hackDifficulty: server.minDifficulty }, config);
+function targetingScore(server: ServerObservation, config: Config): number {
+  const weights = config.targeting.scoreWeights;
+  const hardness = Math.max(1, server.minDifficulty);
+  const potentialMoneyTerm = Math.log10(1 + server.moneyMax / hardness);
+  const excess = securityExcess(server);
+  const boundedNoise = excess / (1 + excess);
+  return weights.money * potentialMoneyTerm - weights.security * boundedNoise;
+}
+
+function selectTarget(
+  rooted: readonly ServerObservation[],
+  config: Config,
+): ServerObservation | undefined {
+  if (rooted.length === 0) {
+    return undefined;
+  }
+  return [...rooted].sort(
+    (a, b) =>
+      targetingScore(b, config) - targetingScore(a, config) || a.hostname.localeCompare(b.hostname),
+  )[0];
 }
 
 /** C3 line for the capacity step; the caps and reserve are applied by the budget function. */
@@ -151,18 +173,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
         };
 
   if (rooted.length > 0) {
-    // Rank on the server's *potential* (maxMoney / minSecurity), not its
-    // current fill or security level. The grow and weaken legs of the batch
-    // exist exactly to refill a drained server and clean a noisy one; filtering
-    // them out pins the run to whichever low-level server happened to stay safe
-    // and never climbs to the high-difficulty servers that award the experience
-    // the gates need. The configured ratios are reported in the reason and are
-    // enforced by the batch sizing, not by discarding the best target.
-    const target = [...rooted].sort(
-      (a, b) =>
-        potentialScore(b, config) - potentialScore(a, config) ||
-        a.hostname.localeCompare(b.hostname),
-    )[0];
+    const target = selectTarget(rooted, config);
     if (target !== undefined) {
       const actions: Action[] = [
         {
@@ -178,7 +189,7 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
         phase,
         actions,
         nextGoal,
-        `score ${target.hostname} with money weight ${config.targeting.scoreWeights.money} and security weight ${config.targeting.scoreWeights.security}`,
+        `score ${target.hostname} with money weight ${config.targeting.scoreWeights.money} and security weight ${config.targeting.scoreWeights.security}; minMoneyRatio ${config.targeting.minMoneyRatio}, maxSecurityRatio ${config.targeting.maxSecurityRatio}`,
         [],
         false,
         target.hostname,
@@ -218,6 +229,25 @@ function farmingDecision(view: View, phase: Phase, nextGoal: string): Decision {
   );
 }
 
+function joinDecision(
+  view: View,
+  phase: Phase,
+  faction: string,
+  nextGoal: string,
+  reason: string,
+): Decision {
+  return decision(
+    view,
+    phase,
+    [{ type: "joinFaction", faction, reason }],
+    nextGoal,
+    reason,
+    [],
+    false,
+    faction,
+  );
+}
+
 function repDecision(
   view: View,
   faction: FactionObservation,
@@ -225,6 +255,15 @@ function repDecision(
   reason: string,
   phase: Phase = "rep",
 ): Decision {
+  if (!faction.isMember) {
+    return joinDecision(
+      view,
+      phase,
+      faction.name,
+      `join ${faction.name}`,
+      `join ${faction.name} before working it: an invitation is not membership`,
+    );
+  }
   const nextGoal = `reach ${targetRep} reputation with ${faction.name}`;
   return decision(
     view,
@@ -253,7 +292,17 @@ function progressionDecision(view: View): Decision {
   switch (intent.kind) {
     case "install":
       return installDecision(view, plan.phase, intent.names);
-    case "purchase":
+    case "purchase": {
+      const seller = view.obs.factions.find((candidate) => candidate.name === intent.faction);
+      if (seller !== undefined && !seller.isMember) {
+        return joinDecision(
+          view,
+          plan.phase,
+          seller.name,
+          `join ${seller.name}`,
+          `join ${seller.name} before purchasing ${intent.name}: an invitation is not membership`,
+        );
+      }
       return decision(
         view,
         plan.phase,
@@ -272,6 +321,7 @@ function progressionDecision(view: View): Decision {
         false,
         intent.name,
       );
+    }
     case "work": {
       const faction = view.obs.factions.find((candidate) => candidate.name === intent.faction);
       if (faction === undefined) {
@@ -317,6 +367,15 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
     case "farm":
       return farmingDecision(view, "redpill", `afford ${RED_PILL} at ${step.price}`);
     case "purchase":
+      if (!daedalus.isMember) {
+        return joinDecision(
+          view,
+          "redpill",
+          DAEDALUS,
+          `join ${DAEDALUS}`,
+          `join ${DAEDALUS} before purchasing ${RED_PILL}: an invitation is not membership`,
+        );
+      }
       return decision(
         view,
         "redpill",
@@ -404,6 +463,29 @@ export function decide(observation: Observation, config: Config, ledger: Ledger)
 
   if (isBitnodeComplete(ledger)) {
     return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
+  }
+
+  if (!observation.singularityAvailable) {
+    // A real BN1 save has no Source-File 4. The suite keeps earning through the
+    // hacking economy, but cannot join factions, buy/install augmentations or
+    // destroy the BitNode, so it must say that instead of advancing a phase.
+    const farming = farmingDecision(
+      view,
+      "money",
+      "grow money and hacking until Source-File 4 unlocks the singularity API",
+    );
+    const warning =
+      "singularity locked: no Source-File 4; cannot join factions, buy or install augmentations, or destroy w0r1d_d43m0n; parking in the money phase";
+    const warnings = farming.warnings.includes(warning)
+      ? farming.warnings
+      : [...farming.warnings, warning];
+    return Object.freeze({
+      ...farming,
+      phase: "money",
+      reason: warning,
+      warnings,
+      parked: true,
+    });
   }
 
   if (redPillInstalled(observation, ledger)) {

@@ -31,12 +31,18 @@ export interface ServerObservation {
   readonly cpuCores: number;
 }
 
-/** An invited faction, with the reputation the game reports for it. */
+/** An invited or joined faction, with the reputation the game reports. */
 export interface FactionObservation {
   readonly name: string;
   readonly rep: number;
   readonly favor: number;
   readonly augmentations: readonly string[];
+  /**
+   * True when the player has joined the faction. v3.0.1 requires membership
+   * before `workForFaction` or `purchaseAugmentation`; an invitation alone is
+   * not enough.
+   */
+  readonly isMember: boolean;
 }
 
 /** An augmentation offered by at least one invited faction. */
@@ -144,6 +150,11 @@ export type Action =
   | { readonly type: "rootServer"; readonly target: string; readonly reason: string }
   | { readonly type: "runBatches"; readonly target: string; readonly reason: string }
   | {
+      readonly type: "joinFaction";
+      readonly faction: string;
+      readonly reason: string;
+    }
+  | {
       readonly type: "workForFaction";
       readonly faction: string;
       readonly workType: WorkType;
@@ -211,4 +222,6 @@ export interface BatchLaunchRequest {
 export interface BatchLaunchResult {
   readonly launched: number;
   readonly warnings?: readonly string[];
+  /** Relative thread-count error of the launched plan, when one was planned. */
+  readonly threadRatioError?: number;
 }

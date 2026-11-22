@@ -14,6 +14,18 @@ export class UnmockedNsCall extends Error {
   }
 }
 
+/**
+ * v3.0.1 `checkSingularityAccess` failure. Every `ns.singularity.*` call throws
+ * it when the save has no Source-File 4; the fresh BN1 fake models that so the
+ * suite cannot silently pretend augmentation routing is available.
+ */
+export class SingularityAccessError extends Error {
+  constructor(method: string) {
+    super(`singularity.${method}: This singularity function requires Source-File 4 to run.`);
+    this.name = "SingularityAccessError";
+  }
+}
+
 export interface FakeProcess {
   pid: number;
   filename: string;
@@ -64,7 +76,30 @@ interface ServerState {
   neighbors: string[];
   hasAdminRights: boolean;
   purchasedByPlayer: boolean;
+  /** v3.0.1 `ServerObject.backdoorInstalled`; set only by the BitNode finish. */
+  backdoorInstalled: boolean;
   files: Map<string, string>;
+}
+
+interface FactionState {
+  name: string;
+  rep: number;
+  favor: number;
+  invited: boolean;
+  member: boolean;
+  augmentations: string[];
+  invite?: {
+    hackingLevel?: number;
+    money?: number;
+    installedAugmentations?: number;
+  };
+}
+
+interface WorkingState {
+  faction: string;
+  type: string;
+  /** The cycle boundary already credited, so no time is double counted. */
+  settledAt: number;
 }
 
 interface WorkOptions {
@@ -98,8 +133,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   };
 
   const servers = new Map<string, ServerState>();
-  const addServer = (s: Omit<ServerState, "files" | "openPorts">): void => {
-    servers.set(s.hostname, { ...s, openPorts: new Set(), files: new Map() });
+  const addServer = (s: Omit<ServerState, "files" | "openPorts" | "backdoorInstalled">): void => {
+    servers.set(s.hostname, {
+      ...s,
+      openPorts: new Set(),
+      backdoorInstalled: false,
+      files: new Map(),
+    });
   };
   addServer({
     hostname: HOME,
@@ -138,11 +178,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   };
   const purchasedAugs: string[] = [];
   const installedAugs: string[] = [];
-  const factionState = new Map(fixture.factions.map((f) => [f.name, { ...f }]));
-  let working: { faction: string; type: string } | undefined;
-  let workTimer: number | undefined;
+  const factionState = new Map<string, FactionState>(
+    fixture.factions.map((f) => [f.name, { ...f, member: false }]),
+  );
+  let working: WorkingState | undefined;
   let torOwned = false;
+  let bitNodeFinished = false;
   const purchases: PurchaseRecord[] = [];
+
+  const assertSingularityAccess = (method: string): void => {
+    if (fixture.sourceFile4 !== true) {
+      throw new SingularityAccessError(method);
+    }
+  };
 
   /**
    * v3.0.1 grants the invitation as soon as the player meets the faction's
@@ -252,18 +300,30 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     return s;
   };
 
-  const startWorkTimer = (): void => {
-    workTimer = clock.schedule(N.workTickMs, () => {
-      if (!working) {
-        return;
-      }
-      // v3.0.1 faction work scales with the player's hacking skill; at level 1
-      // the base rate applies, and high-level work earns proportionally more.
-      const skillScale = Math.max(N.one, player.hacking / N.workRepSkillDivisor);
-      faction(working.faction).rep +=
-        N.workRepPerTick * skillScale * (player.multipliers["repGain"] ?? N.one);
-      startWorkTimer();
-    });
+  /**
+   * Credit faction work up to the clock's current time. v3.0.1 awards
+   * `hacking / 975` reputation per 200 ms work cycle (src/Faction/FactionWork),
+   * i.e. `hacking / 195` per second. Reputation is accrued lazily on every
+   * observation so no timer storm is needed while the clock leaps by a tick.
+   */
+  const settleWork = (): void => {
+    if (!working) {
+      return;
+    }
+    const now = clock.now();
+    const elapsed = now - working.settledAt;
+    const cycles = Math.floor(elapsed / N.workCycleMs);
+    if (cycles <= 0) {
+      return;
+    }
+    const gain = (player.hacking / N.workRepCycleDivisor) * cycles;
+    faction(working.faction).rep += gain * (player.multipliers["repGain"] ?? N.one);
+    working.settledAt += cycles * N.workCycleMs;
+  };
+
+  const stopWork = (): void => {
+    settleWork();
+    working = undefined;
   };
 
   const launch = (
@@ -318,6 +378,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         maxRam: s.maxRam,
         ramUsed: usedRam(host),
         cpuCores: host === HOME ? fixture.home.cpuCores : N.one,
+        backdoorInstalled: s.backdoorInstalled,
       };
     },
     getServerMoneyAvailable: (host: string): number => server(host).money,
@@ -334,6 +395,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       hacking: player.hacking,
       exp: { hacking: player.expHacking },
       mults: { ...player.multipliers },
+      factions: [...factionState.values()].filter((f) => f.member).map((f) => f.name),
     }),
 
     // --- rooting ---
@@ -538,8 +600,12 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const singularity = {
     // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
     // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
-    getUpgradeHomeRamCost: (): number => homeRamUpgradeCost(server(HOME).maxRam),
+    getUpgradeHomeRamCost: (): number => {
+      assertSingularityAccess("getUpgradeHomeRamCost");
+      return homeRamUpgradeCost(server(HOME).maxRam);
+    },
     upgradeHomeRam: (): boolean => {
+      assertSingularityAccess("upgradeHomeRam");
       const home = server(HOME);
       const cost = homeRamUpgradeCost(home.maxRam);
       if (player.money < cost) {
@@ -556,6 +622,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     // the player's money. Programs land on home as files, exactly as the game
     // installs them, so `fileExists` is the only ownership source.
     purchaseTor: (): boolean => {
+      assertSingularityAccess("purchaseTor");
       if (torOwned || player.money < N.darkwebAccessFee) {
         return false;
       }
@@ -565,6 +632,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       return true;
     },
     purchaseProgram: (program: string): boolean => {
+      assertSingularityAccess("purchaseProgram");
       const price = Object.hasOwn(N.programPrices, program)
         ? (N.programPrices as Record<string, number>)[program]
         : undefined;
@@ -577,32 +645,64 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       return true;
     },
     getFactionInvitations: (): string[] => {
+      assertSingularityAccess("getFactionInvitations");
       refreshInvites();
-      return [...factionState.values()].filter((f) => f.invited).map((f) => f.name);
+      return [...factionState.values()].filter((f) => f.invited && !f.member).map((f) => f.name);
     },
-    getFactionRep: (name: string): number => faction(name).rep,
-    getFactionFavor: (name: string): number => faction(name).favor,
-    workForFaction: (name: string, type: string): boolean => {
-      if (!faction(name).invited) {
+    joinFaction: (name: string): boolean => {
+      assertSingularityAccess("joinFaction");
+      const f = faction(name);
+      if (f.member) {
+        return true;
+      }
+      if (!f.invited) {
         return false;
       }
-      if (workTimer !== undefined) {
-        clock.cancel(workTimer);
-      }
-      working = { faction: name, type };
-      startWorkTimer();
+      f.member = true;
       return true;
     },
-    getAugmentationsFromFaction: (name: string): string[] => [...faction(name).augmentations],
-    getAugmentationRepReq: (name: string): number => augmentation(name).repReq,
-    getAugmentationPrice: (name: string): number => augmentation(name).price,
-    getAugmentationPrereq: (name: string): string[] => [...augmentation(name).prereqs],
+    getFactionRep: (name: string): number => {
+      assertSingularityAccess("getFactionRep");
+      settleWork();
+      return faction(name).rep;
+    },
+    getFactionFavor: (name: string): number => {
+      assertSingularityAccess("getFactionFavor");
+      return faction(name).favor;
+    },
+    workForFaction: (name: string, type: string): boolean => {
+      assertSingularityAccess("workForFaction");
+      const f = faction(name);
+      if (!f.member) {
+        return false;
+      }
+      stopWork();
+      working = { faction: name, type, settledAt: clock.now() };
+      return true;
+    },
+    getAugmentationsFromFaction: (name: string): string[] => {
+      assertSingularityAccess("getAugmentationsFromFaction");
+      return [...faction(name).augmentations];
+    },
+    getAugmentationRepReq: (name: string): number => {
+      assertSingularityAccess("getAugmentationRepReq");
+      return augmentation(name).repReq;
+    },
+    getAugmentationPrice: (name: string): number => {
+      assertSingularityAccess("getAugmentationPrice");
+      return augmentation(name).price;
+    },
+    getAugmentationPrereq: (name: string): string[] => {
+      assertSingularityAccess("getAugmentationPrereq");
+      return [...augmentation(name).prereqs];
+    },
     purchaseAugmentation: (factionName: string, name: string): boolean => {
+      assertSingularityAccess("purchaseAugmentation");
       const f = faction(factionName);
       const aug = augmentation(name);
       const owned = [...installedAugs, ...purchasedAugs];
       if (
-        !f.invited ||
+        !f.member ||
         !f.augmentations.includes(name) ||
         owned.includes(name) ||
         f.rep < aug.repReq ||
@@ -617,6 +717,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       return true;
     },
     installAugmentations: (callback?: string): void => {
+      assertSingularityAccess("installAugmentations");
+      settleWork();
+      working = undefined;
       const installed = purchasedAugs.splice(N.zero);
       installedAugs.push(...installed);
       // v3.0.1 `reapplyAllAugmentations`: installed multipliers are permanent
@@ -635,24 +738,49 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       player.expHacking = calculateExp(startHacking, player.multipliers["hacking"] ?? N.one);
       player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
       procs.splice(N.zero);
-      working = undefined;
-      if (workTimer !== undefined) {
-        clock.cancel(workTimer);
-        workTimer = undefined;
-      }
+      // v3.0.1 prestigeAugmentation: home RAM, servers, faction membership,
+      // invitations, reputation, foreign root/open ports, Tor and programs all
+      // reset. Installed augmentations and their multipliers survive.
+      server(HOME).maxRam = fixture.config.spending.homeRam.baseRam;
       for (const f of factionState.values()) {
         f.rep = N.zero;
+        f.invited = false;
+        f.member = false;
       }
       for (const s of [...servers.values()]) {
         if (s.purchasedByPlayer) {
           servers.delete(s.hostname);
+          continue;
         }
+        s.hasAdminRights = false;
+        s.openPorts.clear();
       }
       server(HOME).neighbors = [...fixture.home.neighbors];
+      torOwned = false;
+      for (const program of Object.keys(N.programPrices)) {
+        fs.forget(program);
+      }
       refreshInvites();
       if (callback !== undefined) {
         launch(callback, HOME, N.one, []);
       }
+    },
+    destroyW0r1dD43mN: async (nextBN?: number): Promise<boolean> => {
+      assertSingularityAccess("destroyW0r1dD43mN");
+      if (!installedAugs.includes("The Red Pill")) {
+        return false;
+      }
+      if (player.hacking < N.worldDaemonHackingFloor) {
+        return false;
+      }
+      const daemon = server("w0r1d_d43m0n");
+      if (!daemon.hasAdminRights) {
+        return false;
+      }
+      daemon.backdoorInstalled = true;
+      bitNodeFinished = true;
+      recordPurchase("singularity.destroyW0r1dD43mN", `BitNode ${nextBN ?? "next"}`, N.zero);
+      return true;
     },
   };
 
@@ -671,11 +799,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     setFaction: (
       name: string,
-      patch: { rep?: number; favor?: number; invited?: boolean },
+      patch: { rep?: number; favor?: number; invited?: boolean; member?: boolean },
     ): void => {
       Object.assign(faction(name), patch);
     },
-    setServer: (host: string, patch: { money?: number; security?: number }): void => {
+    setServer: (
+      host: string,
+      patch: {
+        money?: number;
+        security?: number;
+        hasAdminRights?: boolean;
+        backdoorInstalled?: boolean;
+      },
+    ): void => {
       Object.assign(server(host), patch);
     },
     /** Seed augmentations as already installed (for Daedalus-gate fixtures). */
@@ -693,102 +829,38 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       refreshInvites();
     },
-    /** Stop the recurring work timer without touching faction reputation. */
+    /** Stop faction work without losing the reputation already earned. */
     stopWork: (): void => {
-      working = undefined;
-      if (workTimer !== undefined) {
-        clock.cancel(workTimer);
-        workTimer = undefined;
-      }
-    },
-    /**
-     * One deterministic weaken pass against `host`, used to clean a target
-     * before a HWGW batch can be sized. Mirrors `ns.weaken`: one v3.0.1
-     * experience award per thread and `weakenPerThread` security removed per
-     * thread. No clock delay is applied; the caller advances by the returned
-     * duration.
-     */
-    runWeakenPrep: (host: string, threads: number): { reduced: number; durationMs: number } => {
-      const s = assertHackable(host);
-      const count = Math.max(N.one, Math.floor(threads));
-      const reduced = Math.min(s.security - s.minSecurity, N.weakenPerThread * count);
-      s.security -= reduced;
-      gainHackingExp(
-        calculateHackingExpGain(s.baseDifficulty, player.multipliers["hackingExp"] ?? N.one) *
-          count,
-      );
-      return { reduced, durationMs: hackTime(host) * N.weakenTimeFactor };
-    },
-    /**
-     * One deterministic HWGW batch against `host`. This is the mock game's
-     * action loop: hack steals, grow refills, two weakens restore security, and
-     * every action awards v3.0.1 hacking experience. No clock delay is applied;
-     * the caller advances the clock by the returned duration.
-     */
-    runBatch: (
-      host: string,
-      breakdown: { hack: number; grow: number; weaken: number },
-    ): { stolen: number; expGained: number; durationMs: number } => {
-      const s = assertHackable(host);
-      const hackThreads = Math.max(N.zero, Math.floor(breakdown.hack));
-      const growThreads = Math.max(N.zero, Math.floor(breakdown.grow));
-      const weakenThreads = Math.max(N.zero, Math.floor(breakdown.weaken));
-      const expMult = player.multipliers["hackingExp"] ?? N.one;
-      const expPerThread = calculateHackingExpGain(s.baseDifficulty, expMult);
-
-      // hack -> weaken -> grow -> weaken; the net money/security change is
-      // order independent for a single batch.
-      const stolen = Math.min(s.money, s.money * hackPercent(host) * hackThreads);
-      s.money -= stolen;
-      player.money += stolen;
-      s.security += N.hackSecurityPerThread * hackThreads;
-
-      const before = s.money;
-      s.money = Math.min(
-        s.maxMoney,
-        (before + growThreads) * growRate(host) ** (growThreads * growExponent(host)),
-      );
-      s.security += N.growSecurityPerThread * growThreads;
-
-      const weakenAmount = N.weakenPerThread * weakenThreads * N.two;
-      s.security = Math.max(s.minSecurity, s.security - weakenAmount);
-
-      const actionThreads = hackThreads + growThreads + weakenThreads * N.two;
-      const expGained = expPerThread * actionThreads;
-      gainHackingExp(expGained);
-      return { stolen, expGained, durationMs: hackTime(host) * N.weakenTimeFactor };
-    },
-    /** Convenience wrapper: one thread count for every action in the batch. */
-    runHwgwBatch: (
-      host: string,
-      requestedThreads: number,
-    ): { stolen: number; expGained: number; durationMs: number } => {
-      const threads = Math.max(N.one, Math.floor(requestedThreads));
-      return mutate.runBatch(host, { hack: threads, grow: threads, weaken: threads });
+      stopWork();
     },
   };
 
-  const inspect = () => ({
-    money: player.money,
-    hacking: player.hacking,
-    expHacking: player.expHacking,
-    procs: procs.map((p) => ({ ...p, args: [...p.args] })),
-    logs: [...logs],
-    purchases: purchases.map((purchase) => ({ ...purchase })),
-    purchasedAugmentations: [...purchasedAugs],
-    installedAugmentations: [...installedAugs],
-    servers: [...servers.values()].map((s) => ({
-      hostname: s.hostname,
-      money: s.money,
-      security: s.security,
-      hasAdminRights: s.hasAdminRights,
-      purchasedByPlayer: s.purchasedByPlayer,
-      maxRam: s.maxRam,
-      openPorts: [...s.openPorts].sort((a, b) => a.localeCompare(b)),
-    })),
-    factions: [...factionState.values()].map((f) => ({ ...f })),
-    torOwned,
-  });
+  const inspect = () => (
+    settleWork(),
+    {
+      money: player.money,
+      hacking: player.hacking,
+      expHacking: player.expHacking,
+      bitNodeFinished,
+      procs: procs.map((p) => ({ ...p, args: [...p.args] })),
+      logs: [...logs],
+      purchases: purchases.map((purchase) => ({ ...purchase })),
+      purchasedAugmentations: [...purchasedAugs],
+      installedAugmentations: [...installedAugs],
+      servers: [...servers.values()].map((s) => ({
+        hostname: s.hostname,
+        money: s.money,
+        security: s.security,
+        hasAdminRights: s.hasAdminRights,
+        purchasedByPlayer: s.purchasedByPlayer,
+        backdoorInstalled: s.backdoorInstalled,
+        maxRam: s.maxRam,
+        openPorts: [...s.openPorts].sort((a, b) => a.localeCompare(b)),
+      })),
+      factions: [...factionState.values()].map((f) => ({ ...f })),
+      torOwned,
+    }
+  );
 
   const cloud = {
     getServerNames: (): string[] => methods.getPurchasedServers() as string[],

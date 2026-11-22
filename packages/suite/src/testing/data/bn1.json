@@ -14,6 +14,7 @@
     ],
     "derivation": "moneyAvailable = base moneyAvailable; maxMoney = 25 * base moneyAvailable (Server.ts constructor); security = hackDifficulty at server creation (baseSecurity = baseDifficulty = hackDifficulty); minSecurity = min(max(1, round(hackDifficulty / 3)), 100); maxRam = 2^maxRamExponent; growth = serverGrowth (default 1 when the metadata is 0/omitted, because initForeignServers uses a truthiness check); hackTime = round(1000 * calculateHackingTime at hacking level 1 with security = starting hackDifficulty) in ms (Hacking.ts). Home RAM upgrade cost = maxRam * ServerConstants.BaseCostFor1GBOfRamHome(32000) * 1.58^log2(maxRam) * currentNodeMults.HomeComputerRamCost, and HomeComputerRamCost is 1.0 in BN1 (PlayerObjectServerMethods.getUpgradeHomeRamCost). BN1 multipliers are all 1.0. CSEC's metadata hackDifficulty 0 is falsy in initForeignServers, so the Server constructor default security 1 applies; its pinned security/baseSecurity are 1 = max(1, hackDifficulty)."
   },
+  "sourceFile4": false,
   "player": {
     "hacking": 1,
     "money": 1000,
@@ -776,6 +777,9 @@
   ],
   "kinds": {
     "fresh": {},
+    "sf4": {
+      "sourceFile4": true
+    },
     "fuzzedBalance": {
       "money": 7654321
     },

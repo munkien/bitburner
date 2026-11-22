@@ -16,6 +16,8 @@ const gates = {
   daedalusHackingLevel: 2_500,
   worldDaemonHackingLevel: 3_000,
   worldDaemonHost: "w0r1d_d43m0n",
+  /** BitNode to enter after destroying BN1 (v3.0.1 `destroyW0r1dD43mN(nextBN)`). */
+  nextBitnode: 2,
   redPill: "The Red Pill",
   daedalus: "Daedalus",
 } as const;

@@ -34,7 +34,7 @@ function gameHomeRamCost(maxRam: number): number {
 
 describe("economy purchasing", () => {
   it("buys a home RAM upgrade through the budget and doubles home RAM", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(1_000_000);
     const config = configWith({ reserve: 0, homeCap: 5 });
@@ -53,7 +53,7 @@ describe("economy purchasing", () => {
   });
 
   it("pins the v3.0.1 home RAM costs at 4, 8 and 16 GB", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(1_000_000_000);
 
@@ -68,7 +68,7 @@ describe("economy purchasing", () => {
   });
 
   it("re-derives the upgrade count from home maxRam, ignoring no caller counter", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const config = configWith({ reserve: 0 });
     expect(homeRamUpgradeCount(fake.ns, config)).toBe(0);
@@ -80,7 +80,7 @@ describe("economy purchasing", () => {
   });
 
   it("refuses below the configured reserve and touches no money", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(500_000);
     const config = configWith({ reserve: 200_000, homeCap: 5 });
@@ -97,7 +97,7 @@ describe("economy purchasing", () => {
   });
 
   it("refuses once the configured home RAM step cap is reached", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(10_000_000);
     const config = configWith({ reserve: 0, homeCap: 2 });
@@ -118,7 +118,7 @@ describe("economy purchasing", () => {
 
   it("a cap change changes the number of upgrades without a code edit", () => {
     function upgradesFor(homeCap: number): number {
-      const fixture = loadBn1Fixture("fresh");
+      const fixture = loadBn1Fixture("sf4");
       const fake = createFakeNs({ fixture, scriptRam: {} });
       fake.mutate.setMoney(100_000_000);
       const config = configWith({ reserve: 0, homeCap });
@@ -139,7 +139,7 @@ describe("economy purchasing", () => {
   });
 
   it("buys cloud servers until the configured cap and re-derives the count", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(10_000_000);
     const config = configWith({ reserve: 0, cloudCap: 1 });
@@ -156,7 +156,7 @@ describe("economy purchasing", () => {
   });
 
   it("refuses a cloud server that would breach the reserve", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(500_000);
     const config = configWith({ reserve: 100_000, cloudCap: 3 });
@@ -192,7 +192,7 @@ describe("economy purchasing", () => {
 
   it("logs the configured cap and effective reserve for allowed and refused purchases", () => {
     // Allowed home RAM.
-    const allowedFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    const allowedFake = createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
     allowedFake.mutate.setMoney(10_000_000);
     const allowedConfig = configWith({ reserve: 1_000_000, homeCap: 5, cloudCap: 3 });
     expect(purchaseHomeRam(allowedFake.ns, allowedConfig).ok).toBe(true);
@@ -201,7 +201,7 @@ describe("economy purchasing", () => {
     expect(allowedHomeLog).toContain(`reserve=${effectiveReserve(allowedConfig)}`);
 
     // Refused home RAM.
-    const refusedFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    const refusedFake = createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
     refusedFake.mutate.setMoney(500_000);
     const refusedConfig = configWith({ reserve: 200_000, homeCap: 5, cloudCap: 3 });
     expect(purchaseHomeRam(refusedFake.ns, refusedConfig).ok).toBe(false);
@@ -210,7 +210,7 @@ describe("economy purchasing", () => {
     expect(refusedHomeLog).toContain(`reserve=${effectiveReserve(refusedConfig)}`);
 
     // Allowed and refused cloud servers.
-    const cloudFake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
+    const cloudFake = createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: {} });
     cloudFake.mutate.setMoney(10_000_000);
     const cloudConfig = configWith({ reserve: 1_000_000, cloudCap: 1 });
     expect(purchaseNextCloudServer(cloudFake.ns, cloudConfig).ok).toBe(true);

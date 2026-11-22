@@ -88,7 +88,7 @@ describe("economy rooting", () => {
   });
 
   it("opens programs in cheapest order and nukes", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.giveProgram(BRUTE);
     fake.mutate.giveProgram(FTP);
@@ -140,7 +140,7 @@ describe("economy rooting", () => {
   });
 
   it("calls no opener and no nuke when the budget cannot buy enough ports", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const target = makeServer({
       hostname: "CSEC",
@@ -160,7 +160,7 @@ describe("economy rooting", () => {
   });
 
   it("calls no opener and no nuke when the hacking level is too low", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.giveProgram(BRUTE);
     const target = makeServer({
@@ -180,7 +180,7 @@ describe("economy rooting", () => {
   });
 
   it("buys a missing program through the darkweb inside the budget, then opens and nukes", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(1_000_000);
     const target = makeServer({
@@ -224,7 +224,7 @@ describe("economy rooting", () => {
   });
 
   it("does not double-count an owned opener whose port is already open", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(5_000_000);
     fake.mutate.giveProgram(BRUTE);
@@ -254,7 +254,7 @@ describe("economy rooting", () => {
   });
 
   it("parks on an execution-time budget shortfall after the TOR fee", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(5_000_000);
     const target = makeServer({
@@ -287,7 +287,7 @@ describe("economy rooting", () => {
   });
 
   it("parks before purchaseTor when the TOR fee exceeds the reserve-derived budget", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const balance = 1_000_000;
     const reserve = 900_000;
@@ -330,7 +330,7 @@ describe("economy rooting", () => {
   });
 
   it("purchases TOR when the budget covers the access fee exactly", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const balance = 1_000_000;
     const reserve = 800_000;
@@ -365,7 +365,7 @@ describe("economy rooting", () => {
   });
 
   it("keeps rooting a 2-port owned-and-open target when the budget covers TOR", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(5_000_000);
     fake.mutate.giveProgram(BRUTE);
@@ -393,7 +393,7 @@ describe("economy rooting", () => {
   });
 
   it("parks without opening or nuking when the darkweb purchase fails", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     fake.mutate.setMoney(100);
     const target = makeServer({
@@ -419,7 +419,7 @@ describe("economy rooting", () => {
   });
 
   it("parks a 2-port owned-and-open target when the TOR fee exceeds the live budget", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const balance = 1_000_000;
     const reserve = 900_000;
@@ -470,7 +470,7 @@ describe("economy rooting", () => {
   });
 
   it("refuses a stale plan's program purchase through the live-money check", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const balance = 1_300_000;
     const reserve = 900_000;
@@ -506,7 +506,7 @@ describe("economy rooting", () => {
   });
 
   it("parks on a stale TOR budget below the access fee regardless of live money", () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const balance = 2_000_000;
     const reserve = 900_000;

@@ -1,12 +1,15 @@
 /**
- * Acceptance tests for milestone 1: a fresh BN1 save reaches BitNode destruction.
+ * Acceptance tests for milestone 1, in two fixtures:
  *
- * These are state-based: the mock game advances hacking experience from
- * hack/grow/weaken, invites factions on their documented gates, applies
- * augmentation multipliers on install, and the orchestrator has to carry the
- * run through money -> rep -> augments -> redpill -> worlddaemon.
+ * - `fresh`: a real BN1 save with no Source-File 4. The singularity API is
+ *   gated, so the suite can only run the hacking economy; it must progress
+ *   honestly and then park with an explicit singularity-locked reason instead
+ *   of claiming a completion it cannot produce.
+ * - `sf4`: Source-File 4 unlocks the singularity API, so the production
+ *   controller/worker path can run the whole chain through
+ *   `singularity.destroyW0r1dD43mN`.
  *
- * They are deliberately NOT part of `npm test`; run them with
+ * These are state-based and deliberately NOT part of `npm test`; run them with
  * `npm run test:acceptance`. Each test maps to a scenario in
  * `.tenet/runs/2026-11-20-bn1-suite/scenarios.md`.
  */
@@ -15,14 +18,46 @@ import { runBn1Simulation } from "../../packages/suite/src/simulation/runBn1Simu
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
 describe("BN1 headless milestone acceptance", () => {
-  // Scenario 2
-  it("reaches w0r1d_d43m0n and marks BN1 complete in the ledger", async () => {
-    const result = await runBn1Simulation(loadBn1Fixture("fresh"));
+  // Scenario 2a / criterion 4a
+  it("fresh save (no Source-File 4) progresses and parks honestly", async () => {
+    const result = await runBn1Simulation(loadBn1Fixture("fresh"), { maxTicks: 3_000 });
+
+    // The run earns: batches launched and the player advanced past the start.
+    expect(result.batchStats.batchesLaunched).toBeGreaterThan(0);
+    expect(result.status.hackingLevel).toBeGreaterThan(1);
+    expect(result.purchases.length).toBeGreaterThan(0);
+
+    // It parks with an explicit singularity-locked reason rather than guessing.
+    expect(result.parked).toBe(true);
+    expect(result.parkedReason).toMatch(/singularity locked/i);
+    expect(result.status.warnings.join(" ")).toMatch(/Source-File 4/i);
+
+    // No fabricated completion: no event, no ledger write, no game effect.
+    expect(result.events).not.toContainEqual(
+      expect.objectContaining({ type: "worldDaemonDestroyed" }),
+    );
+    expect(result.ledger.bitnodes["1"].status).toBe("in_progress");
+    expect(result.ledger.bitnodes["1"].completedAt).toBeNull();
+    expect(result.gameBoundary.bitNodeFinished).toBe(false);
+    expect(result.gameBoundary.worldDaemonBackdoorInstalled).toBe(false);
+    expect(result.singularityDestroyCalls).toBe(0);
+  });
+
+  // Scenario 2b / criterion 4b
+  it("Source-File 4 run completes through the singularity destruction", async () => {
+    const result = await runBn1Simulation(loadBn1Fixture("sf4"));
 
     expect(result.events).toContainEqual(expect.objectContaining({ type: "worldDaemonDestroyed" }));
     expect(result.ledger.bitnodes["1"].status).toBe("complete");
     expect(result.ledger.bitnodes["1"].completedAt).not.toBeNull();
     expect(result.finalPhase).toBe("worlddaemon");
+
+    // The destruction is a game-boundary effect, not a boolean the suite made
+    // up: the fake records the singularity call. Mutation of the destruction
+    // path to `{destroyed:true}` fails this assertion.
+    expect(result.singularityDestroyCalls).toBe(1);
+    expect(result.gameBoundary.worldDaemonBackdoorInstalled).toBe(true);
+    expect(result.gameBoundary.bitNodeFinished).toBe(true);
 
     // The post-Red-Pill reset must not wipe the ledger: every augmentation
     // installed before the reset is still listed, and The Red Pill itself has a
@@ -40,9 +75,14 @@ describe("BN1 headless milestone acceptance", () => {
 
   // Scenario 3
   it("never launches a batch larger than free RAM, and sizes threads by the analyzers", async () => {
-    const result = await runBn1Simulation(loadBn1Fixture("fresh"), { maxTicks: 200 });
+    const fixture = loadBn1Fixture("sf4");
+    // A known, mature free-RAM pool so the analyzer-sized HWGW batch (not the
+    // small proto-batch) is what fits and gets measured.
+    fixture.home.maxRam = 256;
+    const result = await runBn1Simulation(fixture, { maxTicks: 300 });
 
     expect(result.batchStats.batchesLaunched).toBeGreaterThan(0);
+    expect(result.batchStats.fullBatches).toBeGreaterThan(0);
     for (const batch of result.batchStats.overBudget) {
       throw new Error(`batch exceeded free RAM: ${JSON.stringify(batch)}`);
     }
@@ -63,7 +103,7 @@ describe("BN1 headless milestone acceptance", () => {
 
   // Scenario 5 / anti-scenario 5
   it("survives an augmentation install without corrupting the ledger or double-buying", async () => {
-    const result = await runBn1Simulation(loadBn1Fixture("fresh"), {
+    const result = await runBn1Simulation(loadBn1Fixture("sf4"), {
       stopAfterFirstInstall: true,
     });
 
@@ -71,14 +111,29 @@ describe("BN1 headless milestone acceptance", () => {
       result.ledger.augmentations.some((augmentation) => augmentation.installedAt !== null),
     ).toBe(true);
     expect(result.ledgerCorrupt).toBe(false);
+    expect(result.ledgerCorruptBackup).toBe(false);
     const names = result.ledger.augmentations.map((augmentation) => augmentation.name);
     expect(new Set(names).size).toBe(names.length);
   });
 
+  // Non-vacuous corruption proof: a seeded corrupt ledger is quarantined and
+  // the run continues from a recreated one.
+  it("quarantines a corrupt ledger and recreates it", async () => {
+    const result = await runBn1Simulation(loadBn1Fixture("sf4"), {
+      corruptLedger: true,
+      maxTicks: 5,
+    });
+
+    expect(result.ledgerCorrupt).toBe(true);
+    expect(result.ledgerCorruptBackup).toBe(true);
+    expect(result.ledger.version).toBe(1);
+    expect(result.ledger.bitnodes["1"].status).toBe("in_progress");
+  });
+
   // Scenario 6
   it("resumes after a kill with no lost ledger data and no duplicate purchase", async () => {
-    const first = await runBn1Simulation(loadBn1Fixture("fresh"), { stopAfterTicks: 3_000 });
-    const second = await runBn1Simulation(loadBn1Fixture("fresh"), {
+    const first = await runBn1Simulation(loadBn1Fixture("sf4"), { stopAfterTicks: 3_000 });
+    const second = await runBn1Simulation(loadBn1Fixture("sf4"), {
       resumeFrom: first.ledger,
       stopAfterTicks: 1_000,
     });
@@ -97,7 +152,7 @@ describe("BN1 headless milestone acceptance", () => {
 
   // Scenario 7
   it("changes behaviour when a spending cap changes in config, with no code edit", async () => {
-    const base = loadBn1Fixture("fresh");
+    const base = loadBn1Fixture("sf4");
     const low = await runBn1Simulation(
       { ...base, config: withHomeRamCap(base.config, 1) },
       { maxTicks: 2_000 },
@@ -125,7 +180,7 @@ describe("BN1 headless milestone acceptance", () => {
   // Scenario 9 / anti-scenario 2
   it("fails loudly when the suite calls an unmocked NS API", async () => {
     await expect(
-      runBn1Simulation(loadBn1Fixture("fresh"), {
+      runBn1Simulation(loadBn1Fixture("sf4"), {
         forceUnmockedCall: "ns.formulas.hacking.hackChance",
         maxTicks: 1,
       }),
@@ -134,7 +189,7 @@ describe("BN1 headless milestone acceptance", () => {
 
   // F5 verification: the chain parks when Daedalus' preconditions are unmet.
   it("parks and logs the missing precondition when Daedalus is not really earned", async () => {
-    const result = await runBn1Simulation(loadBn1Fixture("fresh"), {
+    const result = await runBn1Simulation(loadBn1Fixture("sf4"), {
       inviteDaedalus: true,
       maxTicks: 30,
     });

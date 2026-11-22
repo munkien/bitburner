@@ -7,7 +7,7 @@ const GEN1 = "Cranial Signal Processors - Gen I";
 const GEN2 = "Cranial Signal Processors - Gen II";
 
 function setup() {
-  return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: SCRIPT_RAM });
+  return createFakeNs({ fixture: loadBn1Fixture("sf4"), scriptRam: SCRIPT_RAM });
 }
 
 describe("fake NS: implemented method coverage", () => {
@@ -42,8 +42,10 @@ describe("fake NS: implemented method coverage", () => {
       "getAugmentationRepReq",
       "getAugmentationPrice",
       "getAugmentationPrereq",
+      "joinFaction",
       "purchaseAugmentation",
       "installAugmentations",
+      "destroyW0r1dD43mN",
     ];
     for (const method of singularity) {
       expect(
@@ -132,7 +134,7 @@ describe("fake NS: implemented method coverage", () => {
 
   it("getHackTime/growTime/weakenTime use the v3.0.1 calculateHackingTime formula", () => {
     const { ns } = setup();
-    for (const s of loadBn1Fixture("fresh").servers) {
+    for (const s of loadBn1Fixture("sf4").servers) {
       const difficulty = s.requiredHackingLevel * s.security;
       const skillFactor = (2.5 * difficulty + 500) / (1 + 50);
       const hackMs = ((5 * skillFactor) / 1) * 1000;

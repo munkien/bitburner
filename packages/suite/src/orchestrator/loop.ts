@@ -198,6 +198,10 @@ export interface OrchestratorRun {
   readonly events: readonly OrchestratorEvent[];
   readonly watchdog: WatchdogSnapshot;
   readonly stoppedBecause: "maxTicks" | "stopWhen" | "watchdogBudget" | "error";
+  /** True when the ledger loaded at start was corrupt and had to be recreated. */
+  readonly ledgerCorrupt: boolean;
+  /** The last decision, so a caller can report an explicit parked reason. */
+  readonly finalDecision?: Decision;
 }
 
 /** Make a new run id without relying on crypto or module-level state. */
@@ -214,6 +218,7 @@ const DECISION_LABELS: Readonly<
 > = {
   rootServer: { decision: "root", action: "nuke" },
   runBatches: { decision: "batch", action: "exec" },
+  joinFaction: { decision: "join", action: "join" },
   workForFaction: { decision: "work", action: "work" },
   purchaseAugmentation: { decision: "purchase", action: "buy" },
   installAugmentations: { decision: "install", action: "install" },
@@ -320,6 +325,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
 
   let ledger: Ledger;
   let loadWarnings: readonly string[];
+  let ledgerCorrupt = false;
   if (options.initialLedger !== undefined) {
     ledger = withRunId(options.initialLedger, runId);
     if (!persistLedger(options.ns, ledger)) {
@@ -330,6 +336,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
     const loaded = loadLedger(options.ns, { now: startedAt, runId });
     ledger = withRunId(loaded.ledger, runId);
     loadWarnings = loaded.warnings;
+    ledgerCorrupt = loaded.corrupt;
     // A resumed ledger keeps every augmentation and BitNode fact; only the run
     // id changes. Persist that small mutation so a later restart sees it.
     if (loaded.ledger.lastRunId !== runId && !persistLedger(options.ns, ledger)) {
@@ -364,6 +371,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
     target: status.target,
   };
   let stoppedBecause: OrchestratorRun["stoppedBecause"] = "maxTicks";
+  let finalDecision: Decision | undefined;
 
   const buildSummary = (endedAt: number, completedTicks: number): RunSummaryInput => ({
     startedAt,
@@ -427,6 +435,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         ...(previous === undefined ? {} : { previous }),
       });
       ledger = result.ledger;
+      finalDecision = result.decision;
       status = { ...result.status, runState: "running" };
       peakIncomePerSec = Math.max(peakIncomePerSec, status.incomePerSec);
       snapshot = {
@@ -522,5 +531,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
     events,
     watchdog: watchdog.snapshot(),
     stoppedBecause,
+    ledgerCorrupt,
+    ...(finalDecision === undefined ? {} : { finalDecision }),
   };
 }

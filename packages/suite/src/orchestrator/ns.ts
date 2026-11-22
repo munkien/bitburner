@@ -12,6 +12,11 @@
 export interface PlayerInfo {
   readonly money: number;
   readonly skills: { readonly hacking: number };
+  /**
+   * v3.0.1 `getPlayer().factions`: factions the player has joined. Membership
+   * is distinct from an invitation and survives until the next prestige.
+   */
+  readonly factions?: readonly string[];
 }
 
 export interface ServerInfo {
@@ -28,6 +33,8 @@ export interface ServerInfo {
   readonly maxRam: number;
   readonly ramUsed: number;
   readonly cpuCores: number;
+  /** v3.0.1 `ServerObject.backdoorInstalled`; set by `installBackdoor`. */
+  readonly backdoorInstalled?: boolean;
 }
 
 export interface HackOptions {
@@ -60,6 +67,8 @@ export interface SingularityPort {
   getAugmentationPrice(name: string): number;
   getAugmentationRepReq(name: string): number;
   getAugmentationPrereq(name: string): string[];
+  /** Join an invited faction. v3.0.1 requires membership before work or purchase. */
+  joinFaction(name: string): boolean;
   workForFaction(name: string, type: string): boolean;
   purchaseAugmentation(faction: string, name: string): boolean;
   installAugmentations(callback?: string): void;
@@ -70,6 +79,13 @@ export interface SingularityPort {
   /** v3.0.1 moved the home-RAM upgrade here; it is Source-File 4 locked. */
   getUpgradeHomeRamCost(): number;
   upgradeHomeRam(): boolean;
+  /**
+   * Destroy the current BitNode. v3.0.1 gates it on The Red Pill, hacking
+   * 3000+, and the singularity access check; on success the game marks
+   * `w0r1d_d43m0n` backdoored and finishes the BitNode. `nextBN` is the
+   * BitNode to enter afterwards.
+   */
+  destroyW0r1dD43mN(nextBN?: number): Promise<boolean>;
 }
 
 export interface NsPort {
