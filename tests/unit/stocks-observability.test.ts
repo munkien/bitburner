@@ -1,21 +1,21 @@
 /**
  * O2: the stock module explains itself.
  *
- * These tests drive the real `runTick`/`decide` path and assert observable
- * outcomes: the `stocks.reason` written to `/data/status.json`, the single
- * `stocks: decision …` log line per evaluation (never per 1 s tick), and the
- * synthesized failure decision when an evaluation throws.
+ * These tests drive the real `runOrchestrator` shell and assert observable
+ * outcomes: the `stocks.reason` written to `/data/status.json`, exactly one
+ * `stocks: decision …` line per stock evaluation (never per 1 s tick), the
+ * synthesized failure decision when an evaluation throws, and the planned
+ * action count even when execution refuses the trade.
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../../packages/suite/src/config/defaults.ts";
 import type { Config } from "../../packages/suite/src/config/types.ts";
-import { decide } from "../../packages/suite/src/orchestrator/decide.ts";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act.ts";
 import { createLedger, STATUS_PATH } from "../../packages/suite/src/orchestrator/ledger.ts";
-import { observe } from "../../packages/suite/src/orchestrator/observe.ts";
-import { runTick, stocksDecisionLine } from "../../packages/suite/src/orchestrator/loop.ts";
-import type { Ledger } from "../../packages/suite/src/orchestrator/types.ts";
-import type { StockObservation, StockQuote } from "../../packages/suite/src/stocks/types.ts";
+import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/loop.ts";
+import type { NsPort } from "../../packages/suite/src/orchestrator/ns.ts";
+import type { Status } from "../../packages/suite/src/orchestrator/types.ts";
+import type { StockPort } from "../../packages/suite/src/stocks/types.ts";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs.ts";
 import { loadBn1Fixture, loadStockFixture } from "../../packages/suite/src/testing/fixtures.ts";
 import type { StockFixture } from "../../packages/suite/src/testing/stockMarket.ts";
@@ -56,21 +56,66 @@ function fakeFor(name: string): FakeNsHandle {
   return isolatedFake(loadStockFixture(name));
 }
 
-function tickContext(config: Config, fake: FakeNsHandle, tick: number, now: number, extra = {}) {
+/** The fake NS with one or more stock-port members replaced. */
+function nsWithStock(fake: FakeNsHandle, overrides: Partial<StockPort>): NsPort {
+  const stock = new Proxy(fake.ns.stock, {
+    get(target, prop, receiver) {
+      if (typeof prop === "string" && Object.hasOwn(overrides, prop)) {
+        return Reflect.get(overrides, prop);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  return new Proxy(fake.ns as unknown as NsPort, {
+    get(target, prop, receiver) {
+      if (prop === "stock") {
+        return stock;
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
+
+/**
+ * Make the stock evaluation itself throw on its first read of the entry
+ * threshold, then heal it. `observeStocks` deliberately converts every *stock
+ * read* failure into observation data, so a genuine throw can only originate
+ * inside `decideStocks`; this injects one there. The loop's `withStocks` wrapper
+ * must convert it into the failure decision, print it and keep the tick alive.
+ */
+function configWithThrowingEvaluation(config: Config): {
+  config: Config;
+  heal: () => void;
+} {
+  const entryThreshold = config.stocks.entryThreshold;
+  let fail = true;
+  const stocks = Object.defineProperty({ ...config.stocks }, "entryThreshold", {
+    configurable: true,
+    enumerable: true,
+    get(): number {
+      if (fail) {
+        throw new Error("boom");
+      }
+      return entryThreshold;
+    },
+  }) as Config["stocks"];
   return {
-    ns: fake.ns,
-    config,
-    ledger: createLedger("run-stocks", 0),
-    runId: "run-stocks",
-    tick,
-    now,
-    executor: createActionExecutor(fake.ns, { config }),
-    ...extra,
+    config: { ...config, stocks },
+    heal: () => {
+      fail = false;
+    },
   };
 }
 
 function decisionLines(fake: FakeNsHandle): string[] {
   return fake.inspect().logs.filter((line) => line.startsWith("stocks: decision "));
+}
+
+/** The text after `reason=` on a decision line, verbatim. */
+function reasonOf(line: string): string {
+  const marker = "reason=";
+  const index = line.indexOf(marker);
+  return index < 0 ? "" : line.slice(index + marker.length);
 }
 
 function statusFrom(fake: FakeNsHandle): {
@@ -83,50 +128,18 @@ function statusFrom(fake: FakeNsHandle): {
   return JSON.parse(fake.fs.read(STATUS_PATH)) as ReturnType<typeof statusFrom>;
 }
 
-/**
- * Drive several real ticks with an explicit clock, threading the loop-local
- * stock state exactly as `runOrchestrator` does.
- */
-async function runSequence(
-  fake: FakeNsHandle,
-  config: Config,
-  nows: readonly number[],
-  initialLedger: Ledger = createLedger("run-stocks", 0),
-): Promise<Awaited<ReturnType<typeof runTick>>[]> {
-  const executor = createActionExecutor(fake.ns, { config });
-  const results: Awaited<ReturnType<typeof runTick>>[] = [];
-  let ledger = initialLedger;
-  let lastStockActionAt: number | undefined;
-  let stockReason: string | undefined;
-  for (const [index, now] of nows.entries()) {
-    const result = await runTick({
-      ns: fake.ns,
-      config,
-      ledger,
-      runId: "run-stocks",
-      tick: index,
-      now,
-      executor,
-      ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
-      ...(stockReason === undefined ? {} : { stockReason }),
-    });
-    ledger = result.ledger;
-    lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
-    if (result.decision.stocks !== undefined) {
-      stockReason = result.decision.stocks.reason;
-    }
-    results.push(result);
-  }
-  return results;
-}
-
 describe("stock decision reason observability", () => {
   it("records the no-viable reason in status and logs exactly one decision line", async () => {
     const fake = fakeFor("flat");
-    const config = stockConfig();
-    const result = await runTick(tickContext(config, fake, 0, 1_000));
+    const run = await runOrchestrator({
+      ns: fake.ns,
+      config: stockConfig(),
+      runId: "run-stocks",
+      now: () => 1_000,
+      maxTicks: 1,
+    });
 
-    const reason = result.decision.stocks?.reason;
+    const reason = run.finalDecision?.stocks?.reason;
     expect(reason).toBeTruthy();
     expect(reason).toContain("no viable symbol");
 
@@ -139,12 +152,17 @@ describe("stock decision reason observability", () => {
     expect(lines[0]).toBe(`stocks: decision access=4s actions=0 reason=${reason}`);
   });
 
-  it("reports the rally entry reason and the executed action count", async () => {
+  it("reports the rally entry reason and the planned action count", async () => {
     const fake = fakeFor("rally-one");
-    const config = stockConfig();
-    const result = await runTick(tickContext(config, fake, 0, 1_000));
+    const run = await runOrchestrator({
+      ns: fake.ns,
+      config: stockConfig(),
+      runId: "run-stocks",
+      now: () => 1_000,
+      maxTicks: 1,
+    });
 
-    const decision = result.decision.stocks;
+    const decision = run.finalDecision?.stocks;
     expect(decision?.actions).toHaveLength(1);
     expect(decision?.reason).toContain("entries 1");
     expect(decision?.reason).not.toContain("no viable symbol");
@@ -158,25 +176,129 @@ describe("stock decision reason observability", () => {
     expect(lines[0]).toBe(`stocks: decision access=4s actions=1 reason=${decision?.reason}`);
   });
 
-  it("logs once per stock update, not once per 1s tick, and persists the reason across status ticks", async () => {
+  it("persists the reason across status ticks between stock updates (runOrchestrator)", async () => {
     const fake = fakeFor("flat");
-    // The stocks block is written every other tick; the reason must survive the
-    // ticks in between even though the market is not evaluated on them.
-    const config = stockConfig({ statusEveryTicks: 2 });
-    // 1 s apart, well below the 6 s market cadence: only tick 0 evaluates.
-    const results = await runSequence(fake, config, [1_000, 2_000, 3_000, 4_000]);
+    let nowMs = 1_000;
+    const run = await runOrchestrator({
+      ns: fake.ns,
+      config: stockConfig(),
+      runId: "run-stocks",
+      maxTicks: 2,
+      now: () => nowMs,
+      tickDelayMs: 1_000,
+      sleep: async (ms) => {
+        nowMs += ms;
+      },
+    });
+
+    // Tick 0 evaluates; tick 1 is 1 s later, inside the same market update, so
+    // it produces no stock decision of its own.
+    expect(run.ticks).toBe(2);
+    const lines = decisionLines(fake);
+    expect(lines).toHaveLength(1);
+    const reason = reasonOf(lines[0] as string);
+    expect(reason).toContain("no viable symbol");
+
+    // Tick 1 still writes the stocks block on its status cadence. The reason can
+    // only come from the loop-local threading: the tick itself never decided.
+    expect(run.status.stocks?.reason).toBe(reason);
+    expect(statusFrom(fake).stocks?.reason).toBe(reason);
+  });
+
+  it("logs one line per stock update, not per 1 s tick, with distinct reasons", async () => {
+    const fake = fakeFor("rally-one");
+    let nowMs = 1_000;
+    let lastAdvanceAt = nowMs;
+    const run = await runOrchestrator({
+      ns: fake.ns,
+      config: stockConfig(),
+      runId: "run-stocks",
+      maxTicks: 7,
+      now: () => nowMs,
+      tickDelayMs: 1_000,
+      // Each 6 s of loop time is one market update: advance the fake market so
+      // the second evaluation sees a genuinely later update.
+      sleep: async (ms) => {
+        nowMs += ms;
+        if (nowMs - lastAdvanceAt >= 6_000) {
+          fake.stock.advance(1);
+          lastAdvanceAt += 6_000;
+        }
+      },
+    });
+
+    expect(run.ticks).toBe(7);
+    const lines = decisionLines(fake);
+    expect(lines).toHaveLength(2);
+    const reasons = lines.map(reasonOf);
+    expect(reasons[0]).toContain("entries 1");
+    // The position now consumes the allocatable capital: a later, different
+    // explanation proves the second evaluation really ran and was logged.
+    expect(reasons[1]).toContain("no allocatable capital");
+    expect(reasons[0]).not.toBe(reasons[1]);
+    expect(fake.stock.inspect().update).toBe(1);
+    expect(run.status.stocks?.reason).toBe(reasons[1]);
+  });
+
+  it("drives a throwing evaluation through the loop, logs the failure and recovers", async () => {
+    const fake = fakeFor("rally-one");
+    const failing = configWithThrowingEvaluation(stockConfig());
+    let nowMs = 1_000;
+    const statuses: Status[] = [];
+    const run = await runOrchestrator({
+      ns: fake.ns,
+      config: failing.config,
+      runId: "run-stocks",
+      maxTicks: 2,
+      now: () => nowMs,
+      tickDelayMs: 6_000,
+      sleep: async (ms) => {
+        nowMs += ms;
+        // The fault is transient: the next stock update evaluates normally.
+        failing.heal();
+      },
+      stopWhen: ({ status }) => {
+        statuses.push(status);
+        return false;
+      },
+    });
+
+    expect(run.ticks).toBe(2);
+    expect(run.stoppedBecause).toBe("maxTicks");
+    expect(run.status.runState).toBe("running");
+
+    const lines = decisionLines(fake);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe("stocks: decision access=4s actions=0 reason=evaluation failed: boom");
+    expect(lines[1]).toContain("reason=entries 1");
+
+    // The failed evaluation is surfaced in the status feed, not swallowed...
+    expect(statuses[0]?.stocks?.reason).toBe("evaluation failed: boom");
+    // ...and the next update evaluates normally.
+    expect(run.status.stocks?.reason).toBe(reasonOf(lines[1] as string));
+  });
+
+  it("logs the planned action count even when execution refuses the trade", async () => {
+    const fake = fakeFor("rally-one");
+    const ns = nsWithStock(fake, { buyStock: () => 0 });
+    const run = await runOrchestrator({
+      ns,
+      config: stockConfig(),
+      runId: "run-stocks",
+      now: () => 1_000,
+      maxTicks: 1,
+    });
+
+    // The decision planned one entry, but the game refused it: the logged count
+    // must describe the plan, not the (zero) number that executed.
+    const decision = run.finalDecision?.stocks;
+    expect(decision?.actions).toHaveLength(1);
+    expect(fake.stock.inspect().trades).toEqual([]);
+    expect(statusFrom(fake).stocks?.openPositions).toBe(0);
 
     const lines = decisionLines(fake);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("access=4s actions=0 reason=no viable symbol");
-
-    const reason = results[0]?.decision.stocks?.reason;
-    expect(reason).toBeTruthy();
-    // Tick 0 and tick 2 are status-cadence ticks; tick 2 reuses tick 0's reason.
-    expect(results[0]?.status.stocks?.reason).toBe(reason);
-    expect(results[1]?.status.stocks).toBeUndefined();
-    expect(results[2]?.status.stocks?.reason).toBe(reason);
-    expect(results[3]?.status.stocks).toBeUndefined();
+    expect(lines[0]).toBe(`stocks: decision access=4s actions=1 reason=${decision?.reason}`);
   });
 
   it("omits the reason before the first evaluation instead of writing an empty string", async () => {
@@ -184,51 +306,20 @@ describe("stock decision reason observability", () => {
     const config = stockConfig();
     // A prior action set 900 ms ago means this tick is between stock updates:
     // the module observes but never evaluates, so no decision line exists yet.
-    await runTick(tickContext(config, fake, 0, 1_000, { lastStockActionAt: 900 }));
+    await runTick({
+      ns: fake.ns,
+      config,
+      ledger: createLedger("run-stocks", 0),
+      runId: "run-stocks",
+      tick: 0,
+      now: 1_000,
+      executor: createActionExecutor(fake.ns, { config }),
+      lastStockActionAt: 900,
+    });
 
     const status = statusFrom(fake);
     expect(status.stocks).toBeDefined();
     expect(Object.hasOwn(status.stocks as object, "reason")).toBe(false);
     expect(decisionLines(fake)).toHaveLength(0);
-  });
-
-  it("turns a throwing evaluation into the failure line and keeps the next tick alive", async () => {
-    const fake = fakeFor("rally-one");
-    const config = stockConfig();
-    const observation = observe(fake.ns, { stocks: { enabled: true } });
-    const stocks = observation.stocks as StockObservation;
-
-    // A getter that throws when the strategy reads quotes: a genuine exception
-    // raised inside `decideStocks`, caught by the decide wrapper.
-    const throwing: StockObservation = {
-      ...stocks,
-      get quotes(): readonly StockQuote[] {
-        throw new Error("boom");
-      },
-    };
-
-    const failed = decide({ ...observation, stocks: throwing }, config, createLedger("run", 0));
-    expect(failed.stocks?.actions).toHaveLength(0);
-    expect(failed.stocks?.halt).toBe("none");
-    expect(failed.stocks?.reason).toBe("evaluation failed: boom");
-    expect(stocksDecisionLine(throwing.access, failed.stocks!)).toBe(
-      "stocks: decision access=4s actions=0 reason=evaluation failed: boom",
-    );
-
-    // The loop persists the failure text into the next status tick even though
-    // that tick is between stock updates, and the tick itself completes.
-    const statusTick = await runTick(
-      tickContext(config, fake, 0, 1_000, {
-        lastStockActionAt: 900,
-        stockReason: failed.stocks?.reason,
-      }),
-    );
-    expect(statusTick.decision.stocks).toBeUndefined();
-    expect(statusFrom(fake).stocks?.reason).toBe("evaluation failed: boom");
-
-    // The wrapper did not throw, so a later due tick still decides normally.
-    const recovered = await runTick(tickContext(config, fake, 1, 2_000));
-    expect(recovered.decision.stocks?.actions.length).toBeGreaterThan(0);
-    expect(recovered.decision.stocks?.reason).toContain("entries");
   });
 });
