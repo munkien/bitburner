@@ -22,7 +22,10 @@ Rules:
 
 - **The harness must fail loudly on an unmocked API.** A fake `NS` method that is not implemented throws `UnmockedNsCall`; it must never return `0`, `false`, or `undefined`. Silent zeros are how tautological tests are born.
 - **Every test asserts an observable outcome**, not the absence of a throw. A simulation test asserts ledger phase, ledger completion, or a specific game-state delta.
-- **Fixtures are explicit and named**: BN1 server set, BN1 multiplier profile (all 1.0 except documented Source-File effects), augmentation catalogue subset, faction list with Daedalus.
+- **Fixtures are explicit and named**: BN1 server set, BN1 multiplier profile (all 1.0 except documented Source-File effects), augmentation catalogue subset, faction list with Daedalus, and **two player profiles**: `fresh` (no Source-File 4 — the singularity API is gated and calls throw) and `sf4` (Source-File 4 — singularity unlocked). The gate is modeled in the fake, not assumed away.
+- **The fake models game-boundary effects, not just return values.** A prestige augment install clears faction membership/invitations/rep and deletes foreign-server root, Tor and programs (v3.0.1 `Faction.prestigeAugmentation`). `singularity.destroyW0r1dD43mN` requires the Red Pill + hacking ≥ the target floor + admin rights, then sets `backdoorInstalled` and the BitNode-finished state. Faction rep accrues at the v3.0.1 rate (`hacking/975` per 200 ms cycle, i.e. `hacking/195` per second), with constants in `testing/data/numbers.json`.
+- **Production-path simulation**: the simulation must drive `launchHwgwBatch`/`createBatchLauncher` and the real worker scripts through the fake's `onExec` hook. A simulation-only controller, `fake.mutate` shortcut, or fallback math absent from production is a defect.
+- **No vacuous result fields**: a result field in the simulation output must be derived from the persisted game state (e.g. `ledgerCorrupt` from re-reading `/data/ledger.json`), or it must not exist. A hardcoded constant that makes an assertion unfalsifiable is a defect.
 - A test that would pass with the implementation deleted is a defect.
 
 ## Architecture Rules

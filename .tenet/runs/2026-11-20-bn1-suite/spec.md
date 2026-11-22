@@ -12,7 +12,10 @@ Interview: `interview.md` (clarity 0.80, passed)
 
 Build the automation suite that plays Bitburner v3.0.1 from a fresh save to BitNode-1 completion, unattended, inside the game. Milestone 1 covers the hacking economy and augmentation routing — the two systems the completion chain actually requires. No bridge, no UI, no network.
 
-Acceptance is state-based: a headless run against the mock-`NS` harness reaches `w0r1d_d43m0n`, destroys it, and records BN1 complete in the campaign ledger.
+Acceptance is state-based and **two-fixture** (decided 2026-11-22 after eval round 1). A fresh BN1 save has no Source-File 4, so the singularity API is locked: a script cannot work factions, buy augmentations, or destroy `w0r1d_d43m0n` (only the terminal manual hack or `singularity.destroyW0r1dD43mN` does that, and the latter calls `checkSingularityAccess`). Therefore:
+
+- **Fresh fixture (no SF4):** the suite must progress honestly and **park** with an explicit singularity-locked reason; it must never claim completion.
+- **SF4 fixture (Source-File 4, singularity unlocked):** the simulation runs the full chain through `singularity.destroyW0r1dD43mN`, which models `backdoorInstalled` + the BitNode-finished state, and records BN1 complete in the campaign ledger.
 
 ## 2. Tech Stack
 
@@ -141,7 +144,8 @@ Every gate runs headless. No Playwright, no browser surface in this milestone: t
 1. `npm install && npm test` succeeds from a clean clone on Node 22.22.3 with the lockfile.
 2. `npm run typecheck` passes with no emit; no `.js` artifacts are produced from suite sources.
 3. The mock-`NS` harness can run the orchestrator for simulated game-days without real time.
-4. A fresh-save simulation reaches `phase: worlddaemon`, hacks `w0r1d_d43m0n`, and writes `bitnodes["1"].status = "complete"` to the ledger.
+4a. A fresh-save simulation (no Source-File 4) progresses without faking and parks with an explicit singularity-locked reason; it does not emit `worldDaemonDestroyed` and does not write `bitnodes["1"].status = "complete"`.
+4b. A Source-File 4 simulation runs the production controller and worker path to `phase: worlddaemon`, calls `singularity.destroyW0r1dD43mN` only when the Red Pill is installed and hacking ≥ the target floor, models `backdoorInstalled`/BitNode-finished, and writes `bitnodes["1"].status = "complete"` with a non-null `completedAt`.
 5. Property tests prove: no spending path exceeds a configured cap; no code path deletes a game file; no save file is written outside the game.
 6. Killing and restarting the orchestrator mid-run loses no ledger data and resumes from re-derived state.
 7. An augmentation install mid-run does not corrupt the ledger and does not cause a double purchase.

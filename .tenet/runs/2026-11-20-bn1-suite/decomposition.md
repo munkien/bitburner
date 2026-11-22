@@ -89,11 +89,15 @@ Seven jobs, one spine. The fake Remote API server sits in F1 because K3 requires
 ### F5 — `bn1-completion` (dev, depends_on: ["F4"])
 
 **Deliverable.** `packages/suite/src/completion/`:
-- `daedalus.ts` — invite preconditions (30 augs, $100b, hacking 2500), rep grind, Red Pill purchase and install.
-- `worldDaemon.ts` — path discovery via scan from rooted servers, hacking-level gate (3000 floor), hack sequence, destruction event.
+- `daedalus.ts` — invite preconditions (30 augs, $100b, hacking 2500), rep grind, Red Pill purchase and install. Must join factions before working/purchasing (`joinFaction` on the singularity port); a prestige install resets membership, rep, invitations and the foreign-server root/Tor/program set.
+- `worldDaemon.ts` — path discovery via scan from rooted servers (rooted-only intermediates), hacking-level gate (3000 floor), and destruction via `singularity.destroyW0r1dD43mN` — never `ns.hack` with a fabricated `destroyed: true`.
 - `ledger` completion write and status finalisation.
 
-**Verification.** Simulation test: fresh fixture reaches `worlddaemon`, destroys the target, ledger marks BN1 complete. A test proves the run parks (not advances) when Daedalus preconditions are unmet, and that the post-Red-Pill reset does not wipe the ledger.
+**Verification (amended 2026-11-22, spec § 9 4a/4b).**
+- Fresh fixture (no SF4): progresses and **parks** with an explicit singularity-locked reason; no `worldDaemonDestroyed`, no completion ledger write.
+- SF4 fixture: the **production** controller/worker path (not a simulation-only controller) reaches `worlddaemon`, calls the singularity destruction only with the Red Pill installed and hacking ≥ 3000, the fake records the game-boundary effect, and the ledger marks BN1 complete.
+- Unit tests: destruction happy path asserts the singularity call; level 2999 refuses with the floor reason and makes no destruction call; no rooted path refuses; `findPath` never routes through an unrooted intermediate.
+- A test proves the run parks when Daedalus preconditions are unmet, and that the post-Red-Pill reset does not wipe the ledger.
 
 ### F6 — `acceptance-verify` (integration_test, depends_on: ["F5"], `report_only: true`)
 
@@ -115,6 +119,14 @@ Report each command's exit code and the test counts. For each failure: the test 
 | F2 → F3..F5 | Modules export `tick(obs, config, ledger): Decision`; they never call `ns.*`. The executor is injected. |
 | F3/F4/F5 → ledger | Any irreversible action calls `ledger.persist()` first and asserts it returned true. |
 | F5 → F6 | `runBn1Simulation(fixture, options)` returns `{ ledger, status, events, purchases, batchStats, homeRamPurchases, capViolations, watchdog, config, finalPhase }` as used by `tests/acceptance/bn1-completion.test.ts`. |
+
+## Mid-run additions
+
+- **R1 — `restart-autostart` (dev)** · registered 2026-11-22 as a priority
+  request ("automatic main.ts restart when the bridge asks"), then **cancelled
+  the same day at the operator's direction**. The existing supervisor mechanism
+  works; the manual `run supervisor.ts` step stays. See `file-sync-watch.md`.
+  No impact on the BN1 completion DAG.
 
 ## Notes
 

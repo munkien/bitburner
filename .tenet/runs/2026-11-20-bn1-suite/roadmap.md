@@ -32,6 +32,7 @@ Moved up from milestone 3. This is the operator's quality-of-life milestone: edi
 | **B1** | Local WebSocket server on a configurable port that accepts the game's Remote API connection. Gate: fake-game client connects and gets a valid `getAllServers` reply. |
 | **B3** | Repo folder mirrored to the game's home server, repo wins on conflict. Gate: edit a repo file, observe the game file content. |
 | **B4** | Command channel: UI/CLI intent → pushed file → suite acts within 2 s. |
+| **B3.5** | Restart is manual by decision (2026-11-22): run `supervisor.ts` once, then bridge pushes restart `main.ts`. Zero-touch auto-spawn was registered as `R1` and cancelled; bridge-side ack verification remains open. |
 | **B5** | Survives game restart and machine sleep; reconnects with no lost state. |
 | **B6** (aim) | Documented local API over the same derived data. |
 

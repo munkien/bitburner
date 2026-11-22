@@ -36,6 +36,23 @@ In-game supervisor, started once and left running:
 
 Restart is *safe by design* here: the suite re-derives all state each tick, and the ledger lives on disk. Nothing of value is in memory.
 
+### Supervisor bootstrap — considered and declined (2026-11-22)
+
+The operator asked to prioritize "automatic main.ts restart inside the game
+whenever the bridge requests it". The audit found the supervisor mechanism
+already works and is tested; the only gap was that the operator must
+`run supervisor.ts` once (and the bridge never verifies the ack).
+
+Job `R1` (auto-spawn `supervisor.ts` from `main.ts`) was registered, then
+**cancelled at the operator's direction** on 2026-11-22: the manual
+`run supervisor.ts` step stays. Consequence: running only `main.ts` does *not*
+restart on a bridge request; `supervisor.ts` must be started once and left
+running. No code change was made for this.
+
+Remaining known gap for milestone 2.5: the bridge writes the request but never
+reads `/data/restart.ack.json`, so a failed restart is silent (acceptance
+criterion 6 above is still open).
+
 ### Why a supervisor instead of self-restart
 
 A script cannot reliably kill and restart itself mid-tick; and the running copy keeps the old code in memory even after the file is overwritten (the in-game module cache). The supervisor is a separate, tiny script whose own code rarely changes, so it survives.
