@@ -206,7 +206,7 @@ export function observeStocks(
       const reported = stock.getOrders();
       for (const [symbol, rows] of Object.entries(reported)) {
         for (const row of rows) {
-          if (row.type === "LimitBuy" || row.type === "LimitSell") {
+          if (row.type === "Limit Buy Order" || row.type === "Limit Sell Order") {
             // v3.0.1 reports no timestamp; the ledger owns `submittedAt`.
             openOrders.push({
               symbol,

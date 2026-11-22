@@ -154,6 +154,34 @@ const ORDER_BOOK_REFUSAL =
 
 const ACCESS_TIERS: readonly AccessTier[] = ["none", "wse", "tix", "4s"];
 
+/**
+ * The exact strings the v3.0.1 enum helper accepts (`src/StockMarket/Enums.ts`).
+ * Anything else, including the internal member names (`LimitBuy`), is refused
+ * with the game's `Invalid ...` error.
+ */
+const ORDER_TYPES: readonly OrderType[] = [
+  "Limit Buy Order",
+  "Limit Sell Order",
+  "Stop Buy Order",
+  "Stop Sell Order",
+];
+const POSITION_TYPES: readonly PositionType[] = ["L", "S"];
+
+/** Mirrors the game's `getEnumHelper(...).nsGetMember` validation. */
+function validatedOrderType(value: unknown): OrderType {
+  if (!ORDER_TYPES.includes(value as OrderType)) {
+    throw new Error(`Invalid OrderType: '${String(value)}'`);
+  }
+  return value as OrderType;
+}
+
+function validatedPositionType(value: unknown): PositionType {
+  if (!POSITION_TYPES.includes(value as PositionType)) {
+    throw new Error(`Invalid PositionType: '${String(value)}'`);
+  }
+  return value as PositionType;
+}
+
 function defaultWallet(initial: number): StockWallet {
   let cash = initial;
   return {
@@ -189,6 +217,15 @@ export function createStockMarket(
 ): StockMarket {
   if (!ACCESS_TIERS.includes(fixture.access)) {
     throw new Error(`stock fixture ${fixture.name}: unknown access tier ${String(fixture.access)}`);
+  }
+  // The real ladder implies this: the order book needs Source-File 8 Level 3,
+  // which implies Level 2 (shorts). A fixture claiming a book without shorts is
+  // impossible in the game and would let a test prove a state that cannot exist.
+  if (fixture.orderBookAvailable && !fixture.shortsAvailable) {
+    throw new Error(
+      `stock fixture ${fixture.name}: orderBookAvailable requires shortsAvailable ` +
+        "(Source-File 8 Level 3 implies Level 2)",
+    );
   }
   const wallet = options.wallet ?? defaultWallet(fixture.balance);
   const access = accessOf(fixture);
@@ -324,7 +361,7 @@ export function createStockMarket(
     state.longShares += shares;
     state.longAvgPrice =
       (original + total - STOCK_CONSTANTS.StockMarketCommission) / state.longShares;
-    recordTrade("buy", "Long", state, shares, tick.ask);
+    recordTrade("buy", "L", state, shares, tick.ask);
     return tick.ask;
   };
 
@@ -343,7 +380,7 @@ export function createStockMarket(
     if (state.longShares === N.zero) {
       state.longAvgPrice = N.zero;
     }
-    recordTrade("sell", "Long", state, shares, tick.bid);
+    recordTrade("sell", "L", state, shares, tick.bid);
     return tick.bid;
   };
 
@@ -366,7 +403,7 @@ export function createStockMarket(
     state.shortShares += shares;
     state.shortAvgPrice =
       (original + total - STOCK_CONSTANTS.StockMarketCommission) / state.shortShares;
-    recordTrade("short", "Short", state, shares, tick.bid);
+    recordTrade("short", "S", state, shares, tick.bid);
     return tick.bid;
   };
 
@@ -387,32 +424,32 @@ export function createStockMarket(
     if (state.shortShares === N.zero) {
       state.shortAvgPrice = N.zero;
     }
-    recordTrade("cover", "Short", state, shares, tick.ask);
+    recordTrade("cover", "S", state, shares, tick.ask);
     return tick.ask;
   };
 
   /** v3.0.1 `processOrders` fill table, evaluated at the current market price. */
   const fills = (order: InternalOrder, price: number): boolean => {
-    if (order.type === "LimitBuy") {
-      return order.position === "Long" ? price <= order.price : price >= order.price;
+    if (order.type === "Limit Buy Order") {
+      return order.position === "L" ? price <= order.price : price >= order.price;
     }
-    if (order.type === "LimitSell") {
-      return order.position === "Long" ? price >= order.price : price <= order.price;
+    if (order.type === "Limit Sell Order") {
+      return order.position === "L" ? price >= order.price : price <= order.price;
     }
-    if (order.type === "StopBuy") {
-      return order.position === "Long" ? price >= order.price : price <= order.price;
+    if (order.type === "Stop Buy Order") {
+      return order.position === "L" ? price >= order.price : price <= order.price;
     }
-    return order.position === "Long" ? price <= order.price : price >= order.price;
+    return order.position === "L" ? price <= order.price : price >= order.price;
   };
 
   const execute = (order: InternalOrder): boolean => {
     const state = stateOf(order.symbol);
-    const isBuy = order.type === "LimitBuy" || order.type === "StopBuy";
+    const isBuy = order.type === "Limit Buy Order" || order.type === "Stop Buy Order";
     const price = isBuy
-      ? order.position === "Long"
+      ? order.position === "L"
         ? buyLong(state, order.shares)
         : buyShortPosition(state, order.shares)
-      : order.position === "Long"
+      : order.position === "L"
         ? sellLong(state, order.shares)
         : sellShortPosition(state, order.shares);
     return price > N.zero;
@@ -524,7 +561,7 @@ export function createStockMarket(
         return Number.POSITIVE_INFINITY;
       }
       const quantity = Math.min(Math.round(shares), tick.maxShares);
-      const price = position === "Long" ? tick.ask : tick.bid;
+      const price = position === "L" ? tick.ask : tick.bid;
       return quantity * price + STOCK_CONSTANTS.StockMarketCommission;
     },
     getSaleGain: (symbol: string, shares: number, position: PositionType): number => {
@@ -535,7 +572,7 @@ export function createStockMarket(
         return N.zero;
       }
       const quantity = Math.min(Math.round(shares), tick.maxShares);
-      if (position === "Long") {
+      if (position === "L") {
         return quantity * tick.bid - STOCK_CONSTANTS.StockMarketCommission;
       }
       const originalCost = quantity * state.shortAvgPrice;
@@ -584,6 +621,11 @@ export function createStockMarket(
       type: OrderType,
       position: PositionType,
     ): boolean => {
+      // The game parses the enums before any gate (`getEnumHelper().nsGetMember`),
+      // so an internal member name such as `LimitBuy` throws rather than being
+      // silently accepted. Model that, or the real game would refuse our orders.
+      const orderType = validatedOrderType(type);
+      const orderPosition = validatedPositionType(position);
       requireTix("placeOrder");
       requireOrderBook();
       const state = stateOf(symbol);
@@ -594,7 +636,13 @@ export function createStockMarket(
       if (orders === undefined) {
         return false;
       }
-      const order: InternalOrder = { symbol, shares, price, type, position };
+      const order: InternalOrder = {
+        symbol,
+        shares,
+        price,
+        type: orderType,
+        position: orderPosition,
+      };
       orders.push(order);
       // v3.0.1 processes a newly placed order immediately, so a marketable
       // limit fills in the same call.
@@ -608,6 +656,8 @@ export function createStockMarket(
       type: OrderType,
       position: PositionType,
     ): boolean => {
+      const orderType = validatedOrderType(type);
+      const orderPosition = validatedPositionType(position);
       requireTix("cancelOrder");
       requireOrderBook();
       const orders = orderBook.get(symbol);
@@ -618,8 +668,8 @@ export function createStockMarket(
         (order) =>
           order.shares === shares &&
           order.price === price &&
-          order.type === type &&
-          order.position === position,
+          order.type === orderType &&
+          order.position === orderPosition,
       );
       if (index < N.zero) {
         return false;

@@ -41,8 +41,15 @@
 
 import type { Config } from "../config/types.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
-import { effectiveReserve } from "../orchestrator/budget.ts";
-import type { OpenOrder, StockAction, StockDecision, StockPort, StocksLedger } from "./types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import type {
+  OpenOrder,
+  PositionType,
+  StockAction,
+  StockDecision,
+  StockPort,
+  StocksLedger,
+} from "./types.ts";
 
 export interface StockExecutedAction {
   readonly action: StockAction["kind"];
@@ -87,7 +94,7 @@ interface MakerEntry {
   readonly shares: number;
   readonly price: number;
   readonly long: boolean;
-  readonly type: "LimitBuy" | "LimitSell";
+  readonly type: "Limit Buy Order" | "Limit Sell Order";
 }
 
 interface ProbeRecord {
@@ -276,7 +283,8 @@ export function executeStocks(
       commission = value;
     }
   } catch {
-    // Unknown commission: only the cash guard is skipped, never the order path.
+    // Unknown commission: only the fallback cost estimate is skipped, never the
+    // spend gate itself (the game's own `getPurchaseCost` remains authoritative).
   }
 
   let traded = false;
@@ -284,6 +292,7 @@ export function executeStocks(
   let realizedFromExits = 0;
   let shortsDisabled: ProbeRecord | undefined = ledger.shortsDisabled;
   let orderBookDisabled: ProbeRecord | undefined = ledger.orderBookDisabled;
+  let shortsProbedAt: number | undefined = ledger.shortsProbedAt;
   let openOrders: OpenOrder[] = [...(ledger.openOrders ?? [])];
   let portfolio: StocksLedger["portfolio"];
   // Entry actions are collected and only run on a clean exit cycle.
@@ -294,9 +303,98 @@ export function executeStocks(
     ...(portfolio === undefined ? {} : { portfolio }),
     ...(shortsDisabled === undefined ? {} : { shortsDisabled }),
     ...(orderBookDisabled === undefined ? {} : { orderBookDisabled }),
+    ...(shortsProbedAt === undefined ? {} : { shortsProbedAt }),
     ...(orders.length === 0 && ledger.openOrders === undefined ? {} : { openOrders: orders }),
     ...(traded ? { lastTradeAt: now } : {}),
   });
+
+  /**
+   * The live balance at execution time. The strategy sized against the balance
+   * it observed; another module may have spent between observe and act, so every
+   * entry is re-gated against this value. An unreadable balance keeps the last
+   * known one (never zero, which would fabricate capital).
+   */
+  const liveCash = (): number => {
+    try {
+      const value = ns.getPlayer().money;
+      if (Number.isFinite(value)) {
+        cash = value;
+      }
+    } catch {
+      // Keep the last readable balance.
+    }
+    return cash;
+  };
+
+  /**
+   * The cash an entry commits, from the game when available (it knows the
+   * current ask/bid and commission). Falls back to `price × shares + commission`
+   * only when the game's own estimate is unreadable and both inputs are known.
+   * Undefined means the cost cannot be established, so the entry is refused.
+   */
+  const entryCost = (
+    symbol: string,
+    shares: number,
+    position: PositionType,
+    fallbackPrice: number,
+  ): number | undefined => {
+    try {
+      const cost = stock.getPurchaseCost(symbol, shares, position);
+      if (Number.isFinite(cost) && cost >= 0) {
+        return cost;
+      }
+    } catch {
+      // Fall through to the arithmetic estimate.
+    }
+    if (finitePrice(fallbackPrice) && commission !== undefined) {
+      return fallbackPrice * shares + commission;
+    }
+    return undefined;
+  };
+
+  interface EntryGate {
+    readonly allowed: boolean;
+    readonly reason?: string;
+    readonly cost: number;
+    readonly balance: number;
+  }
+
+  /**
+   * The single entry gate (spec § 7.1/§ 7.3, Iron Law 5): every entry — market
+   * or maker, long or short — is evaluated against the live balance, the shared
+   * reserve and any cash already committed to live limit submissions at the
+   * moment it would hit the wire. Exits never pass through here.
+   */
+  const gateEntry = (
+    label: string,
+    symbol: string,
+    shares: number,
+    position: PositionType,
+    fallbackPrice: number,
+  ): EntryGate => {
+    const balance = liveCash();
+    const cost = entryCost(symbol, shares, position, fallbackPrice);
+    if (cost === undefined) {
+      return {
+        allowed: false,
+        reason: "entry cost unavailable; refusing to spend blind",
+        cost: 0,
+        balance,
+      };
+    }
+    const spend = evaluateSpend({
+      label,
+      balance: balance - pendingNotional,
+      cost,
+      reserve,
+    });
+    return {
+      allowed: spend.allowed,
+      ...(spend.allowed ? {} : { reason: spend.reason }),
+      cost,
+      balance,
+    };
+  };
 
   /** Persist before an irreversible order; false refuses the order. */
   const persistBeforeOrder = (candidate: StocksLedger): boolean => {
@@ -355,11 +453,12 @@ export function executeStocks(
           detail,
         });
         // C3: symbol, side, shares, price, expected edge and the reason for
-        // every exit.
+        // every exit. `cap=exit` states that no allocation cap applies: closing
+        // exposure is always allowed.
         logs.push(
           `stocks: exit symbol=${action.symbol} side=${action.kind} shares=${action.shares} ` +
             `price=${ok ? price : "unfilled"} edge=${edgeOf(decision, action.symbol)} ` +
-            `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash} ` +
+            `cap=exit reserve=${reserve} balance=${liveCash()} ` +
             `reason=${action.reason}`,
         );
         break;
@@ -464,40 +563,52 @@ export function executeStocks(
    * Attempt a maker entry. Returns true when the submission was handled
    * (placed or refused with a final result); false means the caller should
    * fall back to a market order.
+   *
+   * Shorts are only ever submitted here after the market probe proved the
+   * capability (`shortsProbedAt`); the first short entry of a run is always a
+   * market `buyShort`, so a limit book can never open short exposure that the
+   * game would refuse.
    */
-  const tryMakerEntry = (action: PendingEntry, entry: MakerEntry): boolean => {
+  const tryMakerEntry = (action: PendingEntry, entry: MakerEntry, capFraction: number): boolean => {
     if (orderBookDisabled !== undefined) {
       return false;
     }
+    if (!entry.long && (shortsDisabled !== undefined || shortsProbedAt === undefined)) {
+      return false;
+    }
+    const position: PositionType = entry.long ? "L" : "S";
+    const side = `limit-${entry.long ? "long" : "short"}`;
     const order: OpenOrder = {
       symbol: entry.symbol,
       shares: entry.shares,
       price: entry.price,
       type: entry.type,
-      position: entry.long ? "Long" : "Short",
+      position,
       submittedAt: now,
     };
-    const orderCost = entry.shares * entry.price + (commission ?? 0);
-    if (commission !== undefined) {
-      const available = cash - reserve - pendingNotional;
-      if (orderCost > available) {
-        executed.push({
-          action: action.kind,
-          symbol: entry.symbol,
-          shares: entry.shares,
-          ok: false,
-          detail:
-            `refused: order cost ${orderCost} would breach the reserve ` +
-            `(available for entries ${Math.max(0, available)})`,
-        });
-        logs.push(
-          `stocks: ${action.kind} symbol=${entry.symbol} shares=${entry.shares} ` +
-            `price=${entry.price} refused: cost ${orderCost} > available ` +
-            `${Math.max(0, available)} (cash ${cash}, reserve ${reserve}, ` +
-            `pending ${pendingNotional})`,
-        );
-        return true;
-      }
+    const notional = entry.shares * entry.price + (commission ?? 0);
+    // Every entry is re-gated at execution time against the live balance and
+    // the shared reserve. A limit submission also reserves its full notional
+    // until it fills or is cancelled.
+    const gate = gateEntry(action.kind, entry.symbol, entry.shares, position, entry.price);
+    const orderCost = Math.max(gate.cost, notional);
+    if (!gate.allowed || orderCost > gate.balance - reserve - pendingNotional) {
+      const reason =
+        gate.reason ??
+        `cost ${orderCost} would breach reserve ${reserve} from balance ${gate.balance}`;
+      executed.push({
+        action: action.kind,
+        symbol: entry.symbol,
+        shares: entry.shares,
+        ok: false,
+        detail: `refused: ${reason}`,
+      });
+      logs.push(
+        `stocks: ${action.kind} symbol=${entry.symbol} side=${side} shares=${entry.shares} ` +
+          `price=${entry.price} edge=${edgeOf(decision, entry.symbol)} cap=${capFraction} ` +
+          `reserve=${reserve} balance=${gate.balance} refused: ${reason}`,
+      );
+      return true;
     }
     const projected = snapshot([...openOrders, order]);
     // Ledger before order: a failed write refuses the submission.
@@ -510,8 +621,9 @@ export function executeStocks(
         detail: "refused: ledger write failed before placeOrder",
       });
       logs.push(
-        `stocks: ${action.kind} symbol=${entry.symbol} shares=${entry.shares} ` +
-          `price=${entry.price} refused: ledger write failed before the order`,
+        `stocks: ${action.kind} symbol=${entry.symbol} side=${side} shares=${entry.shares} ` +
+          `price=${entry.price} edge=${edgeOf(decision, entry.symbol)} cap=${capFraction} ` +
+          `reserve=${reserve} refused: ledger write failed before the order`,
       );
       return true;
     }
@@ -557,7 +669,7 @@ export function executeStocks(
 
     submittedOrders.push(order);
     pendingNotional += orderCost;
-    const limitSide = entry.type === "LimitSell" ? "sell" : entry.long ? "buy" : "short";
+    const limitSide = entry.type === "Limit Sell Order" ? "sell" : entry.long ? "buy" : "short";
     executed.push({
       action: action.kind,
       symbol: entry.symbol,
@@ -565,11 +677,11 @@ export function executeStocks(
       ok: true,
       detail: `limit ${limitSide} ${entry.shares} ${entry.symbol} @ ${entry.price}`,
     });
-    // C3: symbol, side, shares, price, expected edge, cap, reserve.
+    // C3: symbol, side, shares, price, expected edge, applied cap, reserve.
     logs.push(
-      `stocks: ${action.kind} symbol=${entry.symbol} side=limit-${entry.long ? "long" : "short"} ` +
+      `stocks: ${action.kind} symbol=${entry.symbol} side=${side} ` +
         `shares=${entry.shares} price=${entry.price} edge=${edgeOf(decision, entry.symbol)} ` +
-        `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash}`,
+        `cap=${capFraction} reserve=${reserve} balance=${gate.balance}`,
     );
     return true;
   };
@@ -579,17 +691,51 @@ export function executeStocks(
     action: Extract<PendingEntry, { kind: "enterLong" | "enterShort" }>,
   ): void => {
     const long = action.kind === "enterLong";
+    const symbol = action.symbol;
+    const side = long ? "buy" : "short";
+    const position: PositionType = long ? "L" : "S";
+    const capFraction = action.capFraction;
     if (!long && shortsDisabled !== undefined) {
       executed.push({
         action: action.kind,
-        symbol: action.symbol,
+        symbol,
         shares: action.shares,
         ok: false,
         detail: `shorts disabled: ${shortsDisabled.reason}`,
       });
       logs.push(
-        `stocks: skip short symbol=${action.symbol} shares=${action.shares} ` +
+        `stocks: skip short symbol=${symbol} side=${side} shares=${action.shares} ` +
+          `edge=${edgeOf(decision, symbol)} cap=${capFraction} reserve=${reserve} ` +
           `reason=shorts disabled (${shortsDisabled.reason})`,
+      );
+      return;
+    }
+
+    // The live entry price is read for the C3 line and as the last-resort cost
+    // estimate; the game's `getPurchaseCost` stays authoritative.
+    let marketPrice = 0;
+    try {
+      marketPrice = long ? stock.getAskPrice(symbol) : stock.getBidPrice(symbol);
+    } catch {
+      // Unknown price: `getPurchaseCost` may still answer, else the gate refuses.
+    }
+
+    // Re-gate at execution time (spec § 7.1/§ 7.3): the strategy sized against
+    // the observe-time balance, but another module may have spent since.
+    const gate = gateEntry(action.kind, symbol, action.shares, position, marketPrice);
+    if (!gate.allowed) {
+      executed.push({
+        action: action.kind,
+        symbol,
+        shares: action.shares,
+        ok: false,
+        detail: `refused: ${gate.reason ?? "spend gate refused the entry"}`,
+      });
+      logs.push(
+        `stocks: ${action.kind} symbol=${symbol} side=${side} shares=${action.shares} ` +
+          `price=${finitePrice(marketPrice) ? marketPrice : "unknown"} ` +
+          `edge=${edgeOf(decision, symbol)} cap=${capFraction} reserve=${reserve} ` +
+          `balance=${gate.balance} refused: ${gate.reason ?? "spend gate refused"}`,
       );
       return;
     }
@@ -602,21 +748,21 @@ export function executeStocks(
     if (!persistBeforeOrder(snapshot())) {
       executed.push({
         action: action.kind,
-        symbol: action.symbol,
+        symbol,
         shares: action.shares,
         ok: false,
         detail: "refused: ledger write failed before the market order",
       });
       logs.push(
-        `stocks: ${action.kind} symbol=${action.symbol} shares=${action.shares} ` +
+        `stocks: ${action.kind} symbol=${symbol} side=${side} shares=${action.shares} ` +
+          `price=${finitePrice(marketPrice) ? marketPrice : "unknown"} ` +
+          `edge=${edgeOf(decision, symbol)} cap=${capFraction} reserve=${reserve} ` +
           "refused: ledger write failed before the order",
       );
       return;
     }
     try {
-      price = long
-        ? stock.buyStock(action.symbol, action.shares)
-        : stock.buyShort(action.symbol, action.shares);
+      price = long ? stock.buyStock(symbol, action.shares) : stock.buyShort(symbol, action.shares);
     } catch (thrown) {
       error = messageOf(thrown);
     }
@@ -624,30 +770,38 @@ export function executeStocks(
     const ok = error === undefined && finitePrice(price);
     if (ok) {
       traded = true;
+      cash = liveCash();
+      if (!long && shortsProbedAt === undefined) {
+        // The first successful market short is the probe: only now may a short
+        // entry use the maker limit path.
+        shortsProbedAt = now;
+        persistBestEffort(snapshot());
+      }
     } else if (!long && shortsDisabled === undefined && error !== undefined) {
       // One probe, one durable transition. Longs keep trading in this same
       // cycle; the flag survives restarts and is never retried.
       shortsDisabled = { reason: error, at: now };
       persistBestEffort(snapshot());
       logs.push(
-        `stocks: shorts disabled: ${error} (symbol=${action.symbol}, at=${now}); ` +
+        `stocks: shorts disabled: ${error} (symbol=${symbol}, at=${now}); ` +
           "continuing long-only",
       );
     }
     const detail = ok
-      ? `bought ${action.shares} ${action.symbol} at ${price}`
+      ? `bought ${action.shares} ${symbol} at ${price}`
       : `entry refused: ${error ?? `price ${price}`}`;
     executed.push({
       action: action.kind,
-      symbol: action.symbol,
+      symbol,
       shares: action.shares,
       ok,
       detail,
     });
+    // C3: symbol, side, shares, price, expected edge, applied cap, reserve.
     logs.push(
-      `stocks: ${action.kind} ${action.symbol} shares=${action.shares} ` +
-        `price=${ok ? price : "unfilled"} edge=${edgeOf(decision, action.symbol)} ` +
-        `cap=${config.stocks.maxFraction} reserve=${reserve} balance=${cash}`,
+      `stocks: ${action.kind} symbol=${symbol} side=${side} shares=${action.shares} ` +
+        `price=${ok ? price : "unfilled"} edge=${edgeOf(decision, symbol)} ` +
+        `cap=${capFraction} reserve=${reserve} balance=${liveCash()}`,
     );
   };
 
@@ -690,15 +844,46 @@ export function executeStocks(
           );
           continue;
         }
-        // A strategy-supplied order is submitted exactly as specified.
+        // A strategy-supplied order is submitted exactly as specified. A short
+        // submission is impossible before the shorts capability is proven: the
+        // first short entry is always a market probe (see tryMakerEntry).
+        if (order.position === "S" && shortsDisabled !== undefined) {
+          executed.push({
+            action: action.kind,
+            symbol: order.symbol,
+            shares: order.shares,
+            ok: false,
+            detail: `shorts disabled: ${shortsDisabled.reason}`,
+          });
+          logs.push(
+            `stocks: placeLimit symbol=${order.symbol} side=limit-short ` +
+              `shares=${order.shares} reason=shorts disabled (${shortsDisabled.reason})`,
+          );
+          continue;
+        }
+        if (order.position === "S" && shortsProbedAt === undefined) {
+          executed.push({
+            action: action.kind,
+            symbol: order.symbol,
+            shares: order.shares,
+            ok: false,
+            detail: "refused: a short maker requires a successful market probe first",
+          });
+          logs.push(
+            `stocks: placeLimit symbol=${order.symbol} side=limit-short ` +
+              `shares=${order.shares} price=${order.price} ` +
+              `reason=no successful buyShort probe yet`,
+          );
+          continue;
+        }
         const entry: MakerEntry = {
           symbol: order.symbol,
           shares: order.shares,
           price: order.price,
-          long: order.position === "Long",
+          long: order.position === "L",
           type: order.type,
         };
-        if (!tryMakerEntry(action, entry)) {
+        if (!tryMakerEntry(action, entry, config.stocks.maxFraction)) {
           executed.push({
             action: action.kind,
             symbol: order.symbol,
@@ -716,10 +901,10 @@ export function executeStocks(
         orderBookDisabled === undefined &&
         limitPrice !== null &&
         finitePrice(limitPrice) &&
-        // A short maker entry still needs the shorts capability. Probe the
-        // capability with the market call rather than pretending a limit book
-        // proves shorts work when the game refuses them.
-        (long || shortsDisabled === undefined);
+        // A short maker entry first needs the shorts capability proven by a
+        // market `buyShort` probe. A working limit book says nothing about the
+        // SF8 L2 gate, so shorts are market-only until the probe succeeds.
+        (long || (shortsDisabled === undefined && shortsProbedAt !== undefined));
       if (makerPossible && limitPrice !== null) {
         // One pending maker per symbol and side: the strategy re-emits the same
         // target every update, so submitting again would stack duplicate fills
@@ -728,8 +913,8 @@ export function executeStocks(
         const pending = openOrders.some(
           (order) =>
             order.symbol === action.symbol &&
-            order.type === "LimitBuy" &&
-            order.position === (long ? "Long" : "Short"),
+            order.type === "Limit Buy Order" &&
+            order.position === (long ? "L" : "S"),
         );
         if (pending) {
           executed.push({
@@ -745,13 +930,17 @@ export function executeStocks(
           );
           continue;
         }
-        const handled = tryMakerEntry(action, {
-          symbol: action.symbol,
-          shares: action.shares,
-          price: limitPrice,
-          long,
-          type: "LimitBuy",
-        });
+        const handled = tryMakerEntry(
+          action,
+          {
+            symbol: action.symbol,
+            shares: action.shares,
+            price: limitPrice,
+            long,
+            type: "Limit Buy Order",
+          },
+          action.capFraction,
+        );
         if (handled) {
           continue;
         }

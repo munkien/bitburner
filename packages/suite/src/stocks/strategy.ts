@@ -681,6 +681,8 @@ export function decideStocks(
       symbol,
       shares,
       limitPrice,
+      // The applied cap, not the configured ceiling: |V| === 1 yields 1.
+      capFraction,
     });
   }
 

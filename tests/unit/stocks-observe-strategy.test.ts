@@ -320,6 +320,7 @@ describe("decideStocks allocation", () => {
         symbol: "ECP",
         shares: expectedShares,
         limitPrice: 9.99 * (1 - 0.002),
+        capFraction: 1,
       },
     ]);
     expect(entries(decision.actions)[0]?.shares).toBe(9_890_099_900);
@@ -376,7 +377,7 @@ describe("decideStocks allocation", () => {
         reason: expect.stringMatching(/forecast reversed/),
         realizedPnl: 100,
       },
-      { kind: "enterLong", symbol: "ECP", shares: 500, limitPrice: null },
+      { kind: "enterLong", symbol: "ECP", shares: 500, limitPrice: null, capFraction: 1 },
     ]);
   });
 
@@ -416,6 +417,7 @@ describe("decideStocks allocation", () => {
         symbol: "ECP",
         shares: 100,
         limitPrice: 9.98 * (1 - 0.002),
+        capFraction: 1,
       },
     ]);
   });
@@ -492,7 +494,13 @@ describe("decideStocks |V|, clamps and commission guards", () => {
     const fullAllocatableShares = Math.floor((ALLOCATABLE - COMMISSION) / ASK);
 
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "EEE", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "EEE",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 0.2,
+      },
     ]);
     expect(expectedShares).toBeLessThan(fullAllocatableShares);
     expect(decision.notes?.map((note) => note.symbol)).toEqual(["AAA", "BBB", "CCC", "DDD"]);
@@ -747,6 +755,7 @@ describe("decideStocks guards and tuning lookup", () => {
         symbol: "ECP",
         shares: Math.floor((ALLOCATABLE - COMMISSION) / 9.99),
         limitPrice: null,
+        capFraction: 1,
       },
     ]);
   });
@@ -797,7 +806,13 @@ describe("signal-only |V| and exposure-safe observation", () => {
     // maxShares 0 is explicit in V's definition (spec § 7.2), so |V| = 1.
     const expectedShares = Math.floor((ALLOCATABLE - COMMISSION) / ASK);
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "AAA",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 1,
+      },
     ]);
     expect(expectedShares).toBe(floorOfFullAllocatable());
     expect(decision.reason).toMatch(/capFraction 1/);
@@ -822,7 +837,13 @@ describe("signal-only |V| and exposure-safe observation", () => {
     const perSymbolBudget = 0.5 * ALLOCATABLE;
     const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "AAA",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 0.5,
+      },
     ]);
     for (const action of entries(decision.actions)) {
       expect(action.shares).toBeGreaterThan(0);
@@ -851,7 +872,13 @@ describe("signal-only |V| and exposure-safe observation", () => {
     const perSymbolBudget = 0.5 * ALLOCATABLE;
     const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "AAA",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 0.5,
+      },
     ]);
     expect(decision.notes).toEqual([
       { symbol: "BBB", reason: expect.stringMatching(/no usable bid/) },
@@ -880,7 +907,13 @@ describe("signal-only |V| and exposure-safe observation", () => {
     const expectedShares = Math.floor((perSymbolBudget - COMMISSION) / ASK);
     expect(decision.reason).toMatch(/capFraction 0\.2/);
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "AAA", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "AAA",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 0.2,
+      },
     ]);
     expect(expectedShares).toBeLessThan(floorOfFullAllocatable());
     expect(decision.notes?.map((note) => note.symbol)).toEqual(["BBB", "CCC", "DDD", "EEE"]);
@@ -930,7 +963,13 @@ describe("signal-only |V| and exposure-safe observation", () => {
     const allocatable = ALLOCATABLE - committed;
     const expectedShares = Math.floor((allocatable - COMMISSION) / ASK);
     expect(entries(decision.actions)).toEqual([
-      { kind: "enterLong", symbol: "ECP", shares: expectedShares, limitPrice: null },
+      {
+        kind: "enterLong",
+        symbol: "ECP",
+        shares: expectedShares,
+        limitPrice: null,
+        capFraction: 1,
+      },
     ]);
     expect(expectedShares).toBeLessThan(floorOfFullAllocatable());
     const cost = expectedShares * ASK + COMMISSION;

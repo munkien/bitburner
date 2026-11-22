@@ -71,7 +71,7 @@ function stockFixture(
     balance: BALANCE,
     reserve: RESERVE,
     shortsAvailable: false,
-    orderBookAvailable: true,
+    orderBookAvailable: false,
     positions: {},
     ...overrides,
   };
@@ -225,7 +225,9 @@ describe("shorts: one durable probe", () => {
     const handle = marketForFixture(fixture);
     const state = ledger({ shortsDisabled: { reason: "SF8 L2 required", at: 1 } });
     const decision: StockDecision = {
-      actions: [{ kind: "enterShort", symbol: "ECP", shares: 100, limitPrice: null }],
+      actions: [
+        { kind: "enterShort", symbol: "ECP", shares: 100, limitPrice: null, capFraction: 1 },
+      ],
       halt: "none",
       tuning: {},
     };
@@ -250,6 +252,7 @@ describe("order book: available", () => {
       stockFixture({
         name: "book-open",
         orderBookAvailable: true,
+        shortsAvailable: true,
         symbols: {
           ECP: { ticks: [tick({ forecast: 0.8 }), tick({ forecast: 0.8 })] },
         },
@@ -286,8 +289,8 @@ describe("order book: available", () => {
         symbol: "ECP",
         shares: entry?.shares,
         price: expectedPrice,
-        type: "LimitBuy",
-        position: "Long",
+        type: "Limit Buy Order",
+        position: "L",
         submittedAt: NOW,
       },
     ]);
@@ -295,8 +298,8 @@ describe("order book: available", () => {
       {
         shares: entry?.shares,
         price: expectedPrice,
-        type: "LimitBuy",
-        position: "Long",
+        type: "Limit Buy Order",
+        position: "L",
       },
     ]);
     // A maker order waits for the price to cross: no fill on this tick.
@@ -357,8 +360,8 @@ describe("order book: available", () => {
       symbol: "ECP",
       shares: 1_000,
       price: 9.5,
-      type: "LimitBuy",
-      position: "Long",
+      type: "Limit Buy Order",
+      position: "L",
       submittedAt: NOW,
     };
     const { port, calls } = countingPort(handle.stock);
@@ -382,8 +385,8 @@ describe("order book: available", () => {
       symbol: "ECP",
       shares: 1_000,
       price: 9.5,
-      type: "LimitBuy",
-      position: "Long",
+      type: "Limit Buy Order",
+      position: "L",
       submittedAt: NOW,
     };
     const refusing: StockPort = {
@@ -455,6 +458,7 @@ describe("order book: available", () => {
     const fixture = stockFixture({
       name: "book-exit",
       orderBookAvailable: true,
+      shortsAvailable: true,
       positions: {
         ECP: { longShares: 1_000_000_000, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
       },
@@ -573,6 +577,7 @@ describe("ledger-before-order", () => {
       stockFixture({
         name: "book-persist",
         orderBookAvailable: true,
+        shortsAvailable: true,
         symbols: { ECP: { ticks: [tick({ forecast: 0.8 })] } },
       }),
     );
@@ -608,8 +613,8 @@ describe("ledger-before-order", () => {
     expect(persisted[0]?.openOrders).toEqual([
       expect.objectContaining({
         symbol: "ECP",
-        type: "LimitBuy",
-        position: "Long",
+        type: "Limit Buy Order",
+        position: "L",
         submittedAt: NOW,
       }),
     ]);
@@ -663,5 +668,369 @@ describe("ledger-before-order", () => {
 
     expect(events.indexOf("buyStock")).toBeGreaterThan(-1);
     expect(events.indexOf("persist")).toBeLessThan(events.indexOf("buyStock"));
+  });
+});
+
+describe("shorts: market probe and successful exposure", () => {
+  it("opens a short on a short-capable market, probing buyShort exactly once", () => {
+    const fixture = stockFixture({
+      name: "short-capable",
+      shortsAvailable: true,
+      orderBookAvailable: false,
+      symbols: { ECP: { ticks: [tick({ forecast: 0.2 })] } },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const observation = observeStocks(handle.ns, { now: NOW });
+    const decision = decideStocks(observation, config, ledger());
+    expect(entries(decision.actions)).toEqual([
+      expect.objectContaining({ kind: "enterShort", symbol: "ECP" }),
+    ]);
+
+    const execution = executeStocks(decision, nsFor(port, fixture.balance), config, ledger(), {
+      now: NOW,
+    });
+
+    expect(calls.buyShort).toBe(1);
+    expect(execution.executed).toEqual([
+      expect.objectContaining({ action: "enterShort", ok: true, symbol: "ECP" }),
+    ]);
+    const position = handle.stock.inspect().positions.find((entry) => entry.symbol === "ECP");
+    expect(position?.shortShares ?? 0).toBeGreaterThan(0);
+    // A successful probe is remembered so a later short may use the maker path.
+    expect(execution.ledger.shortsProbedAt).toBe(NOW);
+    const line = execution.logs.find((log) => /enterShort/.test(log)) ?? "";
+    expect(line).toMatch(/symbol=ECP/);
+    expect(line).toMatch(/side=short/);
+    expect(line).toMatch(/shares=\d+/);
+    expect(line).toMatch(/price=9\.99/);
+    expect(line).toMatch(/edge=-0\.3/);
+    expect(line).toMatch(/cap=1/);
+    expect(line).toMatch(/reserve=1000000000/);
+  });
+
+  it("probes once for two short candidates in one tick and skips the second", () => {
+    const fixture = stockFixture({
+      name: "two-shorts-refused",
+      shortsAvailable: false,
+      orderBookAvailable: false,
+      symbols: {
+        AAA: { ticks: [tick({ forecast: 0.2 })] },
+        BBB: { ticks: [tick({ forecast: 0.2 })] },
+      },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const state = ledger();
+    const { port, calls } = countingPort(handle.stock);
+    const decision = decideStocks(observeStocks(handle.ns, { now: NOW }), config, state);
+    expect(entries(decision.actions).map((action) => action.symbol)).toEqual(["AAA", "BBB"]);
+
+    const execution = executeStocks(decision, nsFor(port, fixture.balance), config, state, {
+      now: NOW,
+    });
+
+    // Exactly one probe, ever: the refusal is durable and the second short is
+    // skipped without a second `buyShort` call.
+    expect(calls.buyShort).toBe(1);
+    const results = execution.executed.filter((entry) => entry.action === "enterShort");
+    expect(results).toHaveLength(2);
+    expect(results.every((entry) => entry.ok === false)).toBe(true);
+    expect(results[1]?.detail).toMatch(/shorts disabled/);
+    expect(execution.ledger.shortsDisabled).toEqual({
+      reason: expect.stringMatching(/Source-File 8 Level 2/),
+      at: NOW,
+    });
+    expect(execution.logs.filter((line) => /stocks: shorts disabled/.test(line))).toHaveLength(1);
+    expect(handle.stock.inspect().positions.every((entry) => entry.shortShares === 0)).toBe(true);
+  });
+});
+
+describe("order book: two entries in one refused tick", () => {
+  it("probes placeOrder once, executes both entries and the second falls back to market", () => {
+    const fixture = stockFixture({
+      name: "two-book-refusal",
+      shortsAvailable: false,
+      orderBookAvailable: false,
+      symbols: {
+        AAA: { ticks: [tick({ forecast: 0.8 })] },
+        BBB: { ticks: [tick({ forecast: 0.8 })] },
+      },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const decision = decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger());
+    expect(entries(decision.actions)).toHaveLength(2);
+    // The strategy asks for maker entries: it cannot know the book is refused
+    // until the executor probes it.
+    expect(entries(decision.actions).every((entry) => entry.limitPrice !== null)).toBe(true);
+
+    const execution = executeStocks(decision, nsFor(port, fixture.balance), config, ledger(), {
+      now: NOW,
+    });
+
+    expect(calls.placeOrder).toBe(1);
+    expect(calls.buyStock).toBe(2);
+    const results = execution.executed.filter((entry) => entry.action === "enterLong");
+    expect(results).toHaveLength(2);
+    expect(results.every((entry) => entry.ok)).toBe(true);
+    expect(execution.ledger.orderBookDisabled).toEqual({
+      reason: expect.stringMatching(/Source-File 8 Level 3/),
+      at: NOW,
+    });
+    expect(execution.logs.filter((line) => /order book disabled/.test(line))).toHaveLength(1);
+    const positions = handle.stock.inspect().positions;
+    expect(positions.find((entry) => entry.symbol === "AAA")?.longShares ?? 0).toBeGreaterThan(0);
+    expect(positions.find((entry) => entry.symbol === "BBB")?.longShares ?? 0).toBeGreaterThan(0);
+  });
+});
+
+describe("shorts: maker entry only after the market probe", () => {
+  it("submits Limit Buy Order / S at the action limit and keeps exits on the market path", () => {
+    const fixture = stockFixture({
+      name: "short-maker",
+      shortsAvailable: true,
+      orderBookAvailable: true,
+      symbols: {
+        ECP: { ticks: [tick({ forecast: 0.2 }), tick({ forecast: 0.2 }), tick({ forecast: 0.2 })] },
+      },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const submitted: Array<{
+      readonly symbol: string;
+      readonly shares: number;
+      readonly price: number;
+      readonly type: string;
+      readonly position: string;
+    }> = [];
+    const spied: StockPort = {
+      ...port,
+      placeOrder: (symbol, shares, price, type, position) => {
+        submitted.push({ symbol, shares, price, type, position });
+        return port.placeOrder(symbol, shares, price, type, position);
+      },
+    };
+
+    // Tick 1: the first short of the run is a market `buyShort` probe, even
+    // though the action carries a limit price and the book is available.
+    const probeDecision: StockDecision = {
+      actions: [
+        { kind: "enterShort", symbol: "ECP", shares: 100, limitPrice: 10, capFraction: 0.2 },
+      ],
+      halt: "none",
+      tuning: {},
+    };
+    const probe = executeStocks(probeDecision, nsFor(spied, fixture.balance), config, ledger(), {
+      now: NOW,
+    });
+    expect(calls.buyShort).toBe(1);
+    expect(calls.placeOrder).toBe(0);
+    expect(probe.executed[0]?.ok).toBe(true);
+    expect(probe.ledger.shortsProbedAt).toBe(NOW);
+
+    // Tick 2: the capability is proven, so the next short uses the maker path.
+    const limitPrice = 10.01 * (1 + config.stocks.limitOffsetFraction);
+    const makerDecision: StockDecision = {
+      actions: [{ kind: "enterShort", symbol: "ECP", shares: 100, limitPrice, capFraction: 0.2 }],
+      halt: "none",
+      tuning: {},
+    };
+    const maker = executeStocks(
+      makerDecision,
+      nsFor(spied, fixture.balance),
+      config,
+      probe.ledger,
+      { now: NOW + 6_000 },
+    );
+
+    expect(calls.placeOrder).toBe(1);
+    expect(calls.buyShort).toBe(1);
+    expect(submitted).toEqual([
+      { symbol: "ECP", shares: 100, price: limitPrice, type: "Limit Buy Order", position: "S" },
+    ]);
+    expect(maker.ledger.openOrders).toEqual([
+      {
+        symbol: "ECP",
+        shares: 100,
+        price: limitPrice,
+        type: "Limit Buy Order",
+        position: "S",
+        submittedAt: NOW + 6_000,
+      },
+    ]);
+    const makerLine = maker.logs.find((line) => /side=limit-short/.test(line)) ?? "";
+    expect(makerLine).toMatch(/symbol=ECP/);
+    expect(makerLine).toMatch(/cap=0\.2/);
+
+    // Exits never wait for a fill: a short close stays a market `sellShort`.
+    const exitDecision: StockDecision = {
+      actions: [
+        {
+          kind: "exitShort",
+          symbol: "ECP",
+          shares: 100,
+          reason: "test exit",
+          realizedPnl: 0,
+        },
+      ],
+      halt: "none",
+      tuning: {},
+    };
+    const exit = executeStocks(exitDecision, nsFor(spied, fixture.balance), config, maker.ledger, {
+      now: NOW + 12_000,
+    });
+    expect(calls.sellShort).toBe(1);
+    expect(calls.placeOrder).toBe(1);
+    expect(exit.executed).toEqual([expect.objectContaining({ action: "exitShort", ok: true })]);
+  });
+});
+
+describe("C3 logging", () => {
+  it("names symbol, side, shares, price, edge, applied cap and reserve on a market entry", () => {
+    const fixture = loadStockFixture("rally-one");
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port } = countingPort(handle.stock);
+    const execution = executeStocks(
+      decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger()),
+      nsFor(port, fixture.balance),
+      config,
+      ledger(),
+      { now: NOW },
+    );
+
+    const line = execution.logs.find((log) => /stocks: enterLong/.test(log)) ?? "";
+    expect(line).toMatch(/symbol=ECP/);
+    expect(line).toMatch(/side=buy/);
+    expect(line).toMatch(/shares=9890099900/);
+    expect(line).toMatch(/price=10\.01/);
+    expect(line).toMatch(/edge=0\.3/);
+    // The applied capFraction (|V| = 1) is logged, never the 0.5 ceiling.
+    expect(line).toMatch(/cap=1(?: |$)/);
+    expect(line).not.toMatch(/cap=0\.5/);
+    expect(line).toMatch(/reserve=1000000000/);
+  });
+
+  it("names symbol, side, shares, price, edge, cap and reserve on an exit", () => {
+    const fixture = stockFixture({
+      name: "exit-line",
+      symbols: {
+        ECP: { ticks: [tick({ price: 7, ask: 7.01, bid: 6.99, forecast: 0.5 })] },
+      },
+      positions: {
+        ECP: { longShares: 1_000_000_000, longAvgPrice: 10, shortShares: 0, shortAvgPrice: 0 },
+      },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const state = ledger({
+      portfolio: { startValue: 20_000_000_000, realizedPnl: 0, haltedAt: null },
+    });
+    const decision = decideStocks(observeStocks(handle.ns, { now: NOW }), config, state);
+    expect(decision.actions.map((action) => action.kind)).toContain("exitLong");
+
+    const { port } = countingPort(handle.stock);
+    const execution = executeStocks(decision, nsFor(port, 0), config, state, { now: NOW });
+    const line = execution.logs.find((log) => /stocks: exit /.test(log)) ?? "";
+    expect(line).toMatch(/symbol=ECP/);
+    expect(line).toMatch(/side=exitLong/);
+    expect(line).toMatch(/shares=1000000000/);
+    expect(line).toMatch(/price=6\.99/);
+    expect(line).toMatch(/edge=0(?: |$)/);
+    expect(line).toMatch(/cap=exit/);
+    expect(line).toMatch(/reserve=1000000000/);
+  });
+});
+
+describe("execution-time spend gate", () => {
+  it("refuses a market entry when another module spent between observe and act", () => {
+    const fixture = loadStockFixture("rally-one");
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const decision = decideStocks(observeStocks(handle.ns, { now: NOW }), config, ledger());
+    expect(entries(decision.actions)[0]?.shares).toBe(9_890_099_900);
+
+    const { port, calls } = countingPort(handle.stock);
+    // Observe saw $100b; by the time the order would hit the wire only $99.5b
+    // is left, which cannot leave the $1b reserve intact.
+    const execution = executeStocks(decision, nsFor(port, 99_500_000_000), config, ledger(), {
+      now: NOW,
+    });
+
+    expect(calls.buyStock).toBe(0);
+    expect(execution.executed).toEqual([
+      expect.objectContaining({ action: "enterLong", ok: false }),
+    ]);
+    expect(execution.executed[0]?.detail).toMatch(/would fall below reserve/);
+    expect(execution.logs.some((line) => /refused:.*reserve/.test(line))).toBe(true);
+    // Nothing was spent: the fake market's wallet is untouched.
+    expect(handle.stock.inspect().money).toBe(fixture.balance);
+  });
+
+  it("refuses a hand-built oversized market entry that would breach the reserve", () => {
+    const fixture = loadStockFixture("rally-one");
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const decision: StockDecision = {
+      actions: [
+        {
+          kind: "enterLong",
+          symbol: "ECP",
+          shares: 20_000_000_000,
+          limitPrice: null,
+          capFraction: 1,
+        },
+      ],
+      halt: "none",
+      tuning: {},
+    };
+
+    const execution = executeStocks(decision, nsFor(port, fixture.balance), config, ledger(), {
+      now: NOW,
+    });
+
+    expect(calls.buyStock).toBe(0);
+    expect(execution.executed[0]?.ok).toBe(false);
+    expect(handle.stock.inspect().positions[0]?.longShares).toBe(0);
+  });
+
+  it("refuses a hand-built oversized maker entry against the live balance", () => {
+    const fixture = stockFixture({
+      name: "oversized-maker",
+      shortsAvailable: true,
+      orderBookAvailable: true,
+      symbols: { ECP: { ticks: [tick({ forecast: 0.8 })] } },
+    });
+    const handle = marketForFixture(fixture);
+    const config = stockConfig();
+    const { port, calls } = countingPort(handle.stock);
+    const decision: StockDecision = {
+      actions: [
+        {
+          kind: "enterLong",
+          symbol: "ECP",
+          shares: 20_000_000_000,
+          limitPrice: 10,
+          capFraction: 1,
+        },
+      ],
+      halt: "none",
+      tuning: {},
+    };
+
+    const execution = executeStocks(decision, nsFor(port, fixture.balance), config, ledger(), {
+      now: NOW,
+    });
+
+    // 20b × $10 is $200b of notional: refused even though getPurchaseCost clips
+    // to maxShares and would look affordable.
+    expect(calls.placeOrder).toBe(0);
+    expect(execution.executed[0]?.ok).toBe(false);
+    expect(execution.logs.some((line) => /refused:.*reserve/.test(line))).toBe(true);
   });
 });

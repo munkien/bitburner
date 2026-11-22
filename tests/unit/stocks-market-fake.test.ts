@@ -44,15 +44,15 @@ describe("fake stock market: access ladder and gates", () => {
       () => market.getAskPrice("ECP"),
       () => market.getBidPrice("ECP"),
       () => market.getMaxShares("ECP"),
-      () => market.getPurchaseCost("ECP", 10, "Long"),
-      () => market.getSaleGain("ECP", 10, "Long"),
+      () => market.getPurchaseCost("ECP", 10, "L"),
+      () => market.getSaleGain("ECP", 10, "L"),
       () => market.getPosition("ECP"),
       () => market.buyStock("ECP", 1),
       () => market.sellStock("ECP", 1),
       () => market.buyShort("ECP", 1),
       () => market.sellShort("ECP", 1),
-      () => market.placeOrder("ECP", 1, 10, "LimitBuy", "Long"),
-      () => market.cancelOrder("ECP", 1, 10, "LimitBuy", "Long"),
+      () => market.placeOrder("ECP", 1, 10, "Limit Buy Order", "L"),
+      () => market.cancelOrder("ECP", 1, 10, "Limit Buy Order", "L"),
       () => market.getOrders(),
     ]) {
       expect(call).toThrow(/TIX API Access/);
@@ -87,7 +87,12 @@ describe("fake stock market: access ladder and gates", () => {
 
   it("throws the 4S refusal without the forecast API and reports the fixture forecast once bought", () => {
     const market = createStockMarket(
-      fixture({ access: "tix", balance: 30_000_000_000, orderBookAvailable: true }),
+      fixture({
+        access: "tix",
+        balance: 30_000_000_000,
+        orderBookAvailable: true,
+        shortsAvailable: true,
+      }),
     );
     // The TIX API is not the 4S API: quotes work, signals do not.
     expect(market.getPrice("ECP")).toBe(10);
@@ -122,7 +127,7 @@ describe("fake stock market: access ladder and gates", () => {
     expect(market.inspect().money).toBe(1_000_000_000 - 10 * 9.99 - COMMISSION);
     expect(market.inspect().trades[0]).toMatchObject({
       side: "short",
-      position: "Short",
+      position: "S",
       shares: 10,
     });
 
@@ -134,10 +139,10 @@ describe("fake stock market: access ladder and gates", () => {
 
   it("throws the SF8 L3 refusal for the whole order book when unavailable", () => {
     const market = createStockMarket(fixture({ orderBookAvailable: false }));
-    expect(() => market.placeOrder("ECP", 10, 9, "LimitBuy", "Long")).toThrow(
+    expect(() => market.placeOrder("ECP", 10, 9, "Limit Buy Order", "L")).toThrow(
       /Source-File 8 Level 3/,
     );
-    expect(() => market.cancelOrder("ECP", 10, 9, "LimitBuy", "Long")).toThrow(
+    expect(() => market.cancelOrder("ECP", 10, 9, "Limit Buy Order", "L")).toThrow(
       /Source-File 8 Level 3/,
     );
     expect(() => market.getOrders()).toThrow(/Source-File 8 Level 3/);
@@ -186,11 +191,11 @@ describe("fake stock market: market orders", () => {
 
   it("reports purchase cost and sale gain with the commission and maxShares cap", () => {
     const market = createStockMarket(fixture());
-    expect(market.getPurchaseCost("ECP", 10, "Long")).toBe(10 * 10.01 + COMMISSION);
-    expect(market.getPurchaseCost("ECP", 10, "Short")).toBe(10 * 9.99 + COMMISSION);
-    expect(market.getSaleGain("ECP", 10, "Long")).toBe(10 * 9.99 - COMMISSION);
-    expect(market.getPurchaseCost("ECP", 0, "Long")).toBe(Number.POSITIVE_INFINITY);
-    expect(market.getSaleGain("ECP", 0, "Long")).toBe(0);
+    expect(market.getPurchaseCost("ECP", 10, "L")).toBe(10 * 10.01 + COMMISSION);
+    expect(market.getPurchaseCost("ECP", 10, "S")).toBe(10 * 9.99 + COMMISSION);
+    expect(market.getSaleGain("ECP", 10, "L")).toBe(10 * 9.99 - COMMISSION);
+    expect(market.getPurchaseCost("ECP", 0, "L")).toBe(Number.POSITIVE_INFINITY);
+    expect(market.getSaleGain("ECP", 0, "L")).toBe(0);
     // getPurchaseCost caps at the market's own maxShares, as v3.0.1 does.
     const capped = createStockMarket(
       fixture({
@@ -201,13 +206,14 @@ describe("fake stock market: market orders", () => {
         },
       }),
     );
-    expect(capped.getPurchaseCost("ECP", 1_000, "Long")).toBe(100 * 10 + COMMISSION);
+    expect(capped.getPurchaseCost("ECP", 1_000, "L")).toBe(100 * 10 + COMMISSION);
   });
 });
 
 describe("fake stock market: order book lifecycle", () => {
   const twoTicks: StockFixture = fixture({
     orderBookAvailable: true,
+    shortsAvailable: true,
     balance: 1_000_000_000,
     symbols: {
       ECP: {
@@ -221,9 +227,9 @@ describe("fake stock market: order book lifecycle", () => {
 
   it("reports a non-marketable limit order and fills it on the update that crosses it", () => {
     const market = createStockMarket(twoTicks);
-    expect(market.placeOrder("ECP", 10, 9.5, "LimitBuy", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(true);
     expect(market.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 9.5, type: "LimitBuy", position: "Long" }],
+      ECP: [{ shares: 10, price: 9.5, type: "Limit Buy Order", position: "L" }],
     });
     expect(market.getPosition("ECP")[0]).toBe(0);
 
@@ -246,7 +252,7 @@ describe("fake stock market: order book lifecycle", () => {
   it("fills a marketable limit in the same call, at the current market price", () => {
     const market = createStockMarket(twoTicks);
     // price 10 <= limit 10.01, so the long LimitBuy is marketable immediately.
-    expect(market.placeOrder("ECP", 10, 10.01, "LimitBuy", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10.01, "Limit Buy Order", "L")).toBe(true);
     expect(market.getOrders()).toEqual({});
     expect(market.getPosition("ECP")[0]).toBe(10);
     expect(market.inspect().trades[0]).toMatchObject({ price: 10, executionPrice: 10.01 });
@@ -254,21 +260,21 @@ describe("fake stock market: order book lifecycle", () => {
 
   it("cancels an exact order match and refuses an unknown one", () => {
     const market = createStockMarket(twoTicks);
-    expect(market.placeOrder("ECP", 10, 9.5, "LimitBuy", "Long")).toBe(true);
-    expect(market.cancelOrder("ECP", 10, 9.5, "LimitBuy", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(true);
+    expect(market.cancelOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(true);
     expect(market.getOrders()).toEqual({});
-    expect(market.cancelOrder("ECP", 10, 9.5, "LimitBuy", "Long")).toBe(false);
+    expect(market.cancelOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(false);
     expect(market.getPosition("ECP")[0]).toBe(0);
     expect(market.inspect().trades).toEqual([]);
   });
 
   it("does not fill a long limit whose price is above the market", () => {
     const market = createStockMarket(twoTicks);
-    expect(market.placeOrder("ECP", 10, 10.5, "LimitSell", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10.5, "Limit Sell Order", "L")).toBe(true);
     market.advance();
     // The long LimitSell needs price >= 10.5; at 7 it stays open.
     expect(market.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 10.5, type: "LimitSell", position: "Long" }],
+      ECP: [{ shares: 10, price: 10.5, type: "Limit Sell Order", position: "L" }],
     });
     expect(market.inspect().trades).toEqual([]);
   });
@@ -325,14 +331,14 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
     const market = tape([FLAT_TICK]);
 
     // v3.0.1: a long LimitBuy fills when price <= order.price, equality included.
-    expect(market.placeOrder("ECP", 10, 10, "LimitBuy", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10, "Limit Buy Order", "L")).toBe(true);
 
     expect(market.getOrders()).toEqual({});
     expect(market.getPosition("ECP")[0]).toBe(10);
     expect(market.inspect().trades).toHaveLength(1);
     expect(market.inspect().trades[0]).toMatchObject({
       side: "buy",
-      position: "Long",
+      position: "L",
       shares: 10,
       executionPrice: 10.01,
       commission: COMMISSION,
@@ -344,10 +350,10 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
   it("does not fill a long LimitBuy one cent below the market", () => {
     const market = tape([FLAT_TICK]);
 
-    expect(market.placeOrder("ECP", 10, 9.99, "LimitBuy", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 9.99, "Limit Buy Order", "L")).toBe(true);
 
     expect(market.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 9.99, type: "LimitBuy", position: "Long" }],
+      ECP: [{ shares: 10, price: 9.99, type: "Limit Buy Order", position: "L" }],
     });
     expect(market.getPosition("ECP")[0]).toBe(0);
     expect(market.inspect().trades).toEqual([]);
@@ -357,14 +363,14 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
     const market = tape([FLAT_TICK]);
 
     // v3.0.1: a short LimitBuy fills when price >= order.price, equality included.
-    expect(market.placeOrder("ECP", 10, 10, "LimitBuy", "Short")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10, "Limit Buy Order", "S")).toBe(true);
 
     expect(market.getOrders()).toEqual({});
     expect(market.getPosition("ECP")[2]).toBe(10);
     expect(market.inspect().trades).toHaveLength(1);
     expect(market.inspect().trades[0]).toMatchObject({
       side: "short",
-      position: "Short",
+      position: "S",
       shares: 10,
       executionPrice: 9.99,
       commission: COMMISSION,
@@ -375,10 +381,10 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
   it("does not fill a short LimitBuy one cent above the market", () => {
     const market = tape([FLAT_TICK]);
 
-    expect(market.placeOrder("ECP", 10, 10.01, "LimitBuy", "Short")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10.01, "Limit Buy Order", "S")).toBe(true);
 
     expect(market.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 10.01, type: "LimitBuy", position: "Short" }],
+      ECP: [{ shares: 10, price: 10.01, type: "Limit Buy Order", position: "S" }],
     });
     expect(market.getPosition("ECP")[2]).toBe(0);
     expect(market.inspect().trades).toEqual([]);
@@ -389,13 +395,13 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a long LimitSell at equality and executes at the bid", () => {
     const market = tape([FLAT_TICK], { positions: seededLong() });
 
-    expect(market.placeOrder("ECP", 10, 10, "LimitSell", "Long")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10, "Limit Sell Order", "L")).toBe(true);
 
     expect(market.getOrders()).toEqual({});
     expect(market.getPosition("ECP")[0]).toBe(0);
     expect(market.inspect().trades[0]).toMatchObject({
       side: "sell",
-      position: "Long",
+      position: "L",
       shares: 10,
       executionPrice: 9.99,
       commission: COMMISSION,
@@ -406,13 +412,13 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a short LimitSell at equality and covers at the ask", () => {
     const market = tape([FLAT_TICK], { positions: seededShort() });
 
-    expect(market.placeOrder("ECP", 10, 10, "LimitSell", "Short")).toBe(true);
+    expect(market.placeOrder("ECP", 10, 10, "Limit Sell Order", "S")).toBe(true);
 
     expect(market.getOrders()).toEqual({});
     expect(market.getPosition("ECP")[2]).toBe(0);
     expect(market.inspect().trades[0]).toMatchObject({
       side: "cover",
-      position: "Short",
+      position: "S",
       shares: 10,
       executionPrice: 10.01,
       commission: COMMISSION,
@@ -427,7 +433,7 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a long StopBuy at equality and on an upward cross, at the ask", () => {
     const boundary = tape([FLAT_TICK]);
     // v3.0.1: a long StopBuy fills when price >= order.price, equality included.
-    expect(boundary.placeOrder("ECP", 10, 10, "StopBuy", "Long")).toBe(true);
+    expect(boundary.placeOrder("ECP", 10, 10, "Stop Buy Order", "L")).toBe(true);
     expect(boundary.getPosition("ECP")[0]).toBe(10);
     expect(boundary.inspect().trades[0]).toMatchObject({
       side: "buy",
@@ -436,9 +442,9 @@ describe("fake stock market: short and stop order fill table", () => {
     });
 
     const crossing = tape([FLAT_TICK, UP_TICK]);
-    expect(crossing.placeOrder("ECP", 10, 11, "StopBuy", "Long")).toBe(true);
+    expect(crossing.placeOrder("ECP", 10, 11, "Stop Buy Order", "L")).toBe(true);
     expect(crossing.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 11, type: "StopBuy", position: "Long" }],
+      ECP: [{ shares: 10, price: 11, type: "Stop Buy Order", position: "L" }],
     });
     crossing.advance();
     expect(crossing.getOrders()).toEqual({});
@@ -452,7 +458,7 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a short StopBuy at equality and on a downward cross, at the bid", () => {
     const boundary = tape([FLAT_TICK]);
     // v3.0.1: a short StopBuy fills when price <= order.price, equality included.
-    expect(boundary.placeOrder("ECP", 10, 10, "StopBuy", "Short")).toBe(true);
+    expect(boundary.placeOrder("ECP", 10, 10, "Stop Buy Order", "S")).toBe(true);
     expect(boundary.getPosition("ECP")[2]).toBe(10);
     expect(boundary.inspect().trades[0]).toMatchObject({
       side: "short",
@@ -461,9 +467,9 @@ describe("fake stock market: short and stop order fill table", () => {
     });
 
     const crossing = tape([FLAT_TICK, DOWN_TICK]);
-    expect(crossing.placeOrder("ECP", 10, 9, "StopBuy", "Short")).toBe(true);
+    expect(crossing.placeOrder("ECP", 10, 9, "Stop Buy Order", "S")).toBe(true);
     expect(crossing.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 9, type: "StopBuy", position: "Short" }],
+      ECP: [{ shares: 10, price: 9, type: "Stop Buy Order", position: "S" }],
     });
     crossing.advance();
     expect(crossing.getOrders()).toEqual({});
@@ -477,7 +483,7 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a long StopSell at equality and on a downward cross, at the bid", () => {
     const boundary = tape([FLAT_TICK], { positions: seededLong() });
     // v3.0.1: a long StopSell fills when price <= order.price, equality included.
-    expect(boundary.placeOrder("ECP", 10, 10, "StopSell", "Long")).toBe(true);
+    expect(boundary.placeOrder("ECP", 10, 10, "Stop Sell Order", "L")).toBe(true);
     expect(boundary.getPosition("ECP")[0]).toBe(0);
     expect(boundary.inspect().trades[0]).toMatchObject({
       side: "sell",
@@ -486,9 +492,9 @@ describe("fake stock market: short and stop order fill table", () => {
     });
 
     const crossing = tape([FLAT_TICK, DOWN_TICK], { positions: seededLong() });
-    expect(crossing.placeOrder("ECP", 10, 9, "StopSell", "Long")).toBe(true);
+    expect(crossing.placeOrder("ECP", 10, 9, "Stop Sell Order", "L")).toBe(true);
     expect(crossing.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 9, type: "StopSell", position: "Long" }],
+      ECP: [{ shares: 10, price: 9, type: "Stop Sell Order", position: "L" }],
     });
     crossing.advance();
     expect(crossing.getOrders()).toEqual({});
@@ -502,7 +508,7 @@ describe("fake stock market: short and stop order fill table", () => {
   it("fills a short StopSell at equality and on an upward cross, at the ask", () => {
     const boundary = tape([FLAT_TICK], { positions: seededShort() });
     // v3.0.1: a short StopSell fills when price >= order.price, equality included.
-    expect(boundary.placeOrder("ECP", 10, 10, "StopSell", "Short")).toBe(true);
+    expect(boundary.placeOrder("ECP", 10, 10, "Stop Sell Order", "S")).toBe(true);
     expect(boundary.getPosition("ECP")[2]).toBe(0);
     expect(boundary.inspect().trades[0]).toMatchObject({
       side: "cover",
@@ -511,9 +517,9 @@ describe("fake stock market: short and stop order fill table", () => {
     });
 
     const crossing = tape([FLAT_TICK, UP_TICK], { positions: seededShort() });
-    expect(crossing.placeOrder("ECP", 10, 11, "StopSell", "Short")).toBe(true);
+    expect(crossing.placeOrder("ECP", 10, 11, "Stop Sell Order", "S")).toBe(true);
     expect(crossing.getOrders()).toEqual({
-      ECP: [{ shares: 10, price: 11, type: "StopSell", position: "Short" }],
+      ECP: [{ shares: 10, price: 11, type: "Stop Sell Order", position: "S" }],
     });
     crossing.advance();
     expect(crossing.getOrders()).toEqual({});
@@ -675,6 +681,46 @@ describe("fake stock market: short capacity and funding", () => {
     expect(market.getPosition("ECP")).toEqual([0, 0, 0, 0]);
     expect(market.inspect().money).toBe(1_000);
     expect(market.inspect().trades).toEqual([]);
+  });
+});
+
+describe("fake stock market: v3.0.1 script enum validation", () => {
+  it("rejects the internal enum member names the real game's helper refuses", () => {
+    const market = createStockMarket(fixture({ shortsAvailable: true, orderBookAvailable: true }));
+
+    // The game parses `OrderType`/`PositionType` with `nsGetMember`, which only
+    // accepts the script-visible strings. The internal names must throw here
+    // too, or the fake would accept an order the real game refuses.
+    expect(() => market.placeOrder("ECP", 10, 9, "LimitBuy" as never, "L" as never)).toThrow(
+      /Invalid OrderType/,
+    );
+    expect(() =>
+      market.placeOrder("ECP", 10, 9, "Limit Buy Order" as never, "Long" as never),
+    ).toThrow(/Invalid PositionType/);
+    expect(() => market.cancelOrder("ECP", 10, 10, "LimitSell" as never, "L" as never)).toThrow(
+      /Invalid OrderType/,
+    );
+    expect(market.getOrders()).toEqual({});
+  });
+
+  it("accepts the exact v3.0.1 strings and reports them back from getOrders", () => {
+    const market = createStockMarket(fixture({ shortsAvailable: true, orderBookAvailable: true }));
+
+    expect(market.placeOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(true);
+    expect(market.getOrders()).toEqual({
+      ECP: [{ shares: 10, price: 9.5, type: "Limit Buy Order", position: "L" }],
+    });
+    expect(market.cancelOrder("ECP", 10, 9.5, "Limit Buy Order", "L")).toBe(true);
+    expect(market.getOrders()).toEqual({});
+  });
+
+  it("rejects a fixture that claims an order book without shorts", () => {
+    // v3.0.1 gates the book on Source-File 8 Level 3, which implies Level 2
+    // (shorts). A fixture claiming a book without shorts is impossible and
+    // would let a test prove a state the game cannot produce.
+    expect(() =>
+      createStockMarket(fixture({ orderBookAvailable: true, shortsAvailable: false })),
+    ).toThrow(/orderBookAvailable requires shortsAvailable/);
   });
 });
 

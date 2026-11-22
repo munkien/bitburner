@@ -13,11 +13,22 @@
 /** Access ladder: WSE account -> TIX API -> 4S TIX API (forecasts). */
 export type AccessTier = "none" | "wse" | "tix" | "4s";
 
-/** v3.0.1 `OrderType`. */
-export type OrderType = "LimitBuy" | "LimitSell" | "StopBuy" | "StopSell";
+/**
+ * v3.0.1 script-visible `OrderType` values.
+ *
+ * These are the exact strings `ns.stock.placeOrder`/`cancelOrder` accept and
+ * `getOrders()` reports (`src/StockMarket/Enums.ts`); the internal enum member
+ * names (`LimitBuy`, ...) are not accepted by the game's enum helper.
+ */
+export type OrderType =
+  "Limit Buy Order" | "Limit Sell Order" | "Stop Buy Order" | "Stop Sell Order";
 
-/** v3.0.1 `PositionType`. */
-export type PositionType = "Long" | "Short";
+/**
+ * v3.0.1 script-visible `PositionType` values (`L` long, `S` short). The
+ * internal enum member names are `Long`/`Short`, but the API only accepts the
+ * one-character values.
+ */
+export type PositionType = "L" | "S";
 
 /** The tick-local quote for one symbol. `forecast`/`volatility` need 4S TIX API. */
 export interface StockQuote {
@@ -46,8 +57,8 @@ export interface OpenOrder {
   readonly symbol: string;
   readonly shares: number;
   readonly price: number;
-  readonly type: "LimitBuy" | "LimitSell";
-  readonly position: "Long" | "Short";
+  readonly type: "Limit Buy Order" | "Limit Sell Order";
+  readonly position: PositionType;
   readonly submittedAt: number;
 }
 
@@ -115,6 +126,12 @@ export type StockAction =
       readonly shares: number;
       /** Maker entry price when the order book is available; null means market. */
       readonly limitPrice: number | null;
+      /**
+       * The capFraction the strategy applied to size this entry (1 when the
+       * symbol is the only viable one). Carried so the executor's C3 line logs
+       * the applied cap, never the configured `maxFraction` ceiling.
+       */
+      readonly capFraction: number;
     }
   | {
       readonly kind: "exitLong" | "exitShort";
@@ -191,6 +208,13 @@ export interface StockDecision {
 export interface StocksLedger {
   readonly shortsDisabled?: { readonly reason: string; readonly at: number };
   readonly orderBookDisabled?: { readonly reason: string; readonly at: number };
+  /**
+   * When the first `buyShort` of this run succeeded. Until it is set, a short
+   * entry is always executed as a market `buyShort` probe; only after that may
+   * a short entry use the maker limit path. A refusal sets `shortsDisabled`
+   * instead, so the capability is probed exactly once.
+   */
+  readonly shortsProbedAt?: number;
   readonly portfolio?: {
     /** cash + position value at the first evaluation with TIX access. */
     readonly startValue: number;
