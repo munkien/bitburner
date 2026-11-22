@@ -1,0 +1,7 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "unit+integration+sim+prop suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 44 passed (44)\nTests 368 passed (368)\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "property tests", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4)\nTests 9 passed (9)\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "simulation tests", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 2 passed (2)\nTests 5 passed (5)\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "acceptance tests", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 1 passed (1)\nTests 11 passed (11)\nDuration 36.51s\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint .\nEXIT:0", "recorded_by": "suite_invariants_critic"}
+{"check": "format check", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!\nEXIT:0", "recorded_by": "suite_invariants_critic"}
