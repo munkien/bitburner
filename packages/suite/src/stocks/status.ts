@@ -21,12 +21,17 @@ function finite(value: number): number {
  * open-position count (and its unrealized P&L); successful entries add a
  * position. The P&L total is realized P&L from the ledger plus the marked value
  * of positions that remain open.
+ *
+ * `reason` is the latest decision's explanation (`StockDecision.reason`). It is
+ * optional so the status feed stays absent-rather-than-empty before the first
+ * evaluation and whenever a decision carried no reason.
  */
 export function stockStatusSummary(
   observation: StockObservation,
   ledgerInput: StocksLedger | undefined,
   executed: readonly StockExecutedAction[] = [],
   access: AccessTier = observation.access,
+  reason?: string,
 ): StocksStatus {
   // A partial durable ledger is legal (spec § 6); normalise before reading the
   // defaulted collections so a ledger holding only a fallback flag cannot make
@@ -95,5 +100,6 @@ export function stockStatusSummary(
     shortsDisabled: ledger.shortsDisabled !== undefined || observation.shortsDisabled,
     orderBookDisabled: ledger.orderBookDisabled !== undefined || observation.orderBookDisabled,
     tuning: Object.freeze(tuning),
+    ...(reason === undefined ? {} : { reason }),
   });
 }

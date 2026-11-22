@@ -282,6 +282,12 @@ export interface StocksStatus {
   readonly shortsDisabled: boolean;
   readonly orderBookDisabled: boolean;
   readonly tuning: Readonly<Record<string, { readonly edge: number; readonly threshold: number }>>;
+  /**
+   * Why the latest decision did (or did not) act, copied verbatim from
+   * `StockDecision.reason`. Absent — never an empty string — when the latest
+   * evaluation produced no reason (spec § 3.2).
+   */
+  readonly reason?: string;
 }
 
 /** An empty durable stock ledger: the module's state before it has ever run. */

@@ -16,7 +16,7 @@ import {
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
 import { stockStatusSummary } from "../stocks/status.ts";
 import { stocksLedgerOrEmpty } from "../stocks/types.ts";
-import type { StocksStatus } from "../stocks/types.ts";
+import type { AccessTier, StockDecision, StocksStatus } from "../stocks/types.ts";
 import type { Recorder, RecorderEntry, RunSummaryInput } from "./recorder.ts";
 import type {
   Action,
@@ -51,6 +51,13 @@ export interface TickContext {
    * Omitted (or undefined) means "act on this tick".
    */
   readonly lastStockActionAt?: number;
+  /**
+   * Loop-local copy of the latest `StockDecision.reason`. Threaded between
+   * ticks so the status feed keeps the last explanation even on ticks where the
+   * stocks module does not evaluate (`statusEveryTicks` cadence, stock-update
+   * gating). Omitted before the first evaluation.
+   */
+  readonly stockReason?: string;
 }
 
 export interface TickResult {
@@ -66,6 +73,21 @@ export interface TickResult {
    * `lastStockActionAt` on the next call.
    */
   readonly stockActionAt?: number;
+  /**
+   * The latest stock decision reason after this tick, absent when no evaluation
+   * has produced one. Feed it back as `stockReason` to keep the status feed
+   * populated between stock updates.
+   */
+  readonly stockReason?: string;
+}
+
+/**
+ * The one line emitted per stock evaluation (spec § 3.2). `actions` is the
+ * planned action count and `reason` may be empty; the empty string is rendered
+ * explicitly so `access`/`actions`/`reason` stay parseable by position.
+ */
+export function stocksDecisionLine(access: AccessTier, decision: StockDecision): string {
+  return `stocks: decision access=${access} actions=${decision.actions.length} reason=${decision.reason ?? ""}`;
 }
 
 /**
@@ -180,6 +202,14 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   const decision = decide(observation, context.config, context.ledger, {
     stocksActionDue: stockActed,
   });
+  // Exactly one decision line per stock evaluation, never per 1 s tick: the
+  // decision exists only on ticks where the action set is due. `print` reaches
+  // the same log `tail main.ts` shows.
+  let stockReason = context.stockReason;
+  if (decision.stocks !== undefined) {
+    stockReason = decision.stocks.reason;
+    context.ns.print(stocksDecisionLine(observation.stocks?.access ?? "none", decision.stocks));
+  }
   const execution = await context.executor.execute(decision, {
     observation,
     ledger: context.ledger,
@@ -203,6 +233,8 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   }
   // The stocks feed is written on its configured cadence. It reflects the
   // ledger after this tick's execution and the positions/actions observed in it.
+  // The reason is the loop-local latest one, so a cadence tick between
+  // evaluations still explains the last decision.
   const stocksCadence = Math.max(1, Math.floor(context.config.stocks.statusEveryTicks));
   const stockStatus =
     observation.stocks !== undefined && context.tick % stocksCadence === 0
@@ -211,6 +243,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
           stocksLedgerOrEmpty(execution.ledger.stocks),
           execution.stocks?.executed ?? [],
           execution.stockAccess ?? observation.stocks.access,
+          stockReason,
         )
       : undefined;
   const status = buildStatus(
@@ -255,6 +288,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     results: execution.results,
     events,
     ...(stockActed && observation.stocks !== undefined ? { stockActionAt: context.now } : {}),
+    ...(stockReason === undefined ? {} : { stockReason }),
   };
 }
 
@@ -453,6 +487,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   const recorder = options.recorder;
   let previous: PreviousTick | undefined;
   let lastStockActionAt: number | undefined;
+  let lastStockReason: string | undefined;
   let tick = 0;
   let peakIncomePerSec = 0;
   let snapshot = {
@@ -526,10 +561,15 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         executor,
         ...(previous === undefined ? {} : { previous }),
         ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
+        ...(lastStockReason === undefined ? {} : { stockReason: lastStockReason }),
       });
       ledger = result.ledger;
       finalDecision = result.decision;
       lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
+      // A new evaluation may clear the reason (undefined) as well as replace it.
+      if (result.decision.stocks !== undefined) {
+        lastStockReason = result.decision.stocks.reason;
+      }
       status = { ...result.status, runState: "running" };
       peakIncomePerSec = Math.max(peakIncomePerSec, status.incomePerSec);
       snapshot = {

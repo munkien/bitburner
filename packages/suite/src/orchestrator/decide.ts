@@ -24,6 +24,7 @@ import type {
   ServerObservation,
 } from "./types.ts";
 import type { Ledger } from "./types.ts";
+import type { StockDecision } from "../stocks/types.ts";
 
 type Thresholds = Readonly<Record<string, number | string | boolean>>;
 
@@ -544,11 +545,27 @@ function withStocks(
     return decision;
   }
   const stocks = stocksLedgerOrEmpty(ledger.stocks);
-  const stockDecision = decideStocks(stockObservation, config, stocks, {
-    ...(isBitnodeComplete(ledger) ? { bitnodeComplete: true } : {}),
-  });
-  const access = nextAccessPurchase(stockObservation, config, stocks);
-  return Object.freeze({ ...decision, stocks: stockDecision, access });
+  try {
+    const stockDecision = decideStocks(stockObservation, config, stocks, {
+      ...(isBitnodeComplete(ledger) ? { bitnodeComplete: true } : {}),
+    });
+    const access = nextAccessPurchase(stockObservation, config, stocks);
+    return Object.freeze({ ...decision, stocks: stockDecision, access });
+  } catch (error) {
+    // A thrown evaluation must not wedge the tick (spec § 3.2). Synthesize the
+    // same decision shape a normal "nothing to do" evaluation produces, with the
+    // failure text as the reason the loop logs and persists. No access plan is
+    // emitted on a failed evaluation: buying a tier against unknown state would
+    // be an irreversible action taken blind.
+    const message = error instanceof Error ? error.message : String(error);
+    const failed: StockDecision = Object.freeze({
+      actions: Object.freeze([]),
+      halt: "none",
+      reason: `evaluation failed: ${message}`,
+      tuning: stocks.tuning,
+    });
+    return Object.freeze({ ...decision, stocks: failed, access: null });
+  }
 }
 
 /**
