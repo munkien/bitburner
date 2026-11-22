@@ -583,9 +583,11 @@ function launchGrowPrep(
       if (totalRam > freeRam + CEIL_EPSILON) {
         continue;
       }
-      // Weaken is slower than grow; delaying the grow makes the weaken land
-      // `safetyMarginMs` after the grow finishes.
-      const growDelay = Math.max(0, weakenTime - growTime + config.batching.safetyMarginMs);
+      // Weaken is slower than grow, so the grow must be delayed until it would
+      // finish `safetyMarginMs` BEFORE the weaken: the weaken then cleans the
+      // security the grow added. `finish = delay + duration`, so the delay is
+      // the weaken's finish time minus the grow duration and the margin.
+      const growDelay = Math.max(0, weakenTime - growTime - config.batching.safetyMarginMs);
       const growPid = ns.exec(
         GROW_WORKER,
         candidate.hostname,

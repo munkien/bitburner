@@ -206,7 +206,7 @@ describe("fake NS: implemented behaviour", () => {
     ).toBe(true);
   });
 
-  it("a prestige install resets membership, invitations, rep, roots, Tor, programs and home RAM", () => {
+  it("a prestige install resets membership, invitations, rep, roots, Tor and programs, and keeps home RAM", () => {
     const fake = setup();
     fake.mutate.setMoney(1e9);
     fake.mutate.setHacking(975);
@@ -241,7 +241,12 @@ describe("fake NS: implemented behaviour", () => {
     expect(after.servers.find((server) => server.hostname === "CSEC")?.openPorts).toEqual([]);
     expect(after.torOwned).toBe(false);
     expect(fake.fs.exists("FTPCrack.exe")).toBe(false);
-    expect(fake.ns.getServerMaxRam("home")).toBe(4);
+    // v3.0.1 `prestigeHomeComputer` clears programs/scripts/ramUsed but keeps
+    // maxRam and cores: upgraded home RAM survives an augmentation install and
+    // therefore cannot be re-bought every cycle.
+    expect(fake.ns.getServerMaxRam("home")).toBe(8);
+    expect(fake.ns.getServerMaxRam("home")).toBeGreaterThan(4);
+    expect(after.procs).toEqual([]);
   });
 
   it("accrues faction rep at the v3.0.1 rate of hacking/975 per 200 ms cycle", async () => {
@@ -260,6 +265,49 @@ describe("fake NS: implemented behaviour", () => {
     await clock.advance(1000);
     // 10 cycles at hacking/975 per cycle = 10/s at level 975.
     expect(ns.singularity.getFactionRep("CyberSec")).toBeCloseTo(10, 12);
+  });
+});
+
+describe("fake NS: singularity destruction refusals leave the game boundary untouched", () => {
+  function daemonState(
+    inspect: () => { servers: { hostname: string; backdoorInstalled: boolean }[] },
+  ) {
+    return inspect().servers.find((server) => server.hostname === "w0r1d_d43m0n");
+  }
+
+  it("refuses without The Red Pill installed", async () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setHacking(3_000);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
+
+    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+
+    expect(inspect().bitNodeFinished).toBe(false);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
+  });
+
+  it("refuses below the hacking floor even with the Red Pill", async () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setInstalled(["The Red Pill"]);
+    mutate.setHacking(2_999);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
+
+    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+
+    expect(inspect().bitNodeFinished).toBe(false);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
+  });
+
+  it("refuses when the target lacks admin rights even at the level floor", async () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setInstalled(["The Red Pill"]);
+    mutate.setHacking(3_000);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: false });
+
+    await expect(ns.singularity.destroyW0r1dD43mN(2)).resolves.toBe(false);
+
+    expect(inspect().bitNodeFinished).toBe(false);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(false);
   });
 });
 

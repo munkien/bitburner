@@ -93,6 +93,63 @@ describe("world daemon destruction", () => {
     expect(destroyedCalls(fake)).toBe(0);
   });
 
+  it("refuses when singularity returns true but the game did not mark the target backdoored", async () => {
+    const fake = sf4Fake();
+    prepare(fake);
+    let singularityCalls = 0;
+    // Return `true` without touching the server: a boolean from the API is not
+    // proof the game recorded the destruction, so the post-call re-read must
+    // refuse and the executor must not write completion.
+    const stubNs = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "singularity") {
+          const singularity = Reflect.get(target, prop, receiver) as NsPort["singularity"];
+          return {
+            ...singularity,
+            destroyW0r1dD43mN: async (): Promise<boolean> => {
+              singularityCalls += 1;
+              return true;
+            },
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as NsPort;
+
+    const outcome = await destroyWorldDaemon(WORLD_DAEMON, {
+      ns: stubNs,
+      observation: observe(fake.ns),
+      now: 1_000,
+    });
+
+    expect(outcome.destroyed).toBe(false);
+    expect(outcome.reason).toMatch(/not marked backdoored/);
+    expect(singularityCalls).toBe(1);
+    expect(
+      fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON)?.backdoorInstalled,
+    ).toBe(false);
+    expect(fake.inspect().bitNodeFinished).toBe(false);
+  });
+
+  it("refuses when a rooted scan path exists but the target lacks admin rights", async () => {
+    const fake = sf4Fake();
+    prepare(fake);
+    // The path itself is rooted, so the refusal must come from the target's
+    // admin-rights gate, not from path discovery.
+    expect(findPath(fake.ns, WORLD_DAEMON)).not.toBeNull();
+    fake.mutate.setServer(WORLD_DAEMON, { hasAdminRights: false });
+
+    const outcome = await destroyWorldDaemon(WORLD_DAEMON, context(fake));
+
+    expect(outcome.destroyed).toBe(false);
+    expect(outcome.reason).toMatch(/admin rights/);
+    expect(destroyedCalls(fake)).toBe(0);
+    expect(fake.inspect().bitNodeFinished).toBe(false);
+    expect(
+      fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON)?.backdoorInstalled,
+    ).toBe(false);
+  });
+
   it("fails loudly when Source-File 4 is missing in a fresh BN1", async () => {
     const fake = createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
     prepare(fake);

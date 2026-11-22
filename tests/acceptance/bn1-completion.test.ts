@@ -71,6 +71,13 @@ describe("BN1 headless milestone acceptance", () => {
     );
     expect(redPill?.installedAt).not.toBeUndefined();
     expect(redPill?.installedAt).not.toBeNull();
+
+    // Home RAM upgrades survive a prestige install (v3.0.1
+    // `prestigeHomeComputer` keeps maxRam), so the configured cap is a total
+    // cap rather than a per-cycle allowance. The old reset re-bought RAM 45
+    // times against a cap of 5.
+    expect(result.homeRamPurchases).toBeGreaterThan(0);
+    expect(result.homeRamPurchases).toBeLessThanOrEqual(result.config.spending.homeRam.cap);
   });
 
   // Scenario 3
@@ -195,6 +202,10 @@ describe("BN1 headless milestone acceptance", () => {
     });
 
     expect(result.finalPhase).toBe("redpill");
+    // The phase is parked, not merely idle: the final decision says so.
+    expect(result.parked).toBe(true);
+    expect(result.parkedReason).toMatch(/only 0\/30 augmentations are installed/i);
+    expect(result.parkedReason).toMatch(/refusing to advance/i);
     expect(result.events).not.toContainEqual(
       expect.objectContaining({ type: "worldDaemonDestroyed" }),
     );

@@ -5,6 +5,8 @@ import {
   createLedger,
   recordAugmentationPurchase,
 } from "../../packages/suite/src/orchestrator/ledger";
+import { observe } from "../../packages/suite/src/orchestrator/observe";
+import type { NsPort } from "../../packages/suite/src/orchestrator/ns";
 import type { Decision } from "../../packages/suite/src/orchestrator/types";
 import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
@@ -406,6 +408,58 @@ describe("orchestrator action executor", () => {
         { observation: makeObservation(), ledger: createLedger("run", 0), now: 1 },
       ),
     ).rejects.toThrow(/batch launcher/i);
+  });
+
+  it("does not complete or emit an event when the destruction boundary records no backdoor", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setHacking(3_000);
+    fake.mutate.setInstalled(["The Red Pill"]);
+    for (const server of fixture.servers) {
+      fake.mutate.setServer(server.hostname, { hasAdminRights: true });
+    }
+    let destroyCalls = 0;
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "singularity") {
+          const singularity = Reflect.get(target, prop, receiver) as NsPort["singularity"];
+          return {
+            ...singularity,
+            destroyW0r1dD43mN: async (): Promise<boolean> => {
+              destroyCalls += 1;
+              return true;
+            },
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as unknown as NsPort;
+    const executor = createActionExecutor(ns, { config: fixture.config });
+    const ledger = createLedger("run", 0);
+
+    const result = await executor.execute(
+      decision(
+        [{ type: "hackWorldDaemon", target: WORLD_DAEMON, reason: "gates met" }],
+        "worlddaemon",
+      ),
+      { observation: observe(fake.ns), ledger, now: 12_000 },
+    );
+
+    // The API said true, but the game's server object did not record it, so
+    // the guard must refuse: no completion ledger write and no event.
+    expect(destroyCalls).toBe(1);
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/not marked backdoored/);
+    expect(result.events).toEqual([]);
+    expect(result.ledger.bitnodes["1"]).toMatchObject({
+      status: "in_progress",
+      completedAt: null,
+    });
+    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
+      bitnodes: Record<string, { status: string; completedAt: number | null }>;
+    };
+    expect(onDisk.bitnodes["1"]?.status).toBe("in_progress");
+    expect(onDisk.bitnodes["1"]?.completedAt).toBeNull();
+    expect(fake.inspect().bitNodeFinished).toBe(false);
   });
 
   it("persists the ledger before destroying the world daemon and records completion", async () => {

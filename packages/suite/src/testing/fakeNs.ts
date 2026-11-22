@@ -738,10 +738,12 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       player.expHacking = calculateExp(startHacking, player.multipliers["hacking"] ?? N.one);
       player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
       procs.splice(N.zero);
-      // v3.0.1 prestigeAugmentation: home RAM, servers, faction membership,
-      // invitations, reputation, foreign root/open ports, Tor and programs all
-      // reset. Installed augmentations and their multipliers survive.
-      server(HOME).maxRam = fixture.config.spending.homeRam.baseRam;
+      // v3.0.1 prestigeAugmentation: running scripts, purchased servers,
+      // faction membership, invitations, reputation, foreign root/open ports,
+      // Tor and programs all reset. Installed augmentations, their multipliers
+      // and the home computer's maxRam/cores survive (`prestigeHomeComputer`
+      // clears programs/serversOnNetwork/ramUsed/messages only), so home RAM
+      // upgrades are a one-time purchase whose configured cap is a total cap.
       for (const f of factionState.values()) {
         f.rep = N.zero;
         f.invited = false;

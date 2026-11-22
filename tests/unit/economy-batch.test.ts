@@ -403,6 +403,86 @@ describe("economy proto-batcher launcher", () => {
     expect(fake.inspect().logs.join("\n")).toMatch(/safetyMarginMs=5000/);
   });
 
+  it("finishes hack before weaken1 before grow before weaken2, measured from the analyzer timings", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, clock: createClock(0), scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.mutate.setHacking(1_000);
+    // Full money and minimum security: no prep step, just the HWGW batch.
+    fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      makeConfig(),
+      { target: "n00dles", phase: "money", reason: "finish order" },
+      observation,
+    );
+    expect(outcome.launched).toBe(1);
+
+    const procs = fake.inspect().procs;
+    const durationOf = (filename: string): number => {
+      switch (filename) {
+        case HACK_WORKER:
+          return fake.ns.getHackTime("n00dles");
+        case GROW_WORKER:
+          return fake.ns.getGrowTime("n00dles");
+        case WEAKEN_WORKER:
+          return fake.ns.getWeakenTime("n00dles");
+        default:
+          throw new Error(`unexpected worker ${filename}`);
+      }
+    };
+    const finishTimes = procs.map((proc) => (proc.args[1] as number) + durationOf(proc.filename));
+    const [hackFinish, weaken1Finish, growFinish, weaken2Finish] = finishTimes;
+    const margin = makeConfig().batching.safetyMarginMs;
+    expect(hackFinish).toBeLessThan(weaken1Finish);
+    expect(weaken1Finish).toBeLessThan(growFinish);
+    expect(growFinish).toBeLessThan(weaken2Finish);
+    expect(weaken1Finish - hackFinish!).toBeCloseTo(margin, 6);
+    expect(growFinish - weaken1Finish!).toBeCloseTo(margin, 6);
+    expect(weaken2Finish - growFinish!).toBeCloseTo(margin, 6);
+  });
+
+  it("finishes the grow-prep grow before its weaken by the safety margin", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, clock: createClock(0), scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    // An empty target forces the production grow preparation.
+    fake.mutate.setServer("n00dles", { money: 0, security: 1 });
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+    const config = makeConfig({ targeting: { minMoneyRatio: 0.5, maxSecurityRatio: 0.7 } });
+
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      config,
+      { target: "n00dles", phase: "money", reason: "grow prep" },
+      observation,
+    );
+
+    expect(outcome.launched).toBe(1);
+    const procs = fake.inspect().procs;
+    expect(procs.map((proc) => proc.filename)).toEqual([GROW_WORKER, WEAKEN_WORKER]);
+    const growDelay = procs[0]!.args[1] as number;
+    const weakenDelay = procs[1]!.args[1] as number;
+    expect(weakenDelay).toBe(0);
+
+    const growFinish = growDelay + fake.ns.getGrowTime("n00dles");
+    const weakenFinish = weakenDelay + fake.ns.getWeakenTime("n00dles");
+    const margin = config.batching.safetyMarginMs;
+    // The grow must land before the weaken, which cleans the grow's security.
+    expect(growFinish).toBeLessThan(weakenFinish);
+    expect(weakenFinish - growFinish).toBeCloseTo(margin, 6);
+  });
+
   it("completes one HWGW batch and restores money and security", async () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;
