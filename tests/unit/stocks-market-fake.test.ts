@@ -161,18 +161,27 @@ describe("fake stock market: market orders", () => {
     expect(market.inspect().trades).toHaveLength(2);
   });
 
-  it("clips an oversized order to getMaxShares and charges only the clipped quantity", () => {
+  it("refuses an oversized long order instead of clipping it to getMaxShares", () => {
     const market = createStockMarket(loadStockFixture("thin-liquidity"));
     expect(market.getMaxShares("ECP")).toBe(100);
     expect(market.getSymbols()).toEqual(["ECP"]);
+    const start = market.inspect().money;
 
-    // The fixture asks 1000 shares; the market can supply 100.
-    expect(market.buyStock("ECP", 1_000)).toBe(10);
+    // The fixture asks 1000 shares; the market can supply 100, so v3.0.1
+    // refuses the whole order rather than filling part of it.
+    expect(market.buyStock("ECP", 1_000)).toBe(0);
+    expect(market.getPosition("ECP")).toEqual([0, 0, 0, 0]);
+    expect(market.inspect().money).toBe(start);
+    expect(market.inspect().trades).toEqual([]);
+
+    // Exactly the cap is accepted and charges one commission.
+    expect(market.buyStock("ECP", 100)).toBe(10);
     expect(market.getPosition("ECP")[0]).toBe(100);
-    expect(market.inspect().money).toBe(100_000_000_000 - 100 * 10 - COMMISSION);
+    expect(market.inspect().money).toBe(start - 100 * 10 - COMMISSION);
     // No capacity left: another order is refused, not silently over-filled.
     expect(market.buyStock("ECP", 1)).toBe(0);
     expect(market.getPosition("ECP")[0]).toBe(100);
+    expect(market.inspect().money).toBe(start - 100 * 10 - COMMISSION);
   });
 
   it("reports purchase cost and sale gain with the commission and maxShares cap", () => {
@@ -332,7 +341,7 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
     expect(market.inspect().money).toBeCloseTo(1_000_000_000 - 10 * 10.01 - COMMISSION, 6);
   });
 
-  it("does not fill a long LimitBuy one cent above the market", () => {
+  it("does not fill a long LimitBuy one cent below the market", () => {
     const market = tape([FLAT_TICK]);
 
     expect(market.placeOrder("ECP", 10, 9.99, "LimitBuy", "Long")).toBe(true);
@@ -363,7 +372,7 @@ describe("fake stock market: fill boundaries (v3.0.1 cross rules)", () => {
     expect(market.inspect().money).toBeCloseTo(1_000_000_000 - 10 * 9.99 - COMMISSION, 6);
   });
 
-  it("does not fill a short LimitBuy one cent below the market", () => {
+  it("does not fill a short LimitBuy one cent above the market", () => {
     const market = tape([FLAT_TICK]);
 
     expect(market.placeOrder("ECP", 10, 10.01, "LimitBuy", "Short")).toBe(true);
@@ -573,7 +582,7 @@ describe("fake stock market: constants and UI-only 4S data", () => {
 });
 
 describe("fake stock market: short capacity and funding", () => {
-  it("clips a short entry to getMaxShares and charges only the clipped quantity", () => {
+  it("refuses an oversized short entry instead of clipping it to getMaxShares", () => {
     const market = createStockMarket(
       fixture({
         balance: 1_000_000_000,
@@ -585,16 +594,25 @@ describe("fake stock market: short capacity and funding", () => {
         },
       }),
     );
+    const start = market.inspect().money;
 
-    expect(market.buyShort("ECP", 1_000)).toBe(9.99);
+    // 1000 > the market's 100-share cap: refused, not clipped.
+    expect(market.buyShort("ECP", 1_000)).toBe(0);
+    expect(market.getPosition("ECP")).toEqual([0, 0, 0, 0]);
+    expect(market.inspect().money).toBe(start);
+    expect(market.inspect().trades).toEqual([]);
+
+    // Exactly the cap is accepted and charges one commission.
+    expect(market.buyShort("ECP", 100)).toBe(9.99);
     expect(market.getPosition("ECP")[2]).toBe(100);
-    expect(market.inspect().money).toBeCloseTo(1_000_000_000 - 100 * 9.99 - COMMISSION, 6);
+    expect(market.inspect().money).toBeCloseTo(start - 100 * 9.99 - COMMISSION, 6);
     expect(market.inspect().trades).toHaveLength(1);
     expect(market.inspect().trades[0]).toMatchObject({ side: "short", shares: 100 });
 
     // Capacity is exhausted, so a second short is refused rather than over-filled.
     expect(market.buyShort("ECP", 1)).toBe(0);
     expect(market.getPosition("ECP")[2]).toBe(100);
+    expect(market.inspect().money).toBeCloseTo(start - 100 * 9.99 - COMMISSION, 6);
   });
 
   it("shares the maxShares capacity between long and short positions", () => {
@@ -611,10 +629,16 @@ describe("fake stock market: short capacity and funding", () => {
     );
 
     expect(market.buyStock("ECP", 60)).toBe(10.01);
-    // 60 long shares leave 40 of the 100-share cap for a short.
-    expect(market.buyShort("ECP", 1_000)).toBe(9.99);
+    // 60 long shares leave 40 of the 100-share cap: a 1000-share short is refused.
+    expect(market.buyShort("ECP", 1_000)).toBe(0);
+    let [longShares, , shortShares] = market.getPosition("ECP");
+    expect(longShares).toBe(60);
+    expect(shortShares).toBe(0);
+    expect(market.inspect().money).toBeCloseTo(1_000_000_000 - 60 * 10.01 - COMMISSION, 6);
 
-    const [longShares, , shortShares] = market.getPosition("ECP");
+    // Exactly the remaining 40 shares are accepted.
+    expect(market.buyShort("ECP", 40)).toBe(9.99);
+    [longShares, , shortShares] = market.getPosition("ECP");
     expect(longShares).toBe(60);
     expect(shortShares).toBe(40);
     expect(longShares + shortShares).toBe(100);
@@ -624,11 +648,15 @@ describe("fake stock market: short capacity and funding", () => {
       6,
     );
 
-    // Both sides are now at capacity.
-    expect(market.buyStock("ECP", 1)).toBe(0);
-    expect(market.buyShort("ECP", 1)).toBe(0);
+    // Both sides are now at capacity: 41 more on either side is refused.
+    expect(market.buyStock("ECP", 41)).toBe(0);
+    expect(market.buyShort("ECP", 41)).toBe(0);
     expect(market.getPosition("ECP")[0]).toBe(60);
     expect(market.getPosition("ECP")[2]).toBe(40);
+    expect(market.inspect().money).toBeCloseTo(
+      1_000_000_000 - 60 * 10.01 - COMMISSION - 40 * 9.99 - COMMISSION,
+      6,
+    );
   });
 
   it("refuses a long market order the wallet cannot fund and leaves the position empty", () => {

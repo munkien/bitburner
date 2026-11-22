@@ -7,8 +7,9 @@
  *
  * - access ladder WSE -> TIX -> 4S TIX API with the real costs and refusals,
  * - market orders with the $100k commission deducted exactly once,
- * - `getMaxShares` clipping (the strategy still sizes before ordering; the fake
- *   clips so a too-large request is observable rather than silently dropped),
+ * - `maxShares` refusal (v3.0.1 refuses a purchase that would exceed the cap;
+ *   the fake refuses too, so an oversized order is observable instead of
+ *   silently clipped — sizing to remaining capacity is the strategy's job),
  * - shorts gated on BitNode-8 / Source-File 8 L2,
  * - order book gated on BitNode-8 / Source-File 8 L3,
  * - limit/stop fill conditions exactly as `processOrders` implements them; a
@@ -277,10 +278,10 @@ export function createStockMarket(
   const volatilityOf = (tick: StockTick): number => tick.volatility ?? N.stockDefaultVolatility;
 
   /**
-   * Shares still buyable on either side. The game's own check is
-   * `shares + long + short <= maxShares`; the harness clips to that capacity so
-   * an oversized order is observable as a clipped position instead of a
-   * silent no-op (the strategy's job is to size first).
+   * Shares still buyable on either side. v3.0.1 refuses a purchase when
+   * `shares + playerShares + playerShortShares > maxShares`; the fake refuses
+   * too rather than clipping, so an oversized order is observable (the
+   * strategy's job is to size to the remaining capacity).
    */
   const capacityOf = (state: SymbolState): number =>
     Math.max(N.zero, tickOf(state).maxShares - state.longShares - state.shortShares);
@@ -306,8 +307,12 @@ export function createStockMarket(
 
   const buyLong = (state: SymbolState, requested: number): number => {
     const tick = tickOf(state);
-    const shares = Math.min(Math.round(requested), capacityOf(state));
+    const shares = Math.round(requested);
     if (!Number.isFinite(shares) || shares <= N.zero) {
+      return N.zero;
+    }
+    // v3.0.1 refuses (does not clip) when long + short + requested > maxShares.
+    if (shares > capacityOf(state)) {
       return N.zero;
     }
     const total = shares * tick.ask + STOCK_CONSTANTS.StockMarketCommission;
@@ -344,8 +349,12 @@ export function createStockMarket(
 
   const buyShortPosition = (state: SymbolState, requested: number): number => {
     const tick = tickOf(state);
-    const shares = Math.min(Math.round(requested), capacityOf(state));
+    const shares = Math.round(requested);
     if (!Number.isFinite(shares) || shares <= N.zero) {
+      return N.zero;
+    }
+    // v3.0.1 refuses (does not clip) when long + short + requested > maxShares.
+    if (shares > capacityOf(state)) {
       return N.zero;
     }
     const total = shares * tick.bid + STOCK_CONSTANTS.StockMarketCommission;
