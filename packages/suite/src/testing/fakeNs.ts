@@ -3,6 +3,8 @@ import { createFileSystem, type HomeFileSystem } from "./fileSystem.ts";
 import type { Bn1Fixture } from "./fixtures.ts";
 import { calculateExp, calculateHackingExpGain, calculateSkill } from "./gameRules.ts";
 import { N } from "./numbers.ts";
+import { createStockMarket, type StockMarket } from "./stockMarket.ts";
+import type { StockPort } from "../stocks/types.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -131,6 +133,24 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     expHacking: calculateExp(startHacking, fixture.player.multipliers["hacking"] ?? N.one),
     multipliers: { ...fixture.player.multipliers },
   };
+
+  /*
+   * The stock market shares the player's wallet, exactly like the game: a
+   * trade moves `getPlayer().money`. The fixture supplies the market series
+   * and its capability gates (BN8/SF8 shorts and order book). BN1 fixtures
+   * attach a no-access market, so stocks stay a clean no-op there.
+   */
+  const stock = createStockMarket(fixture.stock, {
+    wallet: {
+      money: () => player.money,
+      lose: (amount) => {
+        player.money -= amount;
+      },
+      gain: (amount) => {
+        player.money += amount;
+      },
+    },
+  });
 
   const servers = new Map<string, ServerState>();
   const addServer = (s: Omit<ServerState, "files" | "openPorts" | "backdoorInstalled">): void => {
@@ -874,7 +894,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     getRamLimit: (): number => N.cloudRamLimit,
   };
 
-  return { methods, singularity, cloud, mutate, inspect, clock, fs, calls };
+  return { methods, singularity, cloud, stock, mutate, inspect, clock, fs, calls };
 }
 
 export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
@@ -882,6 +902,7 @@ export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
   cloud: ReturnType<typeof createMethods>["cloud"];
+  stock: StockPort;
   args: readonly unknown[];
 };
 
@@ -895,6 +916,8 @@ export interface FakeNsHandle {
   /** Test-only state setters (the game's own progression, which the fake does not simulate). */
   mutate: ReturnType<typeof createMethods>["mutate"];
   inspect: ReturnType<typeof createMethods>["inspect"];
+  /** The deterministic market behind `ns.stock`; inspect or advance it directly. */
+  stock: StockMarket;
 }
 
 /** Probed by promise resolution and test-runner pretty-printers; not NS members. */
@@ -907,6 +930,7 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
   const namespaces: Record<string, Record<string, unknown>> = {
     singularity: parts.singularity as unknown as Record<string, unknown>,
     cloud: parts.cloud as unknown as Record<string, unknown>,
+    stock: parts.stock as unknown as Record<string, unknown>,
   };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));
@@ -971,5 +995,6 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     calls,
     mutate: parts.mutate,
     inspect: parts.inspect,
+    stock: parts.stock,
   };
 }

@@ -52,5 +52,14 @@
   "loopbackPort": 0,
   "jsonRpcVersion": "2.0",
   "loopbackHost": "127.0.0.1",
-  "cloudRamLimit": 1048576
+  "cloudRamLimit": 1048576,
+  "stockMsPerUpdate": 6000,
+  "stockMsPerUpdateMin": 4000,
+  "stockTicksPerCycle": 75,
+  "stockWseAccountCost": 200000000,
+  "stockTixApiCost": 5000000000,
+  "stockMarketData4SCost": 1000000000,
+  "stockMarketDataTixApi4SCost": 25000000000,
+  "stockCommission": 100000,
+  "stockDefaultVolatility": 0.02
 }

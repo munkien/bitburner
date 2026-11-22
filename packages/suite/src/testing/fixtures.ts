@@ -1,6 +1,38 @@
 import { DEFAULTS, deepMerge } from "bitburner4-config-schema";
 import type { Config } from "../config/types.ts";
+import type { StockFixture } from "./stockMarket.ts";
 import bn1 from "./data/bn1.json";
+import crash from "./data/stocks/crash.json";
+import flat from "./data/stocks/flat.json";
+import rallyFive from "./data/stocks/rally-five.json";
+import rallyOne from "./data/stocks/rally-one.json";
+import shortRefusing from "./data/stocks/short-refusing.json";
+import thinLiquidity from "./data/stocks/thin-liquidity.json";
+
+const STOCK_FIXTURES = {
+  crash,
+  flat,
+  "rally-five": rallyFive,
+  "rally-one": rallyOne,
+  "short-refusing": shortRefusing,
+  "thin-liquidity": thinLiquidity,
+} as const;
+
+export type StockFixtureName = keyof typeof STOCK_FIXTURES;
+
+/**
+ * Loads a fresh deep copy of a stock fixture. Two loads are deep-equal and
+ * share no references, so a test may advance or trade its copy freely.
+ *
+ * The JSON files describe a market scenario (rally, crash, flat, thin
+ * liquidity, short refusal), never the implementation's expected output.
+ */
+export function loadStockFixture(name: string): StockFixture {
+  if (!Object.hasOwn(STOCK_FIXTURES, name)) {
+    throw new Error(`Unknown stock fixture: ${String(name)}`);
+  }
+  return structuredClone(STOCK_FIXTURES[name as StockFixtureName]) as unknown as StockFixture;
+}
 
 export type FixtureKind = "fresh" | "sf4" | "fuzzedBalance" | "crashLoop";
 
@@ -95,6 +127,13 @@ export interface Bn1Fixture {
   factions: FixtureFaction[];
   augmentations: FixtureAugmentation[];
   unresolved: FixtureUnresolved[];
+  /**
+   * The stock market this BN1 save starts on. BN1 has no WSE account, so the
+   * market is a flat, no-access fixture: the stocks module is a clean no-op
+   * until the access ladder is bought. The prices are deterministic so a
+   * resumed session does not need a second fixture.
+   */
+  stock: StockFixture;
 }
 
 interface KindOverlay {
@@ -138,5 +177,12 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
     factions: base.factions,
     augmentations: base.augmentations,
     unresolved: base.unresolved,
+    stock: {
+      ...loadStockFixture("flat"),
+      name: "bn1",
+      description:
+        "Fresh BN1 save: no WSE account, so no market access. Flat, deterministic prices in case a run buys access.",
+      access: "none",
+    },
   };
 }

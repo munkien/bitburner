@@ -1,0 +1,228 @@
+/**
+ * Stock-market types for the A9 module.
+ *
+ * These types are the contract between the observation layer, the pure
+ * strategy, and the executor. Nothing here touches the game: the `StockPort`
+ * interface is the only stock surface the orchestrator may use, and both the
+ * real `ns.stock` namespace and the deterministic fake satisfy it.
+ *
+ * Field names mirror the v3.0.1 API (`source-verified` in
+ * `.tenet/runs/2026-11-22-stocks/research/stock-api-v3.md`).
+ */
+
+/** Access ladder: WSE account -> TIX API -> 4S TIX API (forecasts). */
+export type AccessTier = "none" | "wse" | "tix" | "4s";
+
+/** v3.0.1 `OrderType`. */
+export type OrderType = "LimitBuy" | "LimitSell" | "StopBuy" | "StopSell";
+
+/** v3.0.1 `PositionType`. */
+export type PositionType = "Long" | "Short";
+
+/** The tick-local quote for one symbol. `forecast`/`volatility` need 4S TIX API. */
+export interface StockQuote {
+  readonly symbol: string;
+  readonly price: number;
+  readonly ask: number;
+  readonly bid: number;
+  readonly maxShares: number;
+  /** null without 4S TIX API: the module must never trade blind. */
+  readonly forecast: number | null;
+  /** null without 4S TIX API. Recorded and logged; it does not gate entries. */
+  readonly volatility: number | null;
+}
+
+/** `getPosition` unpacked; avg prices are the game's cost basis per share. */
+export interface StockPosition {
+  readonly symbol: string;
+  readonly longShares: number;
+  readonly longAvgPrice: number;
+  readonly shortShares: number;
+  readonly shortAvgPrice: number;
+}
+
+/** One of our order-book submissions, with the timestamp `getOrders` lacks. */
+export interface OpenOrder {
+  readonly symbol: string;
+  readonly shares: number;
+  readonly price: number;
+  readonly type: "LimitBuy" | "LimitSell";
+  readonly position: "Long" | "Short";
+  readonly submittedAt: number;
+}
+
+/** The exact shape v3.0.1 `getOrders()` reports (no id, no timestamp). */
+export interface StockOrderRow {
+  readonly shares: number;
+  readonly price: number;
+  readonly type: OrderType;
+  readonly position: PositionType;
+}
+
+export type StockOrderBook = Readonly<Record<string, readonly StockOrderRow[]>>;
+
+/** One stock update, as observed through `ns.stock.*` only. */
+export interface StockObservation {
+  readonly now: number;
+  readonly access: AccessTier;
+  readonly costs: {
+    readonly wse: number;
+    readonly tix: number;
+    readonly fourS: number;
+  };
+  readonly quotes: readonly StockQuote[];
+  readonly positions: readonly StockPosition[];
+  /** Durable capability flag: shorts refused by this run's BitNode/SF8 level. */
+  readonly shortsDisabled: boolean;
+  /** Durable capability flag: the order book was refused by this run's gate. */
+  readonly orderBookDisabled: boolean;
+  /** Orders the game currently reports, reconciled against the ledger. */
+  readonly openOrders: readonly OpenOrder[];
+  /** e.g. `no TIX access (cost 5200000000, balance 1000)`. */
+  readonly reason?: string;
+}
+
+/** A pure description of one stock action. */
+export type StockAction =
+  | {
+      readonly kind: "enterLong" | "enterShort";
+      readonly symbol: string;
+      readonly shares: number;
+      /** Maker entry price when the order book is available; null means market. */
+      readonly limitPrice: number | null;
+    }
+  | {
+      readonly kind: "exitLong" | "exitShort";
+      readonly symbol: string;
+      readonly shares: number;
+      readonly reason: string;
+    }
+  | { readonly kind: "placeLimit"; readonly order: OpenOrder }
+  | { readonly kind: "cancelOrder"; readonly order: OpenOrder; readonly reason: string }
+  | { readonly kind: "buyAccess"; readonly tier: Exclude<AccessTier, "none"> };
+
+/** Persisted per-symbol auto-tune state. */
+export interface TuningState {
+  readonly edge: number;
+  readonly threshold: number;
+  readonly minFraction: number;
+  readonly samples: number;
+  readonly updatedAt: number;
+}
+
+export interface StockDecision {
+  readonly actions: readonly StockAction[];
+  readonly halt: "none" | "portfolio";
+  readonly reason?: string;
+  readonly tuning: Readonly<Record<string, TuningState>>;
+}
+
+/** Durable stock state under `ledger.stocks` (spec § 6). */
+export interface StocksLedger {
+  readonly shortsDisabled?: { readonly reason: string; readonly at: number };
+  readonly orderBookDisabled?: { readonly reason: string; readonly at: number };
+  readonly portfolio?: {
+    /** cash + position value at the first evaluation with TIX access. */
+    readonly startValue: number;
+    /** signed realized P&L since startValue was taken. */
+    readonly realizedPnl: number;
+    readonly haltedAt: number | null;
+  };
+  /** Our submissions, with the timestamp the game does not report. */
+  readonly openOrders?: readonly OpenOrder[];
+  readonly lastTradeAt?: number;
+  readonly tuning: Readonly<
+    Record<
+      string,
+      {
+        readonly edge: number;
+        readonly threshold: number;
+        readonly minFraction: number;
+        readonly samples: number;
+        readonly updatedAt: number;
+      }
+    >
+  >;
+}
+
+/** The v3.0.1 constants object exposed by `ns.stock.getConstants()`. */
+export interface StockConstants {
+  readonly msPerStockUpdate: number;
+  readonly msPerStockUpdateMin: number;
+  readonly TicksPerCycle: number;
+  readonly WseAccountCost: number;
+  readonly TixApiCost: number;
+  readonly MarketData4SCost: number;
+  readonly MarketDataTixApi4SCost: number;
+  readonly StockMarketCommission: number;
+}
+
+/** `getPosition` return tuple: long shares/avg, short shares/avg. */
+export type StockPositionTuple = readonly [
+  longShares: number,
+  longAvgPrice: number,
+  shortShares: number,
+  shortAvgPrice: number,
+];
+
+/**
+ * The narrow stock API surface. Only `observe.ts` reads it and only
+ * `execute.ts` writes trades; both reach it through `NsPort.stock`.
+ *
+ * Access gates are modelled exactly as the game enforces them:
+ * - TIX API: quotes, positions, market orders.
+ * - 4S TIX API: forecast and volatility.
+ * - BitNode-8 or Source-File 8 L2: shorts.
+ * - BitNode-8 or Source-File 8 L3: order book.
+ */
+export interface StockPort {
+  // Access ladder.
+  getConstants(): StockConstants;
+  hasWseAccount(): boolean;
+  hasTixApiAccess(): boolean;
+  /** UI-only 4S Market Data; the suite never trades on it. */
+  has4SData(): boolean;
+  has4SDataTixApi(): boolean;
+  purchaseWseAccount(): boolean;
+  purchaseTixApi(): boolean;
+  /** UI-only 4S Market Data; exposed so a test can prove it is never bought. */
+  purchase4SMarketData(): boolean;
+  purchase4SMarketDataTixApi(): boolean;
+
+  // Quotes and positions (TIX).
+  getSymbols(): string[];
+  getPrice(symbol: string): number;
+  getAskPrice(symbol: string): number;
+  getBidPrice(symbol: string): number;
+  getMaxShares(symbol: string): number;
+  getPurchaseCost(symbol: string, shares: number, position: PositionType): number;
+  getSaleGain(symbol: string, shares: number, position: PositionType): number;
+  getPosition(symbol: string): StockPositionTuple;
+
+  // Signals (4S TIX API).
+  getForecast(symbol: string): number;
+  getVolatility(symbol: string): number;
+
+  // Market orders (TIX). The returned number is the execution price, or 0 on refusal.
+  buyStock(symbol: string, shares: number): number;
+  sellStock(symbol: string, shares: number): number;
+  buyShort(symbol: string, shares: number): number;
+  sellShort(symbol: string, shares: number): number;
+
+  // Order book (TIX + BN8/SF8 L3).
+  placeOrder(
+    symbol: string,
+    shares: number,
+    price: number,
+    type: OrderType,
+    position: PositionType,
+  ): boolean;
+  cancelOrder(
+    symbol: string,
+    shares: number,
+    price: number,
+    type: OrderType,
+    position: PositionType,
+  ): boolean;
+  getOrders(): StockOrderBook;
+}

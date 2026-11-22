@@ -9,6 +9,8 @@
  * `ns.singularity.*`; there are no top-level equivalents.
  */
 
+import type { StockPort } from "../stocks/types.ts";
+
 export interface PlayerInfo {
   readonly money: number;
   readonly skills: { readonly hacking: number };
@@ -138,6 +140,11 @@ export interface NsPort {
 
   // The faction/augmentation namespace (v3.0.1).
   singularity: SingularityPort;
+
+  // The stock-market namespace (v3.0.1 `ns.stock`). The suite never touches
+  // another stock surface: `stocks/observe.ts` is the only reader and
+  // `stocks/execute.ts` the only writer. A module without access no-ops.
+  stock: StockPort;
 
   // Writes. Only act.ts may call these.
   nuke(host: string): boolean;
