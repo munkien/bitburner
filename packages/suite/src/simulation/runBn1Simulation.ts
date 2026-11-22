@@ -17,7 +17,12 @@ import {
 import { main as growWorker } from "../economy/workers/grow.ts";
 import { main as hackWorker } from "../economy/workers/hack.ts";
 import { main as weakenWorker } from "../economy/workers/weaken.ts";
-import { createFakeNs, type FakeNsHandle, type FakeProcess } from "../testing/fakeNs.ts";
+import {
+  createFakeNs,
+  type CallRecord,
+  type FakeNsHandle,
+  type FakeProcess,
+} from "../testing/fakeNs.ts";
 import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures.ts";
 import { N } from "../testing/numbers.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
@@ -32,7 +37,21 @@ import type { WatchdogSnapshot } from "../orchestrator/watchdog.ts";
  * Nothing here is a shortcut for the game: the fake NS implements the same
  * NsPort surface and throws on anything it does not model.
  */
+/**
+ * The fake game a simulation ran on. Passing `session` to a later run resumes
+ * on the same world — server money/security, the player, faction state and the
+ * home file system (including `/data/ledger.json`) all survive — instead of
+ * starting from a fresh fixture with an injected ledger. `calls` keeps
+ * accumulating across sessions, so call counts (not unique names) can prove a
+ * restart did not replay a purchase or an install.
+ */
+export interface SimulationSession {
+  readonly fake: FakeNsHandle;
+}
+
 export interface SimulationOptions {
+  /** Resume on a previous run's fake world. Fixture seed options are ignored. */
+  readonly session?: SimulationSession;
   readonly stopAfterTicks?: number;
   readonly stopAfterFirstInstall?: boolean;
   readonly resumeFrom?: Ledger;
@@ -72,6 +91,10 @@ export interface GameBoundary {
 
 export interface SimulationResult {
   readonly ledger: Ledger;
+  /** The fake world this run used; pass it back to resume in place. */
+  readonly session: SimulationSession;
+  /** Every NS call observed on this world, cumulative across resumed sessions. */
+  readonly calls: readonly CallRecord[];
   readonly status: Status;
   readonly events: readonly OrchestratorEvent[];
   readonly purchases: readonly PurchaseRecord[];
@@ -170,10 +193,8 @@ function recordingLauncher(
   };
 }
 
-export async function runBn1Simulation(
-  fixture: Bn1Fixture,
-  options: SimulationOptions = {},
-): Promise<SimulationResult> {
+/** Build a fresh fake world with the production worker scripts seeded on home. */
+function createSession(fixture: Bn1Fixture): SimulationSession {
   const scriptRam: Record<string, number> = {};
   for (const script of WORKER_SCRIPTS) {
     scriptRam[script] = N.workerRam;
@@ -186,17 +207,28 @@ export async function runBn1Simulation(
   for (const script of WORKER_SCRIPTS) {
     fake.fs.seed(script, `// ${script}`);
   }
-  if (options.installedAugmentations !== undefined) {
-    fake.mutate.setInstalled(options.installedAugmentations);
-  }
-  if (options.inviteDaedalus === true) {
-    fake.mutate.setFaction("Daedalus", { invited: true });
-  }
-  if (options.daedalusRep !== undefined) {
-    fake.mutate.setFaction("Daedalus", { rep: options.daedalusRep });
-  }
-  if (options.corruptLedger === true) {
-    fake.fs.seed(LEDGER_PATH, "this is not a ledger");
+  return { fake };
+}
+
+export async function runBn1Simulation(
+  fixture: Bn1Fixture,
+  options: SimulationOptions = {},
+): Promise<SimulationResult> {
+  const session = options.session ?? createSession(fixture);
+  const fake = session.fake;
+  if (options.session === undefined) {
+    if (options.installedAugmentations !== undefined) {
+      fake.mutate.setInstalled(options.installedAugmentations);
+    }
+    if (options.inviteDaedalus === true) {
+      fake.mutate.setFaction("Daedalus", { invited: true });
+    }
+    if (options.daedalusRep !== undefined) {
+      fake.mutate.setFaction("Daedalus", { rep: options.daedalusRep });
+    }
+    if (options.corruptLedger === true) {
+      fake.fs.seed(LEDGER_PATH, "this is not a ledger");
+    }
   }
 
   if (options.forceUnmockedCall !== undefined) {
@@ -280,6 +312,8 @@ export async function runBn1Simulation(
   const finalDecision = run.finalDecision;
   return {
     ledger: run.ledger,
+    session,
+    calls: fake.calls.map((call) => ({ method: call.method, args: [...call.args] })),
     status,
     events: run.events,
     purchases,

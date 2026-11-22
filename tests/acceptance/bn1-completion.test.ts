@@ -109,8 +109,9 @@ describe("BN1 headless milestone acceptance", () => {
   });
 
   // Scenario 5 / anti-scenario 5
-  it("survives an augmentation install without corrupting the ledger or double-buying", async () => {
-    const result = await runBn1Simulation(loadBn1Fixture("sf4"), {
+  it("survives an augmentation install without corrupting the ledger or double-installing", async () => {
+    const fixture = loadBn1Fixture("sf4");
+    const result = await runBn1Simulation(fixture, {
       stopAfterFirstInstall: true,
     });
 
@@ -121,6 +122,23 @@ describe("BN1 headless milestone acceptance", () => {
     expect(result.ledgerCorruptBackup).toBe(false);
     const names = result.ledger.augmentations.map((augmentation) => augmentation.name);
     expect(new Set(names).size).toBe(names.length);
+
+    // Count the game call, not ledger names: the ledger dedupes by construction,
+    // so only the call count can prove the install happened exactly once.
+    const installCalls = result.calls.filter(
+      (call) => call.method === "singularity.installAugmentations",
+    );
+    expect(installCalls).toHaveLength(1);
+    expect(result.events.filter((event) => event.type === "augmentationInstalled")).toHaveLength(1);
+
+    // The following tick runs on the same reset world: it must re-derive the
+    // money phase from game state and must not replay the install.
+    const next = await runBn1Simulation(fixture, { session: result.session, maxTicks: 2 });
+    expect(next.finalPhase).toBe("money");
+    expect(
+      next.calls.filter((call) => call.method === "singularity.installAugmentations"),
+    ).toHaveLength(1);
+    expect(next.ledgerCorrupt).toBe(false);
   });
 
   // Non-vacuous corruption proof: a seeded corrupt ledger is quarantined and
@@ -138,23 +156,57 @@ describe("BN1 headless milestone acceptance", () => {
   });
 
   // Scenario 6
-  it("resumes after a kill with no lost ledger data and no duplicate purchase", async () => {
-    const first = await runBn1Simulation(loadBn1Fixture("sf4"), { stopAfterTicks: 3_000 });
-    const second = await runBn1Simulation(loadBn1Fixture("sf4"), {
-      resumeFrom: first.ledger,
-      stopAfterTicks: 1_000,
-    });
-
-    // Two simulated game-days: the ledger already has install history, so the
-    // resume assertions are not vacuous.
+  it("resumes on the same world after a kill, keeps progressing, and never replays a call", async () => {
+    const fixture = loadBn1Fixture("sf4");
+    // First session: two simulated game-days, enough to install augmentations
+    // and reset the world once, then stop as if the process was killed.
+    const first = await runBn1Simulation(fixture, { stopAfterTicks: 3_000 });
     expect(first.ledger.augmentations.length).toBeGreaterThan(0);
+    expect(first.finalPhase).toBe("money");
+
+    // Resume on the SAME fake: server money/security, the player, faction
+    // state and `/data/ledger.json` are the ones the first session left behind.
+    const second = await runBn1Simulation(fixture, { session: first.session });
+
+    // The restart completes the chain, so phase progression is observable, not
+    // inferred from an injected ledger.
+    const phaseOrder = ["money", "rep", "augments", "redpill", "worlddaemon"];
+    expect(phaseOrder.indexOf(second.finalPhase)).toBeGreaterThan(
+      phaseOrder.indexOf(first.finalPhase),
+    );
+    expect(second.finalPhase).toBe("worlddaemon");
+    expect(second.ledger.bitnodes["1"].status).toBe("complete");
+    expect(second.ledger.bitnodes["1"].completedAt).not.toBeNull();
+
     expect(second.ledger.lastRunId).not.toBe(first.ledger.lastRunId);
     expect(second.ledger.bitnodes["1"].startedAt).toBe(first.ledger.bitnodes["1"].startedAt);
+    expect(second.ledgerCorrupt).toBe(false);
     const names = second.ledger.augmentations.map((augmentation) => augmentation.name);
     for (const augmentation of first.ledger.augmentations) {
       expect(names).toContain(augmentation.name);
     }
     expect(new Set(names).size).toBe(names.length);
+
+    // Count the game calls, not unique ledger names: a replayed purchase or
+    // install after the restart shows up as a duplicate call even though the
+    // ledger would still list each name once.
+    const purchaseCalls = second.calls
+      .filter((call) => call.method === "singularity.purchaseAugmentation")
+      .map((call) => String(call.args[1]));
+    for (const name of new Set(purchaseCalls)) {
+      expect(
+        purchaseCalls.filter((purchased) => purchased === name),
+        `${name} purchased more than once across the restart`,
+      ).toHaveLength(1);
+    }
+    const installCalls = second.calls.filter(
+      (call) => call.method === "singularity.installAugmentations",
+    );
+    const installEvents = [...first.events, ...second.events].filter(
+      (event) => event.type === "augmentationInstalled",
+    );
+    expect(installCalls.length).toBe(installEvents.length);
+    expect(installCalls.length).toBeGreaterThan(1);
   });
 
   // Scenario 7
