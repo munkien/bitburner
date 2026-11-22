@@ -1241,6 +1241,56 @@ describe("Requirement 5: suite sources never delete, escape /data, or open a net
     expect(scan.writeCallSites).toBe(2);
   });
 
+  // Regression: destructuring without a rename (`const { rm, write } = ns`)
+  // binds the element name as both key and local name. Only the renamed form
+  // (`const { rm: destroy } = ns`) was covered above, so the same-name branch
+  // in `collectAliases` could regress without any test noticing.
+  //
+  // Neither `rm` nor `deleteFile` is on the suite's `NsPort` (the suite only
+  // writes through `ns.write` and never deletes anything), but the scanner is
+  // deliberately syntactic: both spellings remain tracked member names because
+  // the real `NS` and Node's `fs` expose them, and an untyped cast could reach
+  // them. The scanner must therefore resolve the same-name binding anyway.
+  it("detects same-name destructured member calls", () => {
+    const sameName = `
+      function sabotage(ns: NS): void {
+        const { rm, write } = ns;
+        rm("/data/ledger.json");
+        write("/tmp/escape.json", "{}");
+      }
+    `;
+    const scan = scanSource("same-name-destructure.ts", sameName);
+    const deletions = scan.violations.filter((violation) => violation.kind === "deletion");
+    const writes = scan.violations.filter((violation) => violation.kind === "write");
+
+    expect(deletions).toHaveLength(1);
+    expect(deletions[0]?.detail).toContain("rm(...) via alias rm");
+    expect(writes).toHaveLength(1);
+    expect(writes[0]?.detail).toContain("/tmp/escape.json");
+    expect(scan.writeCallSites).toBe(1);
+
+    // The original probe form: `deleteFile` is the other deletion spelling the
+    // scanner tracks. It is absent from `NsPort`, yet a same-name binding of
+    // it must still be resolved (see the note above).
+    const probe = `
+      function sabotage(ns: NS): void {
+        const { deleteFile, write } = ns;
+        deleteFile("/data/ledger.json");
+        write("/tmp/probe.json", "{}");
+      }
+    `;
+    const probeScan = scanSource("same-name-deletefile.ts", probe);
+    const probeDeletions = probeScan.violations.filter(
+      (violation) => violation.kind === "deletion",
+    );
+    const probeWrites = probeScan.violations.filter((violation) => violation.kind === "write");
+
+    expect(probeDeletions).toHaveLength(1);
+    expect(probeDeletions[0]?.detail).toContain("deleteFile(...) via alias deleteFile");
+    expect(probeWrites).toHaveLength(1);
+    expect(probeWrites[0]?.detail).toContain("/tmp/probe.json");
+  });
+
   // Regression: network detection only knew `fetch` and `new Namespace.Name`
   // with a single identifier. `navigator.sendBeacon`, `new
   // globalThis.WebSocket`, bare `WebSocket(...)`, `XMLHttpRequest` and
