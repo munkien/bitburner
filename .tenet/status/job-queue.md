@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-22T17:35:30.436Z
+Updated: 2026-11-26T19:36:42.237Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -321,3 +321,6 @@ ERROR
 - [x] test_critic for 3baf7f46 — 4m 26s
 - [x] stocks_risk_critic for 3baf7f46 — 2m 24s
 - [x] market_fidelity_critic for 3baf7f46 — 4m 1s
+- [x] eval-mwxy44h5 — 13s
+- [x] eval-mwxy6nni — 15s
+- [x] eval-mwxybywr — 1m 48s
