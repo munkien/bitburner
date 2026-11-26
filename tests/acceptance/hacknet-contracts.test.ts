@@ -57,9 +57,9 @@ describe("Scenario 2: payback stops buying", () => {
     });
     expect(result.buys).toHaveLength(0);
     expect(result.writeCalls).toBe(0);
-    expect(result.printLogs.some((line) => /hold: no candidate with payback ≤ ?4h/.test(line))).toBe(
-      true,
-    );
+    expect(
+      result.printLogs.some((line) => /hold: no candidate with payback ≤ ?4h/.test(line)),
+    ).toBe(true);
   });
 });
 
@@ -99,11 +99,18 @@ describe("Scenario 4: Hacknet Servers and hashes", () => {
     const listOrder = result.listSpends.map((spend) => spend.upgrade);
     expect(listOrder.filter((name) => name === "Improve Studying")).toHaveLength(3);
     // Strict priority: no list-driven sell before the studying head is capped.
-    expect(listOrder.indexOf("Sell for Money")).toBeGreaterThan(listOrder.lastIndexOf("Improve Studying"));
+    expect(listOrder.indexOf("Sell for Money")).toBeGreaterThan(
+      listOrder.lastIndexOf("Improve Studying"),
+    );
   });
 
   it("makes zero hash calls in node mode", async () => {
-    const result = await runHacknetScenario({ mode: "nodes", money: 12_000_000, nodes: [], ticks: 3 });
+    const result = await runHacknetScenario({
+      mode: "nodes",
+      money: 12_000_000,
+      nodes: [],
+      ticks: 3,
+    });
     expect(result.hashCalls).toBe(0);
   });
 });
@@ -112,29 +119,55 @@ describe("Scenario 5: contracts solved", () => {
   it("solves known contracts on rooted and unrooted hosts in host/filename order", async () => {
     const result = await runContractsScenario({
       contracts: [
-        { host: "n00dles", file: "contract-1.cct", type: "Find Largest Prime Factor", rooted: true },
+        {
+          host: "n00dles",
+          file: "contract-1.cct",
+          type: "Find Largest Prime Factor",
+          rooted: true,
+        },
         { host: "foodnstuff", file: "contract-2.cct", type: "Spiralize Matrix", rooted: false },
         { host: "cloud-0", file: "contract-3.cct", type: "Square Root", rooted: true },
       ],
       cycles: 1,
     });
-    expect(result.attempts.map((attempt) => attempt.host)).toEqual(["cloud-0", "foodnstuff", "n00dles"]);
+    expect(result.attempts.map((attempt) => attempt.host)).toEqual([
+      "cloud-0",
+      "foodnstuff",
+      "n00dles",
+    ]);
     expect(result.attempts.every((attempt) => attempt.result !== "")).toBe(true);
-    expect(result.contractsFile.lastCycle).toMatchObject({ scanned: 3, attempted: 3, solved: 3, failed: 0 });
+    expect(result.contractsFile.lastCycle).toMatchObject({
+      scanned: 3,
+      attempted: 3,
+      solved: 3,
+      failed: 0,
+    });
     expect(result.printLogs.filter((line) => line.startsWith("contracts: solved"))).toHaveLength(3);
   });
 });
 
 describe("Scenario 6: worker launch", () => {
   it("launches contracts/worker.ts once when RAM allows, and logs when it does not", async () => {
-    const enough = await runContractsScenario({ contracts: [], homeFreeRam: 64, cycles: 2, viaMain: true });
-    expect(enough.execCalls.filter((call) => call.script === "contracts/worker.ts")).toHaveLength(1);
-
-    const short = await runContractsScenario({ contracts: [], homeFreeRam: 1, cycles: 1, viaMain: true });
-    expect(short.execCalls).toHaveLength(0);
-    expect(short.printLogs.some((line) => /contracts: not launched — need .+ GB, free .+ GB/.test(line))).toBe(
-      true,
+    const enough = await runContractsScenario({
+      contracts: [],
+      homeFreeRam: 64,
+      cycles: 2,
+      viaMain: true,
+    });
+    expect(enough.execCalls.filter((call) => call.script === "contracts/worker.ts")).toHaveLength(
+      1,
     );
+
+    const short = await runContractsScenario({
+      contracts: [],
+      homeFreeRam: 1,
+      cycles: 1,
+      viaMain: true,
+    });
+    expect(short.execCalls).toHaveLength(0);
+    expect(
+      short.printLogs.some((line) => /contracts: not launched — need .+ GB, free .+ GB/.test(line)),
+    ).toBe(true);
   });
 });
 
@@ -145,12 +178,23 @@ describe("Anti-scenarios", () => {
       cycles: 2,
     });
     expect(result.attempts).toHaveLength(0);
-    expect(result.contractsFile.skipped[0]).toMatchObject({ file: "x.cct", reason: "unknown type Totally New Type" });
+    expect(result.contractsFile.skipped[0]).toMatchObject({
+      file: "x.cct",
+      reason: "unknown type Totally New Type",
+    });
   });
 
   it("A4: a wrong answer is never re-attempted", async () => {
     const result = await runContractsScenario({
-      contracts: [{ host: "n00dles", file: "w.cct", type: "Square Root", rooted: true, forceWrongAnswer: true }],
+      contracts: [
+        {
+          host: "n00dles",
+          file: "w.cct",
+          type: "Square Root",
+          rooted: true,
+          forceWrongAnswer: true,
+        },
+      ],
       cycles: 3,
     });
     expect(result.attempts).toHaveLength(1);
@@ -158,7 +202,12 @@ describe("Anti-scenarios", () => {
   });
 
   it("A2: hacknet ignores the global $1t reserve and uses its own", async () => {
-    const result = await runHacknetScenario({ mode: "nodes", money: 12_000_000, nodes: [], ticks: 1 });
+    const result = await runHacknetScenario({
+      mode: "nodes",
+      money: 12_000_000,
+      nodes: [],
+      ticks: 1,
+    });
     expect(result.buys.length).toBeGreaterThan(0);
   });
 

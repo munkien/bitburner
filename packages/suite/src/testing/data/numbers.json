@@ -61,5 +61,7 @@
   "stockMarketData4SCost": 1000000000,
   "stockMarketDataTixApi4SCost": 25000000000,
   "stockCommission": 100000,
-  "stockDefaultVolatility": 0.02
+  "stockDefaultVolatility": 0.02,
+  "fakeContractMaxTries": 10,
+  "fakeContractReward": "$1,000,000"
 }

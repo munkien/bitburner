@@ -138,7 +138,12 @@ export default [
   {
     // Files that ARE the threshold table. A `@c1-allow-thresholds` pragma marks
     // them, and a unit test pins this list so the escape hatch cannot spread.
-    files: ["packages/suite/src/config/defaults.ts", "packages/suite/src/completion/data/gates.ts"],
+    files: [
+      "packages/suite/src/config/defaults.ts",
+      "packages/suite/src/completion/data/gates.ts",
+      "packages/suite/src/hacknet/types.ts",
+      "packages/suite/src/contracts/solvers/constants.ts",
+    ],
     rules: {
       "local/no-threshold-literals": "off",
     },

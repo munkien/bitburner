@@ -29,7 +29,8 @@ describe("fake NS: unmocked members", () => {
 
   it("never returns a falsy default for an unknown namespace", () => {
     const { ns } = setup();
-    expect(() => (ns as unknown as { hacknet: unknown }).hacknet).toThrow(UnmockedNsCall);
+    // Hacknet and coding contracts are implemented namespaces now; `gang` is not.
+    expect(() => (ns as unknown as { gang: unknown }).gang).toThrow(UnmockedNsCall);
   });
 
   it("throws UnmockedNsCall for an unknown member of the singularity namespace", () => {

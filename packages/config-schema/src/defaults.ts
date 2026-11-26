@@ -73,4 +73,19 @@ export const DEFAULTS: Config = {
     limitOffsetFraction: 0.002,
     statusEveryTicks: 1,
   },
+  hacknet: {
+    enabled: true,
+    reserve: 10_000_000,
+    maxPaybackHours: 4,
+    maxSpendShare: 0.25,
+    maxBuysPerCycle: 50,
+    projectionDriftTolerance: 0.01,
+    hashSellThreshold: 0.9,
+    hashSpend: [{ upgrade: "Sell for Money" }],
+  },
+  contracts: {
+    enabled: true,
+    scanIntervalMs: 60_000,
+    minTriesRemaining: 1,
+  },
 };

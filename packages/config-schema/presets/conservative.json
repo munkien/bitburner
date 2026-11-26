@@ -33,5 +33,10 @@
       "minThreshold": 0.05,
       "maxThreshold": 0.3
     }
+  },
+  "hacknet": {
+    "reserve": 100000000,
+    "maxPaybackHours": 2,
+    "maxSpendShare": 0.1
   }
 }

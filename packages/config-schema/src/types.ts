@@ -120,6 +120,58 @@ export interface Stocks {
   readonly statusEveryTicks: number;
 }
 
+/**
+ * v3.0.1 `HashUpgradeEnum` members, as the script-visible strings the game's
+ * enum helper accepts (schema.json carries the same list as an `enum`).
+ */
+export type HashUpgradeName =
+  | "Sell for Money"
+  | "Sell for Corporation Funds"
+  | "Reduce Minimum Security"
+  | "Increase Maximum Money"
+  | "Improve Studying"
+  | "Improve Gym Training"
+  | "Exchange for Corporation Research"
+  | "Exchange for Bladeburner Rank"
+  | "Exchange for Bladeburner SP"
+  | "Generate Coding Contract"
+  | "Company Favor";
+
+/** One ordered entry in the Hacknet hash-spend list. */
+export interface HashSpendEntry {
+  readonly upgrade: HashUpgradeName;
+  /** Required for the three targeted upgrades; forbidden for every other name. */
+  readonly target?: string;
+  /** Stop buying this upgrade once its level reaches this cap. */
+  readonly maxLevel?: number;
+}
+
+export interface Hacknet {
+  readonly enabled: boolean;
+  /** The only reserve binding Hacknet purchases (the global spending reserve is ignored). */
+  readonly reserve: number;
+  /** Highest accepted payback period; a candidate above it is ineligible. */
+  readonly maxPaybackHours: number;
+  /** Share of spare money (money - reserve) Hacknet may spend in one cycle. */
+  readonly maxSpendShare: number;
+  /** Hard ceiling on buy/upgrade write calls in one cycle. */
+  readonly maxBuysPerCycle: number;
+  /** Relative projection drift at which execution stops the cycle. */
+  readonly projectionDriftTolerance: number;
+  /** Sell hashes for money once hashes reach this share of capacity. */
+  readonly hashSellThreshold: number;
+  /** Ordered hash upgrades; strict priority, lower entries never jump the head. */
+  readonly hashSpend: readonly HashSpendEntry[];
+}
+
+export interface Contracts {
+  readonly enabled: boolean;
+  /** Delay between contract scan cycles in the worker loop. */
+  readonly scanIntervalMs: number;
+  /** Skip a contract whose remaining tries fall below this floor. */
+  readonly minTriesRemaining: number;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -130,4 +182,6 @@ export interface Config {
   readonly watchdog: Watchdog;
   readonly logging: Logging;
   readonly stocks: Stocks;
+  readonly hacknet: Hacknet;
+  readonly contracts: Contracts;
 }

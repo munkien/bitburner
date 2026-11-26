@@ -54,6 +54,33 @@ const stocksArb = fc
     statusEveryTicks: record.statusEveryTicks,
   }));
 
+/**
+ * Valid hash-spend entries: a non-targeted upgrade, a capped upgrade, and a
+ * targeted upgrade (which the schema requires to carry `target`).
+ */
+const HASH_SPEND_ENTRIES = [
+  { upgrade: "Sell for Money" },
+  { upgrade: "Improve Studying", maxLevel: 3 },
+  { upgrade: "Reduce Minimum Security", target: "n00dles" },
+] as const;
+
+const hacknetArb = fc.record({
+  enabled: fc.boolean(),
+  reserve: finiteDouble(0, 1e13),
+  maxPaybackHours: finiteDouble(0.1, 168),
+  maxSpendShare: finiteDouble(0, 1),
+  maxBuysPerCycle: fc.integer({ min: 1, max: 1000 }),
+  projectionDriftTolerance: finiteDouble(0, 0.5),
+  hashSellThreshold: finiteDouble(0.1, 1),
+  hashSpend: fc.array(fc.constantFrom(...HASH_SPEND_ENTRIES), { maxLength: 4 }),
+});
+
+const contractsArb = fc.record({
+  enabled: fc.boolean(),
+  scanIntervalMs: fc.integer({ min: 10_000, max: 600_000 }),
+  minTriesRemaining: fc.integer({ min: 1, max: 10 }),
+});
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -99,6 +126,8 @@ const configArb = fc.record({
     maxLines: fc.integer({ min: 100, max: 20000 }),
   }),
   stocks: stocksArb,
+  hacknet: hacknetArb,
+  contracts: contractsArb,
 });
 
 describe("config-schema property tests", () => {

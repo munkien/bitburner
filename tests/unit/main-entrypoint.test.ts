@@ -26,6 +26,38 @@ describe("in-game entrypoint", () => {
     expect(warnings.join(" ")).toMatch(/not an object/i);
   });
 
+  it("merges hacknet/contracts over the defaults and replaces the hashSpend list", () => {
+    const { config, warnings } = mergeConfig({
+      hacknet: {
+        reserve: 1_000,
+        hashSpend: [{ upgrade: "Improve Studying", maxLevel: 3 }, { upgrade: "Sell for Money" }],
+      },
+      contracts: { scanIntervalMs: 30_000 },
+    });
+
+    expect(warnings).toEqual([]);
+    expect(config.hacknet.reserve).toBe(1_000);
+    // Untouched hacknet keys keep their defaults.
+    expect(config.hacknet.maxPaybackHours).toBe(suiteDefaults.hacknet.maxPaybackHours);
+    expect(config.hacknet.maxSpendShare).toBe(suiteDefaults.hacknet.maxSpendShare);
+    // The list is a priority order: the provided list wins wholesale.
+    expect(config.hacknet.hashSpend).toEqual([
+      { upgrade: "Improve Studying", maxLevel: 3 },
+      { upgrade: "Sell for Money" },
+    ]);
+    expect(config.contracts).toEqual({
+      ...suiteDefaults.contracts,
+      scanIntervalMs: 30_000,
+    });
+    expect(validateConfig(config)).toEqual(config);
+  });
+
+  it("keeps hacknet/contracts defaults when the config omits them", () => {
+    const { config } = mergeConfig({ preset: "aggressive" });
+    expect(config.hacknet).toEqual(suiteDefaults.hacknet);
+    expect(config.contracts).toEqual(suiteDefaults.contracts);
+  });
+
   it("refuses a negative reserve", () => {
     const { config, warnings } = mergeConfig({ spending: { reserve: -1 } });
 

@@ -5,6 +5,13 @@ import { calculateExp, calculateHackingExpGain, calculateSkill } from "./gameRul
 import { N } from "./numbers.ts";
 import { createStockMarket, type StockMarket } from "./stockMarket.ts";
 import type { StockPort } from "../stocks/types.ts";
+import {
+  GAME_CONSTANTS,
+  HASH_UPGRADE_NAMES,
+  type HacknetNodeStats,
+  type HashUpgradeName,
+} from "../hacknet/types.ts";
+import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -67,6 +74,45 @@ export interface FakeNsOptions {
   onExec?: (proc: FakeProcess) => void;
 }
 
+/** One owned Hacknet node/server, seeded through `mutate.setHacknetNodes`. */
+export interface FakeHacknetNodeState {
+  level: number;
+  ram: number;
+  cores: number;
+  /** Server mode only (1..15); ignored in node mode. */
+  cache?: number;
+  /** Server mode only: RAM used by scripts, which lowers hash production. */
+  ramUsed?: number;
+}
+
+/**
+ * A contract seeded on a host. `answer` is the reference answer (from the
+ * committed fixture in H4/H5, never from our solvers). `checkAnswer` may
+ * override both format validation and correctness; it must throw on a bad
+ * format, matching the game's `attempt` contract.
+ */
+export interface FakeContractSpec {
+  host: string;
+  file: string;
+  type: string;
+  data: unknown;
+  answer: unknown;
+  maxTries?: number;
+  reward?: string;
+  checkAnswer?: (answer: unknown) => boolean;
+}
+
+interface FakeContractState {
+  file: string;
+  type: string;
+  data: unknown;
+  answer: unknown;
+  maxTries: number;
+  reward: string;
+  checkAnswer?: (answer: unknown) => boolean;
+  tries: number;
+}
+
 interface ServerState {
   hostname: string;
   maxMoney: number;
@@ -87,6 +133,16 @@ interface ServerState {
   /** v3.0.1 `ServerObject.backdoorInstalled`; set only by the BitNode finish. */
   backdoorInstalled: boolean;
   files: Map<string, string>;
+  /** v3.0.1 `BaseServer.contracts`, keyed by filename. */
+  contracts: Map<string, FakeContractState>;
+}
+
+/** Counters the scenarios assert against: hash API calls and hacknet writes. */
+export interface FakeCounters {
+  /** Calls to any `ns.hacknet` hash API (`numHashes`, `hashCapacity`, `hashCost`, `spendHashes`, `getHashUpgradeLevel`). */
+  hashCalls: number;
+  /** Calls to any `ns.hacknet` buy/upgrade write (`purchaseNode`, `upgrade*`). */
+  writeCalls: number;
 }
 
 interface FactionState {
@@ -159,12 +215,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   });
 
   const servers = new Map<string, ServerState>();
-  const addServer = (s: Omit<ServerState, "files" | "openPorts" | "backdoorInstalled">): void => {
+  const addServer = (
+    s: Omit<ServerState, "files" | "openPorts" | "backdoorInstalled" | "contracts">,
+  ): void => {
     servers.set(s.hostname, {
       ...s,
       openPorts: new Set(),
       backdoorInstalled: false,
       files: new Map(),
+      contracts: new Map(),
     });
   };
   addServer({
@@ -196,10 +255,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const procs: FakeProcess[] = [];
   let nextPid = N.pidStart;
   const logs: string[] = [];
-  const logLine = (line: string): void => {
+  const printLogs: string[] = [];
+  const tprintLogs: string[] = [];
+  const logLine = (channel: "print" | "tprint", line: string): void => {
     logs.push(line);
+    (channel === "print" ? printLogs : tprintLogs).push(line);
     if (logs.length > N.maxLogLines) {
       logs.splice(N.zero, logs.length - N.maxLogLines);
+    }
+    if (printLogs.length > N.maxLogLines) {
+      printLogs.splice(N.zero, printLogs.length - N.maxLogLines);
+    }
+    if (tprintLogs.length > N.maxLogLines) {
+      tprintLogs.splice(N.zero, tprintLogs.length - N.maxLogLines);
     }
   };
   const purchasedAugs: string[] = [];
@@ -296,6 +364,320 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     host === HOME ? (fs.exists(path) ? fs.read(path) : undefined) : server(host).files.get(path);
   const hasFile = (host: string, path: string): boolean => readFile(host, path) !== undefined;
 
+  /*
+   * Hacknet (v3.0.1). Node mode is the default (`maxNumNodes()` is Infinity).
+   * Server mode is selected explicitly through `mutate.setHacknetMode`; it makes
+   * `maxNumNodes()` 20 and enables the hash APIs. Limits and formulas come from
+   * the cited GAME_CONSTANTS table, so the fake cannot drift silently.
+   */
+  const counters: FakeCounters = { hashCalls: N.zero, writeCalls: N.zero };
+  let hacknetMode: "nodes" | "servers" = "nodes";
+  const hacknetNodes: FakeHacknetNodeState[] = [];
+  let hashes = N.zero;
+  /** Scenario overlay: the game derives capacity from servers, but a test may pin it. */
+  let hashCapacityOverride: number | undefined;
+  const hashUpgradeLevels: Partial<Record<HashUpgradeName, number>> = {};
+  const hashSpends: { upgrade: HashUpgradeName; target?: string; count: number }[] = [];
+  const hacknetWrites: { method: string; node: number; cost: number }[] = [];
+
+  const hacknetMoneyMult = (): number => player.multipliers["hacknet_node_money"] ?? N.one;
+  const hacknetCostMult = (name: string): number => player.multipliers[name] ?? N.one;
+
+  const nodeMoneyGain = (level: number, ram: number, cores: number): number => {
+    const production = GAME_CONSTANTS.nodeProduction;
+    return (
+      level *
+      GAME_CONSTANTS.node.moneyGainPerLevel *
+      Math.pow(production.ramGainBase, ram - N.one) *
+      ((cores + production.coreOffset) / production.coreDivisor) *
+      hacknetMoneyMult()
+    );
+  };
+  const serverHashGain = (
+    level: number,
+    ramUsed: number,
+    maxRam: number,
+    cores: number,
+  ): number => {
+    const production = GAME_CONSTANTS.serverProduction;
+    return (
+      GAME_CONSTANTS.server.hashesPerLevel *
+      level *
+      Math.pow(production.ramGainBase, Math.log2(maxRam)) *
+      (N.one + (cores - N.one) / production.coreDivisor) *
+      (N.one - ramUsed / maxRam) *
+      hacknetMoneyMult()
+    );
+  };
+
+  const nodeLevelUpgradeCost = (startLevel: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.node;
+    if (startLevel + levels > constants.maxLevel) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    let currLevel = startLevel - N.one;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += Math.pow(constants.upgradeLevelMult, currLevel);
+      currLevel += N.one;
+    }
+    return constants.levelBaseCost * total * hacknetCostMult("hacknet_node_level_cost");
+  };
+  const nodeRamUpgradeCost = (startRam: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.node;
+    if (startRam * Math.pow(N.two, levels) > constants.maxRam) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    let numUpgrades = Math.round(Math.log2(startRam));
+    let currentRam = startRam;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += currentRam * constants.ramBaseCost * Math.pow(constants.upgradeRamMult, numUpgrades);
+      currentRam *= N.two;
+      numUpgrades += N.one;
+    }
+    return total * hacknetCostMult("hacknet_node_ram_cost");
+  };
+  const nodeCoreUpgradeCost = (startCores: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.node;
+    if (startCores + levels > constants.maxCores) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += constants.coreBaseCost * Math.pow(constants.upgradeCoreMult, startCores - N.one + i);
+    }
+    return total * hacknetCostMult("hacknet_node_core_cost");
+  };
+
+  const serverLevelUpgradeCost = (startLevel: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.server;
+    if (startLevel + levels > constants.maxLevel) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    let currLevel = startLevel;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += Math.pow(constants.upgradeLevelMult, currLevel);
+      currLevel += N.one;
+    }
+    return (
+      constants.levelBaseFactor *
+      constants.baseCost *
+      total *
+      hacknetCostMult("hacknet_node_level_cost")
+    );
+  };
+  const serverRamUpgradeCost = (startRam: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.server;
+    if (startRam * Math.pow(N.two, levels) > constants.maxRam) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    let numUpgrades = Math.round(Math.log2(startRam));
+    let currentRam = startRam;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += currentRam * constants.ramBaseCost * Math.pow(constants.upgradeRamMult, numUpgrades);
+      currentRam *= N.two;
+      numUpgrades += N.one;
+    }
+    return total * hacknetCostMult("hacknet_node_ram_cost");
+  };
+  const serverCoreUpgradeCost = (startCores: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.server;
+    if (startCores + levels > constants.maxCores) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += Math.pow(constants.upgradeCoreMult, startCores - N.one + i);
+    }
+    return total * constants.coreBaseCost * hacknetCostMult("hacknet_node_core_cost");
+  };
+  const serverCacheUpgradeCost = (startCache: number, extraLevels = N.one): number => {
+    const levels = Math.round(extraLevels);
+    if (levels < N.one) {
+      return N.zero;
+    }
+    const constants = GAME_CONSTANTS.server;
+    if (startCache + levels > constants.maxCache) {
+      return Number.POSITIVE_INFINITY;
+    }
+    let total = N.zero;
+    for (let i = N.zero; i < levels; i += N.one) {
+      total += Math.pow(constants.upgradeCacheMult, startCache - N.one + i);
+    }
+    return total * constants.cacheBaseCost;
+  };
+
+  const nodePurchaseCost = (): number => {
+    if (hacknetMode === "servers") {
+      const count = hacknetNodes.length + N.one;
+      const constants = GAME_CONSTANTS.server;
+      if (count - N.one >= constants.maxServers) {
+        return Number.POSITIVE_INFINITY;
+      }
+      return (
+        constants.baseCost *
+        Math.pow(constants.purchaseMult, count - N.one) *
+        hacknetCostMult("hacknet_node_purchase_cost")
+      );
+    }
+    const count = hacknetNodes.length + N.one;
+    const constants = GAME_CONSTANTS.node;
+    return (
+      constants.baseCost *
+      Math.pow(constants.purchaseNextMult, count - N.one) *
+      hacknetCostMult("hacknet_node_purchase_cost")
+    );
+  };
+
+  const getHacknetNode = (index: number): FakeHacknetNodeState => {
+    const node = hacknetNodes[index];
+    if (node === undefined) {
+      throw new Error(`Index specified for Hacknet Node is out-of-bounds: ${index}`);
+    }
+    return node;
+  };
+
+  const hacknetHashCapacity = (): number => {
+    if (hacknetMode !== "servers") {
+      return N.zero;
+    }
+    if (hashCapacityOverride !== undefined) {
+      return hashCapacityOverride;
+    }
+    const constants = GAME_CONSTANTS.hashCapacity;
+    return hacknetNodes.reduce(
+      (total, node) =>
+        total + constants.base * Math.pow(constants.cacheFactor, node.cache ?? N.one),
+      N.zero,
+    );
+  };
+
+  const hashUpgradeCost = (upgrade: HashUpgradeName, count = N.one): number => {
+    counters.hashCalls += N.one;
+    if (hacknetMode !== "servers") {
+      return Number.POSITIVE_INFINITY;
+    }
+    const meta = GAME_CONSTANTS.hashUpgrades[upgrade];
+    if (meta === undefined) {
+      throw new Error(`Invalid Hash Upgrade: ${String(upgrade)}`);
+    }
+    const level = hashUpgradeLevels[upgrade] ?? N.zero;
+    if ("cost" in meta) {
+      return meta.cost * count;
+    }
+    return (
+      meta.costPerLevel *
+      GAME_CONSTANTS.hashCost.collapsedSumFactor *
+      count *
+      (count + N.two * level + N.one)
+    );
+  };
+
+  const storeHashes = (amount: number): number => {
+    hashes += amount;
+    const capacity = hacknetHashCapacity();
+    const wasted = Math.max(N.zero, hashes - capacity);
+    hashes = Math.min(hashes, capacity);
+    return wasted;
+  };
+
+  /*
+   * Coding contracts (v3.0.1). The fake models the real gates: a bad answer
+   * *format* throws before a try is consumed, a wrong answer returns "" and
+   * increments tries, and reaching `maxTries` removes the file.
+   */
+  /**
+   * Create a reachable synthetic server (linked from home) when a scenario
+   * seeds a contract on a host the BN1 fixture does not carry, e.g. `cloud-0`.
+   * An existing server is left untouched.
+   */
+  const ensureServer = (host: string): void => {
+    if (servers.has(host)) {
+      return;
+    }
+    addServer({
+      hostname: host,
+      maxMoney: N.zero,
+      money: N.zero,
+      growth: N.one,
+      minSecurity: N.one,
+      security: N.one,
+      baseDifficulty: N.one,
+      requiredHackingLevel: N.one,
+      numOpenPortsRequired: N.zero,
+      maxRam: N.zero,
+      hackTime: N.zero,
+      neighbors: [HOME],
+      hasAdminRights: false,
+      purchasedByPlayer: false,
+    });
+    server(HOME).neighbors.push(host);
+  };
+
+  const contractOn = (host: string, file: string): FakeContractState => {
+    const found = server(host).contracts.get(file);
+    if (found === undefined) {
+      throw new Error(`Cannot find contract '${file}' on server '${host}'`);
+    }
+    return found;
+  };
+
+  const sameAnswer = (actual: unknown, expected: unknown): boolean => {
+    if (typeof actual === "bigint" || typeof expected === "bigint") {
+      return String(actual) === String(expected);
+    }
+    return JSON.stringify(actual) === JSON.stringify(expected);
+  };
+
+  const checkAnswerFormat = (contract: FakeContractState, answer: unknown): void => {
+    if (contract.checkAnswer !== undefined) {
+      return;
+    }
+    const expected = contract.answer;
+    const formatMismatch =
+      (typeof expected === "number" && typeof answer !== "number") ||
+      (typeof expected === "string" && typeof answer !== "string") ||
+      (Array.isArray(expected) && !Array.isArray(answer)) ||
+      (expected !== null &&
+        typeof expected === "object" &&
+        !Array.isArray(expected) &&
+        (answer === null || typeof answer !== "object" || Array.isArray(answer)));
+    if (formatMismatch) {
+      throw new Error(
+        `The answer is not in the right format for contract '${contract.type}'. Got: ${String(answer)}`,
+      );
+    }
+  };
+
+  const contractRewardFor = (contract: FakeContractState): string => contract.reward;
+
   const hackPercent = (host: string): number => {
     const s = server(host);
     const skillShare = (player.hacking - (s.requiredHackingLevel - N.one)) / player.hacking;
@@ -388,6 +770,17 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const methods = {
     // --- topology and server queries ---
     scan: (host: string = HOME): string[] => [...server(host).neighbors],
+    // v3.0.1 NetscriptFunctions.ls: contracts + files, sorted; the filter is
+    // matched as ("/" + filename).includes(substring).
+    ls: (host: string = HOME, filter: string = ""): string[] => {
+      const target = server(host);
+      const files = host === HOME ? [...fs.list()] : [...target.files.keys()];
+      const all = [...new Set([...files, ...target.contracts.keys()])].sort();
+      if (!filter) {
+        return all;
+      }
+      return all.filter((filename) => `/${filename}`.includes(filter));
+    },
     getServer: (host: string = HOME) => {
       const s = server(host);
       return {
@@ -609,10 +1002,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
     // --- output and time ---
     tprint: (...args: unknown[]): void => {
-      logLine(args.map(String).join(" "));
+      logLine("tprint", args.map(String).join(" "));
     },
     print: (...args: unknown[]): void => {
-      logLine(args.map(String).join(" "));
+      logLine("print", args.map(String).join(" "));
     },
     sleep: (ms: number): Promise<void> => delay(ms),
     asleep: (ms: number): Promise<void> => delay(ms),
@@ -830,6 +1223,216 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
   };
 
+  // v3.0.1 `ns.hacknet`, restricted to the names the suite budgets for.
+  const hacknet = {
+    numNodes: (): number => hacknetNodes.length,
+    maxNumNodes: (): number =>
+      hacknetMode === "servers" ? GAME_CONSTANTS.server.maxServers : Number.POSITIVE_INFINITY,
+    getPurchaseNodeCost: (): number => nodePurchaseCost(),
+    purchaseNode: (): number => {
+      counters.writeCalls += N.one;
+      const cost = nodePurchaseCost();
+      if (
+        !Number.isFinite(cost) ||
+        player.money < cost ||
+        (hacknetMode === "servers" && hacknetNodes.length >= GAME_CONSTANTS.server.maxServers)
+      ) {
+        return -N.one;
+      }
+      player.money -= cost;
+      const index = hacknetNodes.length;
+      hacknetNodes.push({
+        level: N.one,
+        ram: N.one,
+        cores: N.one,
+        cache: N.one,
+        ramUsed: N.zero,
+      });
+      hacknetWrites.push({ method: "purchaseNode", node: index, cost });
+      recordPurchase("hacknet.purchaseNode", `hacknet node ${index}`, cost);
+      return index;
+    },
+    getNodeStats: (index: number): HacknetNodeStats => {
+      const node = getHacknetNode(index);
+      const serverMode = hacknetMode === "servers";
+      const stats: HacknetNodeStats = {
+        name: serverMode ? `hacknet-server-${index}` : `hacknet-node-${index}`,
+        level: node.level,
+        ram: node.ram,
+        cores: node.cores,
+        production: serverMode
+          ? serverHashGain(node.level, node.ramUsed ?? N.zero, node.ram, node.cores)
+          : nodeMoneyGain(node.level, node.ram, node.cores),
+        timeOnline: N.zero,
+        totalProduction: N.zero,
+      };
+      if (serverMode) {
+        return {
+          ...stats,
+          cache: node.cache ?? N.one,
+          hashCapacity:
+            GAME_CONSTANTS.hashCapacity.base *
+            Math.pow(GAME_CONSTANTS.hashCapacity.cacheFactor, node.cache ?? N.one),
+          ramUsed: node.ramUsed ?? N.zero,
+        };
+      }
+      return stats;
+    },
+    getLevelUpgradeCost: (index: number, n: number = N.one): number => {
+      const node = getHacknetNode(index);
+      return hacknetMode === "servers"
+        ? serverLevelUpgradeCost(node.level, n)
+        : nodeLevelUpgradeCost(node.level, n);
+    },
+    getRamUpgradeCost: (index: number, n: number = N.one): number => {
+      const node = getHacknetNode(index);
+      return hacknetMode === "servers"
+        ? serverRamUpgradeCost(node.ram, n)
+        : nodeRamUpgradeCost(node.ram, n);
+    },
+    getCoreUpgradeCost: (index: number, n: number = N.one): number => {
+      const node = getHacknetNode(index);
+      return hacknetMode === "servers"
+        ? serverCoreUpgradeCost(node.cores, n)
+        : nodeCoreUpgradeCost(node.cores, n);
+    },
+    getCacheUpgradeCost: (index: number, n: number = N.one): number => {
+      if (hacknetMode !== "servers") {
+        return Number.POSITIVE_INFINITY;
+      }
+      return serverCacheUpgradeCost(getHacknetNode(index).cache ?? N.one, n);
+    },
+    upgradeLevel: (index: number, n: number = N.one): boolean => {
+      counters.writeCalls += N.one;
+      const node = getHacknetNode(index);
+      const cost =
+        hacknetMode === "servers"
+          ? serverLevelUpgradeCost(node.level, n)
+          : nodeLevelUpgradeCost(node.level, n);
+      if (!Number.isFinite(cost) || player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      node.level = Math.round(node.level + n);
+      hacknetWrites.push({ method: "upgradeLevel", node: index, cost });
+      return true;
+    },
+    upgradeRam: (index: number, n: number = N.one): boolean => {
+      counters.writeCalls += N.one;
+      const node = getHacknetNode(index);
+      const cost =
+        hacknetMode === "servers"
+          ? serverRamUpgradeCost(node.ram, n)
+          : nodeRamUpgradeCost(node.ram, n);
+      if (!Number.isFinite(cost) || player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      node.ram = Math.round(node.ram * Math.pow(N.two, n));
+      hacknetWrites.push({ method: "upgradeRam", node: index, cost });
+      return true;
+    },
+    upgradeCore: (index: number, n: number = N.one): boolean => {
+      counters.writeCalls += N.one;
+      const node = getHacknetNode(index);
+      const cost =
+        hacknetMode === "servers"
+          ? serverCoreUpgradeCost(node.cores, n)
+          : nodeCoreUpgradeCost(node.cores, n);
+      if (!Number.isFinite(cost) || player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      node.cores = Math.round(node.cores + n);
+      hacknetWrites.push({ method: "upgradeCore", node: index, cost });
+      return true;
+    },
+    upgradeCache: (index: number, n: number = N.one): boolean => {
+      counters.writeCalls += N.one;
+      if (hacknetMode !== "servers") {
+        return false;
+      }
+      const node = getHacknetNode(index);
+      const cost = serverCacheUpgradeCost(node.cache ?? N.one, n);
+      if (!Number.isFinite(cost) || player.money < cost) {
+        return false;
+      }
+      player.money -= cost;
+      node.cache = Math.round((node.cache ?? N.one) + n);
+      hacknetWrites.push({ method: "upgradeCache", node: index, cost });
+      return true;
+    },
+    numHashes: (): number => {
+      counters.hashCalls += N.one;
+      return hacknetMode === "servers" ? hashes : N.zero;
+    },
+    hashCapacity: (): number => {
+      counters.hashCalls += N.one;
+      return hacknetHashCapacity();
+    },
+    hashCost: (upgrade: HashUpgradeName, count: number = N.one): number =>
+      hashUpgradeCost(upgrade, count),
+    spendHashes: (
+      upgrade: HashUpgradeName,
+      target: string = "",
+      count: number = N.one,
+    ): boolean => {
+      if (!Number.isInteger(count) || count < N.zero) {
+        throw new Error("Count must be a non-negative integer.");
+      }
+      if (!HASH_UPGRADE_NAMES.includes(upgrade)) {
+        throw new Error(`Invalid Hash Upgrade: ${String(upgrade)}`);
+      }
+      const cost = hashUpgradeCost(upgrade, count);
+      if (!Number.isFinite(cost) || hashes < cost) {
+        return false;
+      }
+      hashes -= cost;
+      hashUpgradeLevels[upgrade] = (hashUpgradeLevels[upgrade] ?? N.zero) + count;
+      if (upgrade === "Sell for Money") {
+        player.money += GAME_CONSTANTS.hashMoney.value * count;
+      }
+      hashSpends.push(target === "" ? { upgrade, count } : { upgrade, target, count });
+      return true;
+    },
+    getHashUpgradeLevel: (upgrade: HashUpgradeName): number => {
+      counters.hashCalls += N.one;
+      if (!HASH_UPGRADE_NAMES.includes(upgrade)) {
+        throw new Error(`Invalid Hash Upgrade: ${String(upgrade)}`);
+      }
+      return hashUpgradeLevels[upgrade] ?? N.zero;
+    },
+  };
+
+  // v3.0.1 `ns.codingcontract`.
+  const codingcontract = {
+    getContractType: (file: string, host: string = HOME): string => contractOn(host, file).type,
+    getData: (file: string, host: string = HOME): unknown =>
+      structuredClone(contractOn(host, file).data),
+    getNumTriesRemaining: (file: string, host: string = HOME): number => {
+      const contract = contractOn(host, file);
+      return contract.maxTries - contract.tries;
+    },
+    attempt: (answer: unknown, file: string, host: string = HOME): string => {
+      const contract = contractOn(host, file);
+      checkAnswerFormat(contract, answer);
+      const correct =
+        contract.checkAnswer !== undefined
+          ? contract.checkAnswer(answer)
+          : sameAnswer(answer, contract.answer);
+      if (correct) {
+        server(host).contracts.delete(file);
+        return contractRewardFor(contract);
+      }
+      contract.tries += N.one;
+      if (contract.tries >= contract.maxTries) {
+        server(host).contracts.delete(file);
+      }
+      return "";
+    },
+    getContractTypes: (): string[] => [...CONTRACT_TYPE_NAMES],
+  };
+
   const mutate = {
     setHacking: (level: number): void => {
       player.expHacking = calculateExp(level, player.multipliers["hacking"] ?? N.one);
@@ -879,6 +1482,77 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     stopWork: (): void => {
       stopWork();
     },
+    /** Select node mode (the default, `maxNumNodes` Infinity) or server mode (20). */
+    setHacknetMode: (mode: "nodes" | "servers"): void => {
+      hacknetMode = mode;
+      if (mode === "nodes") {
+        hashes = N.zero;
+        hashCapacityOverride = undefined;
+      }
+    },
+    /** Replace the owned Hacknet node/server set (test setup, no money charged). */
+    setHacknetNodes: (nodes: readonly FakeHacknetNodeState[]): void => {
+      hacknetNodes.splice(N.zero, hacknetNodes.length);
+      for (const node of nodes) {
+        hacknetNodes.push({
+          level: node.level,
+          ram: node.ram,
+          cores: node.cores,
+          cache: node.cache ?? N.one,
+          ramUsed: node.ramUsed ?? N.zero,
+        });
+      }
+    },
+    /** Pin the hash bucket capacity (the game derives it from server caches). */
+    setHashCapacity: (capacity: number): void => {
+      hashCapacityOverride = capacity;
+    },
+    setHashes: (value: number): void => {
+      hashes = value;
+    },
+    /** Accrue hashes from every server's hashRate for `seconds`, capped at capacity. */
+    generateHashes: (seconds: number): number => {
+      if (hacknetMode !== "servers") {
+        return N.zero;
+      }
+      const produced = hacknetNodes.reduce(
+        (total, node) =>
+          total +
+          serverHashGain(node.level, node.ramUsed ?? N.zero, node.ram, node.cores) * seconds,
+        N.zero,
+      );
+      return storeHashes(produced);
+    },
+    setHashUpgradeLevel: (upgrade: HashUpgradeName, level: number): void => {
+      hashUpgradeLevels[upgrade] = level;
+    },
+    /** Create a reachable synthetic server for a scenario that needs one. */
+    addServer: (hostname: string): void => {
+      ensureServer(hostname);
+    },
+    /** Seed a coding contract on any server (a missing host is created and linked from home). */
+    addContract: (spec: FakeContractSpec): void => {
+      ensureServer(spec.host);
+      const target = server(spec.host);
+      target.contracts.set(spec.file, {
+        file: spec.file,
+        type: spec.type,
+        data: structuredClone(spec.data),
+        answer: structuredClone(spec.answer),
+        maxTries: spec.maxTries ?? N.fakeContractMaxTries,
+        reward: spec.reward ?? N.fakeContractReward,
+        ...(spec.checkAnswer === undefined ? {} : { checkAnswer: spec.checkAnswer }),
+        tries: N.zero,
+      });
+    },
+    /** Remove a contract the game would have deleted (e.g. after self-destruct). */
+    removeContract: (host: string, file: string): void => {
+      server(host).contracts.delete(file);
+    },
+    /** Set one player multiplier (e.g. `hacknet_node_money`) for a scenario. */
+    setMultiplier: (name: string, value: number): void => {
+      player.multipliers[name] = value;
+    },
   };
 
   const inspect = () => (
@@ -890,9 +1564,31 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       bitNodeFinished,
       procs: procs.map((p) => ({ ...p, args: [...p.args] })),
       logs: [...logs],
+      printLogs: [...printLogs],
+      tprintLogs: [...tprintLogs],
       purchases: purchases.map((purchase) => ({ ...purchase })),
       purchasedAugmentations: [...purchasedAugs],
       installedAugmentations: [...installedAugs],
+      hacknet: {
+        mode: hacknetMode,
+        nodes: hacknetNodes.map((node) => ({ ...node })),
+        hashes,
+        hashCapacity: hacknetHashCapacity(),
+        hashUpgradeLevels: { ...hashUpgradeLevels },
+        hashSpends: hashSpends.map((spend) => ({ ...spend })),
+        writes: hacknetWrites.map((write) => ({ ...write })),
+        hashCalls: counters.hashCalls,
+        writeCalls: counters.writeCalls,
+      },
+      contracts: [...servers.values()].flatMap((s) =>
+        [...s.contracts.values()].map((contract) => ({
+          host: s.hostname,
+          file: contract.file,
+          type: contract.type,
+          tries: contract.tries,
+          triesRemaining: contract.maxTries - contract.tries,
+        })),
+      ),
       servers: [...servers.values()].map((s) => ({
         hostname: s.hostname,
         money: s.money,
@@ -918,15 +1614,32 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     getRamLimit: (): number => N.cloudRamLimit,
   };
 
-  return { methods, singularity, cloud, stock, mutate, inspect, clock, fs, calls };
+  return {
+    methods,
+    singularity,
+    cloud,
+    stock,
+    hacknet,
+    codingcontract,
+    counters,
+    mutate,
+    inspect,
+    clock,
+    fs,
+    calls,
+  };
 }
 
 export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
+export type FakeHacknet = ReturnType<typeof createMethods>["hacknet"];
+export type FakeCodingContract = ReturnType<typeof createMethods>["codingcontract"];
 
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
   cloud: ReturnType<typeof createMethods>["cloud"];
   stock: StockPort;
+  hacknet: FakeHacknet;
+  codingcontract: FakeCodingContract;
   args: readonly unknown[];
 };
 
@@ -937,6 +1650,8 @@ export interface FakeNsHandle {
   fs: HomeFileSystem;
   /** Every implemented call, in order, recorded before it executes. */
   calls: readonly CallRecord[];
+  /** Live counters: hash API calls and hacknet buy/upgrade writes. */
+  counters: FakeCounters;
   /** Test-only state setters (the game's own progression, which the fake does not simulate). */
   mutate: ReturnType<typeof createMethods>["mutate"];
   inspect: ReturnType<typeof createMethods>["inspect"];
@@ -955,6 +1670,8 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     singularity: parts.singularity as unknown as Record<string, unknown>,
     cloud: parts.cloud as unknown as Record<string, unknown>,
     stock: parts.stock as unknown as Record<string, unknown>,
+    hacknet: parts.hacknet as unknown as Record<string, unknown>,
+    codingcontract: parts.codingcontract as unknown as Record<string, unknown>,
   };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));
@@ -1017,6 +1734,7 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     clock: parts.clock,
     fs: parts.fs,
     calls,
+    counters: parts.counters,
     mutate: parts.mutate,
     inspect: parts.inspect,
     stock: parts.stock,

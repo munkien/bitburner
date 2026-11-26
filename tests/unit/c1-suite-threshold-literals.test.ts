@@ -84,7 +84,16 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(optedOut).toEqual([
       path.join("src", "completion", "data", "gates.ts"),
       path.join("src", "config", "defaults.ts"),
+      path.join("src", "contracts", "solvers", "constants.ts"),
+      path.join("src", "hacknet", "types.ts"),
     ]);
+  });
+
+  it("scans the new hacknet and contracts module trees", () => {
+    const scanned = walkTsFiles(suiteDir).map((file) => path.relative(suiteDir, file));
+    expect(scanned).toContain(path.join("src", "hacknet", "types.ts"));
+    expect(scanned).toContain(path.join("src", "contracts", "types.ts"));
+    expect(scanned).toContain(path.join("src", "contracts", "solvers", "constants.ts"));
   });
 
   it("fires on a synthetic threshold and ignores ledger keys, indices and allowed constants", () => {

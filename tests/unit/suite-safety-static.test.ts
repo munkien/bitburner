@@ -1114,6 +1114,10 @@ describe("Requirement 5: suite sources never delete, escape /data, or open a net
     // Non-vacuity: the walker finds the real sources and the real write sites.
     expect(scan.files.length).toBeGreaterThan(20);
     expect(scan.writeCallSites).toBeGreaterThan(0);
+    // The new A4/A5 trees are inside the scanned set, not silently skipped.
+    expect(scan.files).toContain(path.join("hacknet", "types.ts"));
+    expect(scan.files).toContain(path.join("contracts", "types.ts"));
+    expect(scan.files).toContain(path.join("contracts", "solvers", "constants.ts"));
     expect(scan.violations).toEqual([]);
   });
 

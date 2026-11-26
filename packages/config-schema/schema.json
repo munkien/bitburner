@@ -12,7 +12,9 @@
     "augmentations",
     "watchdog",
     "logging",
-    "stocks"
+    "stocks",
+    "hacknet",
+    "contracts"
   ],
   "properties": {
     "preset": {
@@ -291,6 +293,133 @@
           "type": "integer",
           "minimum": 1,
           "description": "Write the stocks summary into /data/status.json every N orchestrator ticks"
+        }
+      }
+    },
+    "hacknet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "reserve",
+        "maxPaybackHours",
+        "maxSpendShare",
+        "maxBuysPerCycle",
+        "projectionDriftTolerance",
+        "hashSellThreshold",
+        "hashSpend"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run the Hacknet module alongside the hacking economy"
+        },
+        "reserve": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Money Hacknet must keep; the only reserve binding Hacknet buys"
+        },
+        "maxPaybackHours": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 168,
+          "description": "Highest accepted payback period in hours"
+        },
+        "maxSpendShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share of spare money Hacknet may spend in one cycle"
+        },
+        "maxBuysPerCycle": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "description": "Hard ceiling on Hacknet writes per cycle"
+        },
+        "projectionDriftTolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "description": "Relative projection drift at which execution stops the cycle"
+        },
+        "hashSellThreshold": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1,
+          "description": "Sell hashes for money once hashes reach this share of capacity"
+        },
+        "hashSpend": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["upgrade"],
+            "properties": {
+              "upgrade": {
+                "type": "string",
+                "enum": [
+                  "Sell for Money",
+                  "Sell for Corporation Funds",
+                  "Reduce Minimum Security",
+                  "Increase Maximum Money",
+                  "Improve Studying",
+                  "Improve Gym Training",
+                  "Exchange for Corporation Research",
+                  "Exchange for Bladeburner Rank",
+                  "Exchange for Bladeburner SP",
+                  "Generate Coding Contract",
+                  "Company Favor"
+                ]
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Target server or company; required for targeted upgrades only"
+              },
+              "maxLevel": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Stop buying this upgrade once its level reaches this cap"
+              }
+            },
+            "if": {
+              "properties": {
+                "upgrade": {
+                  "enum": ["Reduce Minimum Security", "Increase Maximum Money", "Company Favor"]
+                }
+              }
+            },
+            "then": {
+              "required": ["target"]
+            },
+            "else": {
+              "not": {
+                "required": ["target"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "scanIntervalMs", "minTriesRemaining"],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Find and solve coding contracts on every reachable server"
+        },
+        "scanIntervalMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "description": "Delay between contract scan cycles in the worker loop"
+        },
+        "minTriesRemaining": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Skip a contract whose remaining tries fall below this floor"
         }
       }
     }

@@ -7,50 +7,11 @@
 import { createRecorder, createRunId, runOrchestrator } from "./orchestrator/index.ts";
 import type { RunOrchestratorOptions } from "./orchestrator/index.ts";
 import { createBatchLauncher } from "./economy/batch.ts";
-import { DEFAULTS } from "./config/defaults.ts";
+import { CONFIG_PATH, mergeConfig } from "./config/load.ts";
 import type { NsPort } from "./orchestrator/ns.ts";
 import type { Config } from "./config/types.ts";
 
-export const CONFIG_PATH = "/data/config.json";
-
-/** Merge the operator's config over the in-game defaults, ignoring unknown keys. */
-export function mergeConfig(raw: unknown): { config: Config; warnings: string[] } {
-  const warnings: string[] = [];
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
-    return { config: DEFAULTS, warnings: ["config: not an object; using defaults"] };
-  }
-  const candidate = raw as Partial<Config> & { preset?: unknown };
-  const preset = typeof candidate.preset === "string" ? candidate.preset : DEFAULTS.preset;
-  const config: Config = {
-    ...DEFAULTS,
-    ...candidate,
-    preset: preset as Config["preset"],
-    spending: { ...DEFAULTS.spending, ...(candidate.spending ?? {}) },
-    targeting: { ...DEFAULTS.targeting, ...(candidate.targeting ?? {}) },
-    batching: { ...DEFAULTS.batching, ...(candidate.batching ?? {}) },
-    factions: { ...DEFAULTS.factions, ...(candidate.factions ?? {}) },
-    augmentations: { ...DEFAULTS.augmentations, ...(candidate.augmentations ?? {}) },
-    watchdog: { ...DEFAULTS.watchdog, ...(candidate.watchdog ?? {}) },
-    logging: { ...DEFAULTS.logging, ...(candidate.logging ?? {}) },
-    stocks: {
-      ...DEFAULTS.stocks,
-      ...(candidate.stocks ?? {}),
-      access: { ...DEFAULTS.stocks.access, ...(candidate.stocks?.access ?? {}) },
-      tuning: { ...DEFAULTS.stocks.tuning, ...(candidate.stocks?.tuning ?? {}) },
-    },
-  };
-  const merged: Config =
-    config.spending.reserve < 0
-      ? (() => {
-          warnings.push("config: negative reserve ignored; using default");
-          return {
-            ...config,
-            spending: { ...config.spending, reserve: DEFAULTS.spending.reserve },
-          };
-        })()
-      : config;
-  return { config: merged, warnings };
-}
+export { CONFIG_PATH, mergeConfig };
 
 /**
  * Everything the loop needs, wired once. Exported so a test can prove the

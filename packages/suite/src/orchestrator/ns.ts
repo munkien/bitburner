@@ -10,10 +10,18 @@
  */
 
 import type { StockPort } from "../stocks/types.ts";
+import type { HacknetPort } from "../hacknet/types.ts";
+import type { ContractPort } from "../contracts/types.ts";
 
 export interface PlayerInfo {
   readonly money: number;
   readonly skills: { readonly hacking: number };
+  /**
+   * v3.0.1 `getPlayer().mults`: the player's current multipliers. Hacknet reads
+   * `hacknet_node_money` to estimate a first node's production when no node is
+   * owned yet; every other module ignores it.
+   */
+  readonly mults?: Readonly<Record<string, number>>;
   /**
    * v3.0.1 `getPlayer().factions`: factions the player has joined. Membership
    * is distinct from an invitation and survives until the next prestige.
@@ -114,6 +122,12 @@ export interface NsPort {
   getServer(host: string): ServerInfo;
   getServerMaxRam(host: string): number;
   scan(host?: string): string[];
+  /**
+   * v3.0.1 `ns.ls(host, substring?)`: every file name on the host, sorted.
+   * The substring is matched as `("/" + filename).includes(substring)`, so
+   * `.cct` finds coding contracts. The contracts module is the only caller.
+   */
+  ls(host?: string, filter?: string): string[];
   fileExists(path: string, host?: string): boolean;
 
   // Hacking analyzers. `formulas` is unavailable in BN1; these are the
@@ -164,6 +178,18 @@ export interface NsPort {
   // `stocks/execute.ts` the only trade writer and `stocks/access.ts` the only
   // access-ladder writer. A module without access no-ops.
   stock: StockPort;
+
+  // The Hacknet namespace (v3.0.1 `ns.hacknet`). `hacknet/observe.ts` is the
+  // only reader and `hacknet/execute.ts` the only writer; a disabled module
+  // makes zero calls.
+  hacknet: HacknetPort;
+
+  /**
+   * The coding-contract namespace (v3.0.1 `ns.codingcontract`). It must never
+   * be referenced from `main.ts`'s import graph: contracts run in the separate
+   * worker so `main.ts` does not pay the `attempt` RAM cost.
+   */
+  codingcontract: ContractPort;
 
   // Writes. Only act.ts may call these.
   nuke(host: string): boolean;

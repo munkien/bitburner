@@ -32,5 +32,10 @@
       "minFractionFloor": 0.02,
       "minFractionCeiling": 0.12
     }
+  },
+  "hacknet": {
+    "reserve": 1000000,
+    "maxPaybackHours": 8,
+    "maxSpendShare": 0.5
   }
 }
