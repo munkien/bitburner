@@ -181,6 +181,48 @@ const PORT_OPENERS = {
 
 const HOME = "home";
 
+/** v3.0.1 `CompanyName` enum (`src/Company/Enums.ts`), the Company Favor targets. */
+const COMPANY_NAMES: readonly string[] = [
+  "ECorp",
+  "MegaCorp",
+  "Bachman & Associates",
+  "Blade Industries",
+  "NWO",
+  "Clarke Incorporated",
+  "OmniTek Incorporated",
+  "Four Sigma",
+  "KuaiGong International",
+  "Fulcrum Technologies",
+  "Storm Technologies",
+  "DefComm",
+  "Helios Labs",
+  "VitaLife",
+  "Icarus Microsystems",
+  "Universal Energy",
+  "Galactic Cybersystems",
+  "AeroCorp",
+  "Omnia Cybersystems",
+  "Solaris Space Systems",
+  "DeltaOne",
+  "Global Pharmaceuticals",
+  "Nova Medical",
+  "Central Intelligence Agency",
+  "National Security Agency",
+  "Watchdog Security",
+  "LexoCorp",
+  "Rho Construction",
+  "Alpha Enterprises",
+  "Aevum Police Headquarters",
+  "SysCore Securities",
+  "CompuTek",
+  "NetLink Technologies",
+  "Carmichael Security",
+  "FoodNStuff",
+  "Joe's Guns",
+  "Omega Software",
+  "Noodle Bar",
+];
+
 function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const { fixture } = options;
   const clock = options.clock ?? createClock();
@@ -581,12 +623,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const hashUpgradeCost = (upgrade: HashUpgradeName, count = N.one): number => {
     counters.hashCalls += N.one;
-    if (hacknetMode !== "servers") {
-      return Number.POSITIVE_INFINITY;
-    }
+    // v3.0.1 validates the enum member before the node-mode Infinity return.
     const meta = GAME_CONSTANTS.hashUpgrades[upgrade];
     if (meta === undefined) {
       throw new Error(`Invalid Hash Upgrade: ${String(upgrade)}`);
+    }
+    if (hacknetMode !== "servers") {
+      return Number.POSITIVE_INFINITY;
     }
     const level = hashUpgradeLevels[upgrade] ?? N.zero;
     if ("cost" in meta) {
@@ -598,6 +641,35 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       count *
       (count + N.two * level + N.one)
     );
+  };
+
+  /**
+   * `HacknetHelpers.tsx` → applyEffectOfHashUpgrade failure cases. The fake
+   * player has no corporation and no Bladeburner membership.
+   */
+  const hashEffectFailure = (upgrade: HashUpgradeName, target: string): string | undefined => {
+    switch (upgrade) {
+      case "Sell for Corporation Funds":
+      case "Exchange for Corporation Research":
+        return "You have not created a corporation.";
+      case "Exchange for Bladeburner Rank":
+      case "Exchange for Bladeburner SP":
+        return "You have not joined Bladeburner.";
+      case "Reduce Minimum Security":
+      case "Increase Maximum Money": {
+        const host = servers.get(target);
+        if (host === undefined) {
+          return `'${target}' is not a server.`;
+        }
+        return host.hostname === HOME || host.purchasedByPlayer
+          ? `'${target}' is not a valid target.`
+          : undefined;
+      }
+      case "Company Favor":
+        return COMPANY_NAMES.includes(target) ? undefined : `'${target}' is not a company.`;
+      default:
+        return undefined;
+    }
   };
 
   const storeHashes = (amount: number): number => {
@@ -1385,6 +1457,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       }
       const cost = hashUpgradeCost(upgrade, count);
       if (!Number.isFinite(cost) || hashes < cost) {
+        return false;
+      }
+      // v3.0.1 `purchaseHashUpgrade` refunds and returns false when the effect
+      // cannot apply (bad target, no corporation, not in Bladeburner).
+      if (hashEffectFailure(upgrade, target) !== undefined) {
         return false;
       }
       hashes -= cost;

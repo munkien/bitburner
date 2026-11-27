@@ -103,6 +103,28 @@ describe("fake hacknet: server mode and hashes", () => {
     expect(ns.getPlayer().money).toBe(1_001_000);
   });
 
+  it("refunds and returns false when a hash upgrade's effect cannot apply", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetMode("servers");
+    mutate.setHacknetNodes([{ level: 1, ram: 1, cores: 1, cache: 1 }]);
+    mutate.setHashes(1_000);
+    expect(ns.hacknet.spendHashes("Reduce Minimum Security", "no-such-host")).toBe(false);
+    expect(ns.hacknet.spendHashes("Reduce Minimum Security", "home")).toBe(false);
+    expect(ns.hacknet.spendHashes("Company Favor", "Not A Company")).toBe(false);
+    expect(ns.hacknet.spendHashes("Exchange for Bladeburner Rank")).toBe(false);
+    expect(ns.hacknet.numHashes()).toBe(1_000);
+    expect(ns.hacknet.getHashUpgradeLevel("Reduce Minimum Security")).toBe(0);
+
+    expect(ns.hacknet.spendHashes("Reduce Minimum Security", "n00dles")).toBe(true);
+    expect(ns.hacknet.spendHashes("Company Favor", "MegaCorp")).toBe(true);
+    expect(ns.hacknet.numHashes()).toBe(1_000 - 50 - 200);
+  });
+
+  it("rejects an unknown hash upgrade name even in node mode", () => {
+    const { ns } = setup();
+    expect(() => ns.hacknet.hashCost("Not An Upgrade" as never)).toThrow(/Invalid Hash Upgrade/);
+  });
+
   it("returns 0/Infinity/false in node mode and records each hash call", () => {
     const { ns, counters } = setup();
     expect(ns.hacknet.numHashes()).toBe(0);
