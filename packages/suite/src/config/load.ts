@@ -6,8 +6,8 @@
  * operator's `/data/config.json` over it. Both `main.ts` and the contracts
  * worker import this module so they read one identical config.
  *
- * Unknown top-level keys are ignored (the game may carry fields written by a
- * newer suite); a negative spending reserve is refused and warned about.
+ * Unknown top-level keys are dropped from the merged config (the game may carry
+ * fields written by a newer suite); a negative spending reserve is refused and warned about.
  */
 import { DEFAULTS } from "./defaults.ts";
 import type { Config } from "./types.ts";
@@ -18,7 +18,7 @@ import type { Config } from "./types.ts";
  */
 export const CONFIG_PATH = "/data/config.json";
 
-/** Merge the operator's config over the in-game defaults, ignoring unknown keys. */
+/** Merge the operator's config over the in-game defaults, dropping unknown top-level keys. */
 export function mergeConfig(raw: unknown): { config: Config; warnings: string[] } {
   const warnings: string[] = [];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -26,9 +26,9 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
   }
   const candidate = raw as Partial<Config> & { preset?: unknown };
   const preset = typeof candidate.preset === "string" ? candidate.preset : DEFAULTS.preset;
+  // Every Config key is listed explicitly (no `...candidate` spread), so the
+  // type checker enforces completeness and unknown top-level keys are dropped.
   const config: Config = {
-    ...DEFAULTS,
-    ...candidate,
     preset: preset as Config["preset"],
     spending: { ...DEFAULTS.spending, ...(candidate.spending ?? {}) },
     targeting: { ...DEFAULTS.targeting, ...(candidate.targeting ?? {}) },

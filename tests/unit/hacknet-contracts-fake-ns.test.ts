@@ -315,6 +315,39 @@ describe("fake hacknet: literal v3.0.1 source costs", () => {
     expect(ns.hacknet.getCoreUpgradeCost(0)).toBeCloseTo(1_000_000, 6);
     expect(ns.hacknet.getCacheUpgradeCost(0)).toBeCloseTo(10_000_000, 6);
   });
+
+  // Stats above 1 raise each upgrade multiplier to a power ≥ 1, so a typo in
+  // any GAME_CONSTANTS multiplier changes these values (at stats of 1 the
+  // multiplier is raised to 0 and cannot be observed).
+  it("prices node-mode upgrades of a level-2 RAM-2 core-2 node at 520 / 76,800 / 740,000", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetNodes([{ level: 2, ram: 2, cores: 2 }]);
+    // HacknetNodes.ts: LevelBaseCost 500 × UpgradeLevelMult 1.04^(2−1).
+    expect(ns.hacknet.getLevelUpgradeCost(0)).toBeCloseTo(520, 9);
+    // RAM 2 × RamBaseCost 30,000 × UpgradeRamMult 1.28^log2(2).
+    expect(ns.hacknet.getRamUpgradeCost(0)).toBeCloseTo(76_800, 9);
+    // CoreBaseCost 500,000 × UpgradeCoreMult 1.48^(2−1).
+    expect(ns.hacknet.getCoreUpgradeCost(0)).toBeCloseTo(740_000, 9);
+  });
+
+  it("prices server-mode upgrades of a RAM-2 core-2 cache-2 server at 560,000 / 1,550,000 / 18,500,000", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetMode("servers");
+    mutate.setHacknetNodes([{ level: 1, ram: 2, cores: 2, cache: 2 }]);
+    // HacknetServers.ts: RAM 2 × RamBaseCost 200,000 × UpgradeRamMult 1.4^log2(2).
+    expect(ns.hacknet.getRamUpgradeCost(0)).toBeCloseTo(560_000, 6);
+    // CoreBaseCost 1e6 × UpgradeCoreMult 1.55^(2−1).
+    expect(ns.hacknet.getCoreUpgradeCost(0)).toBeCloseTo(1_550_000, 6);
+    // CacheBaseCost 10e6 × UpgradeCacheMult 1.85^(2−1).
+    expect(ns.hacknet.getCacheUpgradeCost(0)).toBeCloseTo(18_500_000, 6);
+  });
+
+  it("a level-1 RAM-2 core-1 node produces 1.5 × 1.035 = 1.5525 money/s", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetNodes([{ level: 1, ram: 2, cores: 1 }]);
+    // HacknetNodes.ts calculateMoneyGainRate: 1 × 1.5 × 1.035^(2−1) × (1+5)/6.
+    expect(ns.hacknet.getNodeStats(0).production).toBeCloseTo(1.5525, 12);
+  });
 });
 
 describe("fake hacknet: node-mode and server-count caps", () => {

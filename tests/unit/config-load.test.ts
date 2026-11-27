@@ -12,7 +12,7 @@ describe("config/load.ts", () => {
     expect(CONFIG_PATH).toBe("/data/config.json");
   });
 
-  it("merges nested sections over the defaults and keeps untouched keys", () => {
+  it("merges nested sections over the defaults, keeps untouched keys, drops unknown keys", () => {
     const { config, warnings } = mergeConfig({
       preset: "aggressive",
       hacknet: { reserve: 5_000_000, hashSpend: [{ upgrade: "Improve Studying", maxLevel: 3 }] },
@@ -27,6 +27,8 @@ describe("config/load.ts", () => {
     expect(config.contracts.scanIntervalMs).toBe(120_000);
     expect(config.contracts.minTriesRemaining).toBe(DEFAULTS.contracts.minTriesRemaining);
     expect(config.spending).toEqual(DEFAULTS.spending);
+    expect(config).not.toHaveProperty("unknownFutureKey");
+    expect(Object.keys(config).sort()).toEqual(Object.keys(DEFAULTS).sort());
   });
 
   it("returns the defaults with a warning for a non-object config", () => {
