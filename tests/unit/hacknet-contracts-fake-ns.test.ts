@@ -284,3 +284,70 @@ describe("fake ls and logging channels", () => {
     expect(state.tprintLogs).toEqual(["decision line"]);
   });
 });
+
+/**
+ * Literal costs copied from bitburner-src v3.0.1 (not derived from
+ * `GAME_CONSTANTS`), so a typo in that table fails here:
+ * - `Hacknet/data/Constants.ts` HacknetNodeConstants: LevelBaseCost 500,
+ *   RamBaseCost 30e3, CoreBaseCost 500e3, MaxRam 64, MaxCores 16.
+ * - HacknetServerConstants: BaseCost 50e3, PurchaseMult 3.2, RamBaseCost
+ *   200e3, CoreBaseCost 1e6, CacheBaseCost 10e6, MaxServers 20.
+ * - `formulas/HacknetServers.ts` calculateLevelUpgradeCost: 10 * BaseCost *
+ *   1.1^startingLevel (loop starts at currLevel = startingLevel) → 550,000;
+ *   calculateServerCost(n) returns Infinity when n - 1 >= MaxServers.
+ */
+describe("fake hacknet: literal v3.0.1 source costs", () => {
+  it("prices node-mode upgrades of a level-1 RAM-1 core-1 node at 500 / 30,000 / 500,000", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetNodes([{ level: 1, ram: 1, cores: 1 }]);
+    expect(ns.hacknet.getLevelUpgradeCost(0)).toBeCloseTo(500, 9);
+    expect(ns.hacknet.getRamUpgradeCost(0)).toBeCloseTo(30_000, 9);
+    expect(ns.hacknet.getCoreUpgradeCost(0)).toBeCloseTo(500_000, 9);
+  });
+
+  it("prices server-mode purchase and upgrades of a level-1 server at the source values", () => {
+    const { ns, mutate } = setup();
+    mutate.setHacknetMode("servers");
+    mutate.setHacknetNodes([{ level: 1, ram: 1, cores: 1, cache: 1 }]);
+    expect(ns.hacknet.getPurchaseNodeCost()).toBeCloseTo(160_000, 6);
+    expect(ns.hacknet.getLevelUpgradeCost(0)).toBeCloseTo(550_000, 6);
+    expect(ns.hacknet.getRamUpgradeCost(0)).toBeCloseTo(200_000, 6);
+    expect(ns.hacknet.getCoreUpgradeCost(0)).toBeCloseTo(1_000_000, 6);
+    expect(ns.hacknet.getCacheUpgradeCost(0)).toBeCloseTo(10_000_000, 6);
+  });
+});
+
+describe("fake hacknet: node-mode and server-count caps", () => {
+  it("returns Infinity and refuses the RAM upgrade at the 64 GB node cap", () => {
+    const { ns, mutate, inspect } = setup(1e15);
+    mutate.setHacknetNodes([{ level: 1, ram: 64, cores: 1 }]);
+    expect(ns.hacknet.getRamUpgradeCost(0)).toBe(Number.POSITIVE_INFINITY);
+    expect(ns.hacknet.upgradeRam(0)).toBe(false);
+    expect(ns.hacknet.getNodeStats(0).ram).toBe(64);
+    expect(ns.getPlayer().money).toBe(1e15);
+    expect(inspect().hacknet.writes).toEqual([]);
+  });
+
+  it("returns Infinity and refuses the core upgrade at the 16-core node cap", () => {
+    const { ns, mutate, inspect } = setup(1e15);
+    mutate.setHacknetNodes([{ level: 1, ram: 1, cores: 16 }]);
+    expect(ns.hacknet.getCoreUpgradeCost(0)).toBe(Number.POSITIVE_INFINITY);
+    expect(ns.hacknet.upgradeCore(0)).toBe(false);
+    expect(ns.hacknet.getNodeStats(0).cores).toBe(16);
+    expect(ns.getPlayer().money).toBe(1e15);
+    expect(inspect().hacknet.writes).toEqual([]);
+  });
+
+  it("refuses a 21st server: cost Infinity, purchaseNode -1, money unchanged", () => {
+    const { ns, mutate } = setup(1e30);
+    mutate.setHacknetMode("servers");
+    mutate.setHacknetNodes(
+      Array.from({ length: 20 }, () => ({ level: 1, ram: 1, cores: 1, cache: 1 })),
+    );
+    expect(ns.hacknet.numNodes()).toBe(20);
+    expect(ns.hacknet.getPurchaseNodeCost()).toBe(Number.POSITIVE_INFINITY);
+    expect(ns.hacknet.purchaseNode()).toBe(-1);
+    expect(ns.hacknet.numNodes()).toBe(20);
+    expect(ns.getPlayer().money).toBe(1e30);
+  });
+});

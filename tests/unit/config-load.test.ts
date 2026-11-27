@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULTS } from "../../packages/suite/src/config/defaults";
+import { CONFIG_PATH, mergeConfig } from "../../packages/suite/src/config/load";
+import * as main from "../../packages/suite/src/main";
+
+/**
+ * Spec § 14.2: `config/load.ts` owns config merging so the contracts worker can
+ * read the same config as `main.ts` without importing the orchestrator.
+ */
+describe("config/load.ts", () => {
+  it("reads the game-side /data/config.json path", () => {
+    expect(CONFIG_PATH).toBe("/data/config.json");
+  });
+
+  it("merges nested sections over the defaults and keeps untouched keys", () => {
+    const { config, warnings } = mergeConfig({
+      preset: "aggressive",
+      hacknet: { reserve: 5_000_000, hashSpend: [{ upgrade: "Improve Studying", maxLevel: 3 }] },
+      contracts: { scanIntervalMs: 120_000 },
+      unknownFutureKey: { anything: true },
+    });
+    expect(warnings).toEqual([]);
+    expect(config.preset).toBe("aggressive");
+    expect(config.hacknet.reserve).toBe(5_000_000);
+    expect(config.hacknet.maxPaybackHours).toBe(DEFAULTS.hacknet.maxPaybackHours);
+    expect(config.hacknet.hashSpend).toEqual([{ upgrade: "Improve Studying", maxLevel: 3 }]);
+    expect(config.contracts.scanIntervalMs).toBe(120_000);
+    expect(config.contracts.minTriesRemaining).toBe(DEFAULTS.contracts.minTriesRemaining);
+    expect(config.spending).toEqual(DEFAULTS.spending);
+  });
+
+  it("returns the defaults with a warning for a non-object config", () => {
+    const { config, warnings } = mergeConfig(null);
+    expect(config).toEqual(DEFAULTS);
+    expect(warnings).toEqual(["config: not an object; using defaults"]);
+  });
+
+  it("refuses a negative spending reserve and warns", () => {
+    const { config, warnings } = mergeConfig({ spending: { reserve: -5 } });
+    expect(config.spending.reserve).toBe(DEFAULTS.spending.reserve);
+    expect(warnings).toEqual(["config: negative reserve ignored; using default"]);
+  });
+
+  it("is the same function main.ts re-exports", () => {
+    expect(main.mergeConfig).toBe(mergeConfig);
+  });
+});
