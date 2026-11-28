@@ -12,6 +12,7 @@ import type { Config } from "../../packages/suite/src/config/types.ts";
 import {
   compareCandidates,
   decideHacknet,
+  executeHacknet,
   observeHacknet,
   type HacknetCandidate,
   type HacknetNodeObservation,
@@ -312,5 +313,82 @@ describe("§ 7.4 step 3: the cache-rule head", () => {
     const decision = decideHacknet(obs, cfg, { money: 1e11, savingFor: null });
     expect(decision.reason).toContain('cache: capacity 64 < "Improve Studying" cost 100');
     expect(decision.actions.some((a) => a.kind === "cache")).toBe(true);
+  });
+});
+
+describe("§ 7.4 step 1 (amended): one evaluation interval of headroom below capacity", () => {
+  // v3.0.1 HashUpgradesMetadata: Sell for Money costs a flat 4 hashes.
+  const SELL_COST = 4;
+  const CAPACITY = 1024;
+  const THRESHOLD = 0.9;
+
+  function servers(hashes: number, capacity: number) {
+    const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
+    fake.mutate.setHashCapacity(capacity);
+    fake.mutate.setHashes(hashes);
+    const cfg = config({ hashSpend: [] });
+    const obs = observeHacknet(fake.ns, cfg);
+    return { fake, cfg, obs, rate: obs.nodes[0]!.production };
+  }
+
+  it("sells below capacity − rate × interval when that is under the 90% threshold", () => {
+    const { cfg, obs, rate } = servers(900, CAPACITY);
+    // An interval whose production (~200 hashes) exceeds the 10% threshold headroom.
+    const seconds = 200 / rate;
+    const target = CAPACITY - rate * seconds;
+    expect(target).toBeLessThan(THRESHOLD * CAPACITY);
+    expect(900).toBeLessThan(THRESHOLD * CAPACITY); // the old rule would not sell at all
+
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      secondsUntilNextEvaluation: seconds,
+    });
+    const sell = decision.hashSpends.find((spend) => spend.source === "overflow");
+    expect(sell?.upgrade).toBe("Sell for Money");
+    const count = sell?.count ?? 0;
+    const left = 900 - count * SELL_COST;
+    // Below the target, so the next interval's production fits under capacity…
+    expect(left).toBeLessThan(target);
+    expect(left + rate * seconds).toBeLessThan(CAPACITY);
+    // …and minimal: one sale fewer would leave hashes at or above the target.
+    expect(left + SELL_COST).toBeGreaterThanOrEqual(target);
+  });
+
+  it("keeps the 90% threshold when one interval of production fits in the remaining 10%", () => {
+    const { cfg, obs, rate } = servers(950, CAPACITY);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      secondsUntilNextEvaluation: 50 / rate,
+    });
+    // Same count as the plain threshold rule: (950 − 921.6) / 4 → 8 sales.
+    expect(decision.hashSpends).toEqual([
+      { source: "overflow", upgrade: "Sell for Money", count: 8 },
+    ]);
+    expect(decision.hashWarnings).toBeUndefined();
+  });
+
+  it("sells everything sellable and logs when one interval out-produces capacity", () => {
+    const { fake, cfg, obs, rate } = servers(62, 64);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      secondsUntilNextEvaluation: 100 / rate,
+    });
+    expect(decision.hashSpends).toEqual([
+      { source: "overflow", upgrade: "Sell for Money", count: Math.floor(62 / SELL_COST) },
+    ]);
+    expect(decision.hashWarnings?.[0]).toMatch(/^capacity < one interval of production/);
+
+    executeHacknet(decision, fake.ns, cfg);
+    expect(fake.peek.hashes()).toBe(62 % SELL_COST);
+    expect(
+      fake
+        .inspect()
+        .printLogs.some((line) =>
+          line.startsWith("hacknet: hashes: capacity < one interval of production"),
+        ),
+    ).toBe(true);
   });
 });

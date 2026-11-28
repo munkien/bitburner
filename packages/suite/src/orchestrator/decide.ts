@@ -297,10 +297,13 @@ function withSavingFor(decision: Decision, savingFor: SavingFor | null): Decisio
 }
 
 /**
- * The augmentation a farm step is saving for: the planner's own evaluation of
- * the next configured augmentation when it is offered and rep-ready but not
- * affordable (spec § 14.1; never parsed from `nextGoal`). A capped cycle
- * farms without saving: no purchase may happen before the install.
+ * The augmentation a farm step is saving for (spec § 4.2 amendment): the
+ * planner's own evaluation of the next configured augmentation (spec § 14.1;
+ * never parsed from `nextGoal`) when it is rep-ready and its **price** exceeds
+ * the money on hand. Affordability is judged against the price only: when the
+ * planner holds back merely because of the global `spending.reserve`, Hacknet
+ * is not paused (only `hacknet.reserve` binds it, anti-scenario 2). A capped
+ * cycle farms without saving: no purchase may happen before the install.
  */
 function unaffordableAugmentation(view: View): SavingFor | null {
   if (capReached(view.obs, view.ledger, view.config)) {
@@ -314,7 +317,8 @@ function unaffordableAugmentation(view: View): SavingFor | null {
   ) {
     return null;
   }
-  return { name: evaluation.name, price: evaluation.augmentation.price };
+  const price = evaluation.augmentation.price;
+  return view.obs.player.money < price ? { name: evaluation.name, price } : null;
 }
 
 /**
@@ -341,12 +345,16 @@ function progressionDecision(view: View): Decision {
     case "purchase": {
       const seller = view.obs.factions.find((candidate) => candidate.name === intent.faction);
       if (seller !== undefined && !seller.isMember) {
-        return joinDecision(
-          view,
-          plan.phase,
-          seller.name,
-          `join ${seller.name}`,
-          `join ${seller.name} before purchasing ${intent.name}: an invitation is not membership`,
+        // Join-then-buy: the purchase follows the join, so its price is spoken for.
+        return withSavingFor(
+          joinDecision(
+            view,
+            plan.phase,
+            seller.name,
+            `join ${seller.name}`,
+            `join ${seller.name} before purchasing ${intent.name}: an invitation is not membership`,
+          ),
+          { name: intent.name, price: intent.price },
         );
       }
       return decision(
@@ -420,12 +428,15 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
       );
     case "purchase":
       if (!daedalus.isMember) {
-        return joinDecision(
-          view,
-          "redpill",
-          DAEDALUS,
-          `join ${DAEDALUS}`,
-          `join ${DAEDALUS} before purchasing ${RED_PILL}: an invitation is not membership`,
+        return withSavingFor(
+          joinDecision(
+            view,
+            "redpill",
+            DAEDALUS,
+            `join ${DAEDALUS}`,
+            `join ${DAEDALUS} before purchasing ${RED_PILL}: an invitation is not membership`,
+          ),
+          { name: RED_PILL, price: step.price },
         );
       }
       return decision(
@@ -573,6 +584,11 @@ export interface DecideOptions {
    * true for direct callers/tests.
    */
   readonly stocksActionDue?: boolean;
+  /**
+   * Game seconds until the next evaluation (the loop delay), so Hacknet's
+   * overflow guard leaves one interval of hash production free. Defaults to 0.
+   */
+  readonly secondsUntilNextEvaluation?: number;
 }
 
 /**
@@ -629,7 +645,12 @@ function withStocks(
  * decision's `savingFor` (never recomputes it) and the observed money; a
  * disabled module or a missing observation leaves the decision untouched.
  */
-function withHacknet(observation: Observation, config: Config, decision: Decision): Decision {
+function withHacknet(
+  observation: Observation,
+  config: Config,
+  decision: Decision,
+  options: DecideOptions,
+): Decision {
   const hacknetObservation = observation.hacknet;
   if (!config.hacknet.enabled || hacknetObservation === undefined) {
     return decision;
@@ -638,6 +659,7 @@ function withHacknet(observation: Observation, config: Config, decision: Decisio
     const hacknet = decideHacknet(hacknetObservation, config, {
       money: observation.player.money,
       savingFor: decision.savingFor ?? null,
+      secondsUntilNextEvaluation: options.secondsUntilNextEvaluation ?? 0,
     });
     return Object.freeze({ ...decision, hacknet });
   } catch (error) {
@@ -669,5 +691,6 @@ export function decide(
     observation,
     config,
     withStocks(observation, config, ledger, decidePhase(observation, config, ledger), options),
+    options,
   );
 }

@@ -169,10 +169,20 @@ function executeHashSpends(
   return done;
 }
 
+export interface HacknetExecuteOptions {
+  /**
+   * The live wallet at the start of the Hacknet step, as the caller refreshed it
+   * after the phase actions spent (`act.ts`). The cycle cap is re-derived from
+   * it. Absent: read `getPlayer().money` here.
+   */
+  readonly startMoney?: number;
+}
+
 export function executeHacknet(
   decision: HacknetDecision,
   ns: Pick<NsPort, "hacknet" | "getPlayer" | "print">,
   config: Pick<Config, "hacknet">,
+  options: HacknetExecuteOptions = {},
 ): HacknetExecution {
   const logs: string[] = [];
   const log = (line: string): void => {
@@ -181,6 +191,9 @@ export function executeHacknet(
   };
   const hacknet = ns.hacknet;
   const settings = config.hacknet;
+  for (const warning of decision.hashWarnings ?? []) {
+    log(`hacknet: hashes: ${warning}`);
+  }
   const hashSpends =
     decision.hashSpends.length === 0 ? [] : executeHashSpends(decision, hacknet, config, log);
 
@@ -201,7 +214,7 @@ export function executeHacknet(
   const reserve = settings.reserve;
   let startMoney: number;
   try {
-    startMoney = ns.getPlayer().money;
+    startMoney = options.startMoney ?? ns.getPlayer().money;
   } catch (error) {
     return finish(`hold: live money unreadable (${messageOf(error)})`);
   }

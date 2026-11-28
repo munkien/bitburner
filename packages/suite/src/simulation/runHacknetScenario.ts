@@ -15,10 +15,10 @@
  * the contract defines; accrual between ticks is reported in `hashesWasted`.
  *
  * `augmentationSaving` uses the real planner path: one fixture faction is made
- * a member with enough reputation for one of its augmentations, which the
- * config makes the only priority. Under the preset's global reserve that
- * augmentation is unaffordable, so the planner reports it and `decide` sets
- * `savingFor`. After N ticks the augmentation is installed in the fake, the
+ * a member with enough reputation for one of its augmentations priced above
+ * the scenario's money, which the config makes the only priority. Its price is
+ * out of reach, so the planner reports it unaffordable and `decide` sets
+ * `savingFor` (spec § 4.2: judged against the price, not the global reserve). After N ticks the augmentation is installed in the fake, the
  * planner stops reporting it, and Hacknet resumes. No decision is overridden.
  */
 
@@ -59,6 +59,11 @@ export interface HacknetScenarioOptions {
    * `main.ts` loop delay (1 s); long simulations (24 h) pass a coarser step.
    */
   tickMs?: number;
+  /**
+   * Extension beyond the interface contract: overrides applied to the preset's
+   * `hacknet` section (e.g. a larger `maxBuysPerCycle` so a cycle meets its cap).
+   */
+  hacknet?: Partial<Omit<Config["hacknet"], "hashSpend">>;
 }
 
 export interface HacknetScenarioResult {
@@ -110,13 +115,16 @@ function scenarioConfig(fixture: Bn1Fixture, options: HacknetScenarioOptions): C
           ...(entry.target === undefined ? {} : { target: entry.target }),
           ...(entry.maxLevel === undefined ? {} : { maxLevel: entry.maxLevel }),
         }));
-  return { ...base, hacknet: { ...base.hacknet, hashSpend } };
+  return { ...base, hacknet: { ...base.hacknet, ...options.hacknet, hashSpend } };
 }
 
 /** The fixture faction/augmentation the planner will report as unaffordable. */
-function savingTarget(fixture: Bn1Fixture): { faction: string; name: string; repReq: number } {
+function savingTarget(
+  fixture: Bn1Fixture,
+  money: number,
+): { faction: string; name: string; repReq: number } {
   for (const augmentation of fixture.augmentations) {
-    if (augmentation.prereqs.length > 0) {
+    if (augmentation.prereqs.length > 0 || augmentation.price <= money) {
       continue;
     }
     const seller = fixture.factions.find((faction) =>
@@ -163,7 +171,7 @@ export async function runHacknetScenario(
   let config = scenarioConfig(fixture, options);
 
   const saving = options.augmentationSaving;
-  const target = saving === undefined ? undefined : savingTarget(fixture);
+  const target = saving === undefined ? undefined : savingTarget(fixture, options.money);
   if (target !== undefined) {
     fake.mutate.setFaction(target.faction, { invited: true, member: true, rep: target.repReq });
     config = { ...config, augmentations: { ...config.augmentations, priority: [target.name] } };

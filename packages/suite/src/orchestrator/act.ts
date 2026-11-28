@@ -533,11 +533,15 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
 
       // Hacknet is always-on and runs after the phase actions, so a same-tick
       // augmentation purchase spends first (spec § 4.1). The executor re-reads
-      // live money before every buy and gates it on `hacknet.reserve`.
+      // live money before every buy and gates it on `hacknet.reserve`. The
+      // cycle cap starts from the wallet the phase actions actually left: the
+      // tracked balance assumes the planned price, the live one is what was paid.
       let hacknetExecution: HacknetExecution | undefined;
       if (decision.hacknet !== undefined) {
         refreshSpendState(ns, spendState, spendState.balance);
-        hacknetExecution = executeHacknet(decision.hacknet, ns, options.config);
+        hacknetExecution = executeHacknet(decision.hacknet, ns, options.config, {
+          startMoney: spendState.balance,
+        });
       }
       return {
         ledger,

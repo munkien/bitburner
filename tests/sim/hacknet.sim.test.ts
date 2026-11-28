@@ -45,6 +45,27 @@ describe("hacknet BN1 simulation (sim)", () => {
     expect(state.printLogs.some((line) => line.startsWith("hacknet: decision"))).toBe(true);
     expect(result.status.hacknet).toMatchObject({ mode: "nodes", max: null });
   }, 120_000);
+
+  it("sf4 with the balanced preset and a $20m money overlay buys from the first tick (not paused)", async () => {
+    // Spec § 4.2 amendment + § 14.6 money overlay. sf4 offers a rep-ready
+    // Neurotrainer I at $4m; $20m covers that price, so only the $1t global
+    // reserve holds the planner back, and that must not pause Hacknet.
+    const fixture = loadBn1Fixture("sf4");
+    fixture.player.money = 20_000_000;
+    const opening = 5;
+
+    const result = await runBn1Simulation(fixture, { maxTicks: opening });
+    const state = result.session.fake.inspect();
+    const decisions = state.printLogs.filter((line) => line.startsWith("hacknet: decision"));
+
+    expect(decisions).toHaveLength(opening);
+    expect(decisions.filter((line) => line.includes("paused: saving for"))).toEqual([]);
+    expect(decisions[0]).toMatch(/ buys=[1-9]\d* /);
+    expect(state.hacknet.nodes.length).toBeGreaterThanOrEqual(1);
+    for (const write of state.hacknet.writes) {
+      expect(write.balanceAfter).toBeGreaterThanOrEqual(fixture.config.hacknet.reserve);
+    }
+  }, 120_000);
 });
 
 describe("hacknet 24 h server-mode simulation (sim)", () => {

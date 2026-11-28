@@ -16,7 +16,9 @@
  * deliberately ignored (interview round 2).
  *
  * Hashes (server mode only): an overflow sell keeps hashes below
- * `hashSellThreshold × capacity`, then the `hashSpend` list is spent in strict
+ * `min(hashSellThreshold × capacity, capacity − one evaluation interval of
+ * production)`, so hashes made before the next evaluation always fit below
+ * capacity; then the `hashSpend` list is spent in strict
  * priority order. Both run even while buys are paused for an augmentation,
  * because neither spends money.
  */
@@ -43,6 +45,12 @@ export interface HacknetSavingFor {
 export interface HacknetContext {
   readonly money: number;
   readonly savingFor: HacknetSavingFor | null;
+  /**
+   * Game seconds until the next Hacknet evaluation (the loop delay). The
+   * overflow guard keeps this much production of headroom below capacity
+   * (spec § 7.4 step 1 amendment). Defaults to 0.
+   */
+  readonly secondsUntilNextEvaluation?: number;
 }
 
 type Mode = HacknetObservation["mode"];
@@ -197,14 +205,28 @@ export function baseHashCost(upgrade: HashUpgradeName, level: number): number {
 interface HashPlan {
   readonly spends: readonly HacknetHashSpend[];
   readonly lines: readonly string[];
+  /** Hash conditions the overflow guard cannot cure (logged as `hacknet: hashes: …`). */
+  readonly warnings: readonly string[];
   /** Set when the cache rule (§ 7.4 step 3) applies: the head entry's hash cost. */
   readonly cacheHeadCost?: number;
 }
 
+/** Observed hashes/s across all servers (non-finite readings count as 0). */
+function hashRate(obs: HacknetObservation): number {
+  return obs.nodes.reduce(
+    (total, node) => total + (finitePositive(node.production) ? node.production : 0),
+    0,
+  );
+}
+
 /** § 7.4: overflow guard, then the strict-priority list. Server mode only. */
-function planHashes(obs: HacknetObservation, hacknet: Config["hacknet"]): HashPlan {
+function planHashes(
+  obs: HacknetObservation,
+  hacknet: Config["hacknet"],
+  secondsUntilNextEvaluation: number,
+): HashPlan {
   if (obs.mode !== "servers") {
-    return { spends: [], lines: [] };
+    return { spends: [], lines: [], warnings: [] };
   }
   const spends: HacknetHashSpend[] = [];
   const lines: string[] = [];
@@ -222,16 +244,26 @@ function planHashes(obs: HacknetObservation, hacknet: Config["hacknet"]): HashPl
 
   let hashes = obs.hashes;
   const capacity = obs.hashCapacity;
+  // § 7.4 step 1 (amended): leave one evaluation interval of production below
+  // capacity, so hashes made before the next evaluation are never lost.
+  const intervalProduction = hashRate(obs) * Math.max(0, secondsUntilNextEvaluation);
   const threshold = hacknet.hashSellThreshold * capacity;
-  if (capacity > 0 && hashes >= threshold) {
+  const target = Math.max(0, Math.min(threshold, capacity - intervalProduction));
+  const warnings: string[] = [];
+  if (capacity > 0 && intervalProduction >= capacity) {
+    warnings.push(
+      `capacity < one interval of production (capacity ${formatHacknetNumber(capacity)}, ${formatHacknetNumber(intervalProduction)} hashes per ${formatHacknetNumber(secondsUntilNextEvaluation)}s)`,
+    );
+  }
+  if (capacity > 0 && hashes >= target) {
     const sellCost = hashCost(SELL_FOR_MONEY);
-    const needed = Math.floor((hashes - threshold) / sellCost) + 1;
+    const needed = Math.floor((hashes - target) / sellCost) + 1;
     const count = Math.min(needed, Math.floor(hashes / sellCost));
     if (count >= 1) {
       hashes -= count * sellCost;
       spends.push({ source: "overflow", upgrade: SELL_FOR_MONEY, count });
       lines.push(
-        `overflow: sell ${count}×${formatHacknetNumber(sellCost)} hashes; hashes ${formatHacknetNumber(obs.hashes)}≥${hacknet.hashSellThreshold}×capacity ${formatHacknetNumber(capacity)}`,
+        `overflow: sell ${count}×${formatHacknetNumber(sellCost)} hashes; hashes ${formatHacknetNumber(obs.hashes)}≥target ${formatHacknetNumber(target)} = min(${hacknet.hashSellThreshold}×capacity ${formatHacknetNumber(capacity)}, capacity − ${formatHacknetNumber(intervalProduction)} per interval)`,
       );
     }
   }
@@ -287,10 +319,10 @@ function planHashes(obs: HacknetObservation, hacknet: Config["hacknet"]): HashPl
       lines.push(
         `cache: capacity ${formatHacknetNumber(capacity)} < "${head}" cost ${formatHacknetNumber(headCost)}`,
       );
-      return { spends, lines, cacheHeadCost: headCost };
+      return { spends, lines, warnings, cacheHeadCost: headCost };
     }
   }
-  return { spends, lines };
+  return { spends, lines, warnings };
 }
 
 function summary(
@@ -318,7 +350,7 @@ export function decideHacknet(
     return { actions: [], hashSpends: [], reason: summary(obs, [], [], stopReason), stopReason };
   }
 
-  const hashPlan = planHashes(obs, hacknet);
+  const hashPlan = planHashes(obs, hacknet, context.secondsUntilNextEvaluation ?? 0);
   const hashSpends = hashPlan.spends;
   const decided = (
     actions: readonly HacknetAction[],
@@ -331,6 +363,7 @@ export function decideHacknet(
       hashSpends,
       reason: summary(obs, actions, hashSpends, stopReason) + hashNote,
       stopReason,
+      ...(hashPlan.warnings.length === 0 ? {} : { hashWarnings: hashPlan.warnings }),
       ...(budget === undefined ? {} : { budget }),
     };
   };

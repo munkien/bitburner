@@ -250,6 +250,8 @@ export interface HacknetDecision {
   readonly reason: string;
   /** Why the buy loop stopped (cap, reserve, no eligible candidate, pause). */
   readonly stopReason: string;
+  /** Hash conditions the overflow guard cannot cure; each prints as `hacknet: hashes: …`. */
+  readonly hashWarnings?: readonly string[];
   /**
    * The cycle budget the buys were selected under: start money, the Hacknet
    * reserve and the cap `maxSpendShare × (money − reserve)`. Absent when buys

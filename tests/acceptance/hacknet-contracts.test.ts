@@ -23,7 +23,16 @@ const NODE_BASE_COST = 1000;
 describe("Scenario 1: early game growth", () => {
   it("buys a first node then upgrades within the 25% cap and never below the $10m reserve", async () => {
     const start = 12_000_000;
-    const result = await runHacknetScenario({ mode: "nodes", money: start, nodes: [], ticks: 1 });
+    // Balanced preset except maxBuysPerCycle: at the preset's 50 the cycle runs
+    // out of buys (≈ $47k) long before the $500k cap. 1000 (the schema maximum)
+    // lets this cycle reach the cap the scenario describes.
+    const result = await runHacknetScenario({
+      mode: "nodes",
+      money: start,
+      nodes: [],
+      ticks: 1,
+      hacknet: { maxBuysPerCycle: 1000 },
+    });
     const cap = SPEND_SHARE * (start - RESERVE);
 
     expect(result.buys.length).toBeGreaterThan(1);
@@ -35,7 +44,10 @@ describe("Scenario 1: early game growth", () => {
       expect(buy.paybackHours).toBeLessThanOrEqual(MAX_PAYBACK_HOURS);
     }
     // The cycle stopped because the next cheapest eligible buy would pass the cap.
-    expect(result.stopReason).toMatch(/cap/);
+    expect(result.buys.length).toBeLessThan(1000);
+    expect(result.stopReason.startsWith("cap:")).toBe(true);
+    const next = /cost=([\d.e+]+)/.exec(result.stopReason);
+    expect(spent + Number(next?.[1])).toBeGreaterThan(cap);
     // C3: one print-channel line per buy naming payback, cap and reserve.
     const buyLines = result.printLogs.filter((line) => line.startsWith("hacknet: buy"));
     expect(buyLines).toHaveLength(result.buys.length);
@@ -235,6 +247,8 @@ describe("Anti-scenarios", () => {
       ticks: 500,
     });
     expect(Math.max(...result.hashTrace)).toBeLessThan(64);
+    // Production between evaluations is never lost to the cap (spec § 7.4 step 1).
+    expect(result.hashesWasted).toBe(0);
     expect(result.listSpends).toHaveLength(0);
   });
 });

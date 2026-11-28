@@ -126,6 +126,108 @@ describe("Decision.savingFor", () => {
     expect(decision.savingFor).toEqual({ name: RED_PILL, price: 5_000_000_000 });
   });
 
+  it("names the augmentation behind a join-then-buy step (seller not yet joined)", () => {
+    // Spec § 4.2 amendment (a): affordable and rep-ready, but CyberSec is only an
+    // invitation, so this tick's action is the join; the purchase follows it.
+    const offer = gen1Offer(10_000);
+    const observation = makeObservation({
+      player: { money: 100_000_000, hackingLevel: 1, portOpeners: [] },
+      ...offer,
+      factions: [{ ...offer.factions[0]!, isMember: false }],
+      hacknet: oneNode(),
+    });
+    const decision = decide(observation, config(), ledger);
+
+    expect(decision.actions.map((action) => action.type)).toEqual(["joinFaction"]);
+    expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
+    expect(decision.hacknet?.actions).toHaveLength(0);
+    expect(decision.hacknet?.stopReason).toBe(`paused: saving for ${GEN1} at 7e7`);
+  });
+
+  it("names The Red Pill when Daedalus must be joined before buying it", () => {
+    const observation = makeObservation({
+      player: { money: 6_000_000_000, hackingLevel: 1, portOpeners: [] },
+      installedAugmentations: INSTALLED_30,
+      factions: [
+        makeFaction({
+          name: DAEDALUS,
+          rep: 2_500_000,
+          augmentations: [RED_PILL],
+          isMember: false,
+        }),
+      ],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 5_000_000_000,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+      hacknet: oneNode(),
+    });
+    const decision = decide(
+      observation,
+      config({ augmentations: { priority: [RED_PILL], keepReserve: 0 } }),
+      ledger,
+    );
+
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({ type: "joinFaction", faction: DAEDALUS });
+    expect(decision.savingFor).toEqual({ name: RED_PILL, price: 5_000_000_000 });
+    expect(decision.hacknet?.actions).toHaveLength(0);
+  });
+
+  it("is null when money covers the price and only the global reserve holds the planner back", () => {
+    // Spec § 4.2 amendment (b): $100m ≥ the 7e7 price, but the $1t global
+    // reserve makes the planner farm. That reserve must not block Hacknet.
+    const observation = makeObservation({
+      player: { money: 100_000_000, hackingLevel: 1, portOpeners: [] },
+      ...gen1Offer(10_000),
+      hacknet: oneNode(),
+    });
+    const decision = decide(
+      observation,
+      config({ spending: { reserve: 1_000_000_000_000 } }),
+      ledger,
+    );
+
+    expect(decision.phase).toBe("money");
+    expect(decision.actions.some((action) => action.type === "purchaseAugmentation")).toBe(false);
+    expect(decision.savingFor).toBeNull();
+    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
+    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
+  });
+
+  it("is null when the augmentation cap is reached, even with an unaffordable next augmentation", () => {
+    // Spec § 4.2 amendment (d): one augmentation already bought (and installed)
+    // this cycle fills cap 1; Gen I at 7e7 > $20m would otherwise be "saved for".
+    const capped = {
+      ...ledger,
+      augmentations: [
+        { name: "Neurotrainer I", faction: "CyberSec", purchasedAt: 10, installedAt: 20 },
+      ],
+    };
+    const observation = makeObservation({
+      player: { money: 20_000_000, hackingLevel: 1, portOpeners: [] },
+      ...gen1Offer(10_000),
+      hacknet: oneNode(),
+    });
+    const cappedConfig = config({ spending: { reserve: 0, augmentations: { cap: 1 } } });
+    const uncappedConfig = config({ spending: { reserve: 0, augmentations: { cap: 2 } } });
+
+    // Control: the same world one slot below the cap does save for Gen I.
+    expect(decide(observation, uncappedConfig, capped).savingFor).toEqual({
+      name: GEN1,
+      price: GEN1_PRICE,
+    });
+    const decision = decide(observation, cappedConfig, capped);
+    expect(decision.nextGoal).toMatch(/augmentation cap reached/);
+    expect(decision.savingFor).toBeNull();
+    expect(decision.hacknet?.actions.length).toBeGreaterThan(0);
+    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
+  });
+
   it("is null when the plan is grinding reputation, and hacknet then buys", () => {
     const observation = makeObservation({
       player: { money: 50_000_000, hackingLevel: 1, portOpeners: [] },

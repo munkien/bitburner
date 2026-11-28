@@ -61,6 +61,12 @@ export interface TickContext {
    * gating). Omitted before the first evaluation.
    */
   readonly stockReason?: string;
+  /**
+   * Milliseconds the loop sleeps before the next tick. Hacknet's overflow guard
+   * keeps one interval of hash production below capacity (spec § 7.4 step 1).
+   * Omitted means 0 (the next evaluation follows at once).
+   */
+  readonly tickDelayMs?: number;
 }
 
 export interface TickResult {
@@ -226,6 +232,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   );
   const decision = decide(observation, context.config, context.ledger, {
     stocksActionDue: stockActed,
+    secondsUntilNextEvaluation: (context.tickDelayMs ?? 0) / 1000,
   });
   // Exactly one decision line per stock evaluation, never per 1 s tick: the
   // decision exists only on ticks where the action set is due. `print` reaches
@@ -591,6 +598,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         tick,
         now: currentNow,
         executor,
+        tickDelayMs,
         ...(previous === undefined ? {} : { previous }),
         ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
         ...(lastStockReason === undefined ? {} : { stockReason: lastStockReason }),
