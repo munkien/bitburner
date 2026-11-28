@@ -1,0 +1,260 @@
+/**
+ * H2: the pure Hacknet strategy (spec § 7.1–7.2, criteria 2 and 3).
+ *
+ * Observations are either read from the fail-loud fake through the real
+ * `observeHacknet` path, or hand-built when a test needs an exact tie. Oracles
+ * come from the cited v3.0.1 constants (Hacknet/data/Constants.ts), not from
+ * the strategy.
+ */
+import { describe, expect, it } from "vitest";
+import { DEFAULTS } from "../../packages/suite/src/config/defaults.ts";
+import type { Config } from "../../packages/suite/src/config/types.ts";
+import {
+  compareCandidates,
+  decideHacknet,
+  observeHacknet,
+  type HacknetCandidate,
+  type HacknetNodeObservation,
+  type HacknetObservation,
+} from "../../packages/suite/src/hacknet/index.ts";
+import {
+  createFakeNs,
+  type FakeHacknetNodeState,
+} from "../../packages/suite/src/testing/fakeNs.ts";
+import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures.ts";
+
+// v3.0.1 Hacknet/data/Constants.ts
+const NODE_BASE_COST = 1000;
+const LEVEL_BASE_COST = 500;
+const LEVEL_MULT = 1.04;
+const PURCHASE_MULT = 1.85;
+// Balanced preset (spec § 5).
+const RESERVE = 10_000_000;
+
+function config(overrides: Partial<Config["hacknet"]> = {}): Config {
+  const base = structuredClone(DEFAULTS);
+  return { ...base, hacknet: { ...base.hacknet, ...overrides } };
+}
+
+function observeFake(
+  nodes: FakeHacknetNodeState[],
+  options: { mode?: "nodes" | "servers"; money?: number; cfg?: Config } = {},
+) {
+  const fixture = loadBn1Fixture("sf4");
+  fixture.player.money = options.money ?? 12_000_000;
+  const fake = createFakeNs({ fixture });
+  fake.mutate.setHacknetMode(options.mode ?? "nodes");
+  fake.mutate.setHacknetNodes(nodes);
+  return { ...fake, obs: observeHacknet(fake.ns, options.cfg ?? config()) };
+}
+
+/** A node-mode node with hand-set production and live costs. */
+function node(
+  index: number,
+  production: number,
+  costs: { level?: number; ram?: number; core?: number },
+  level = 10,
+): HacknetNodeObservation {
+  return {
+    index,
+    name: `hacknet-node-${index}`,
+    level,
+    ram: 1,
+    cores: 1,
+    production,
+    timeOnline: 0,
+    totalProduction: 0,
+    costs: {
+      level: costs.level ?? Number.POSITIVE_INFINITY,
+      ram: costs.ram ?? Number.POSITIVE_INFINITY,
+      core: costs.core ?? Number.POSITIVE_INFINITY,
+    },
+  };
+}
+
+function nodesObservation(nodes: HacknetNodeObservation[]): HacknetObservation {
+  return {
+    mode: "nodes",
+    count: nodes.length,
+    max: Number.POSITIVE_INFINITY,
+    nodes,
+    // Far too expensive to ever pay back, so only upgrades compete.
+    purchaseCost: 1e30,
+    hashes: 0,
+    hashCapacity: 0,
+    hashUpgradeLevels: {},
+    hashCosts: {},
+    moneyMultiplier: 1,
+  };
+}
+
+const context = { money: 1e12, savingFor: null };
+
+describe("criterion 2: cheapest eligible first, then each tie-break", () => {
+  it("buys a cheaper eligible upgrade before an expensive one with a much shorter payback", () => {
+    // node 0: level gain 15/10 = 1.5/s at $5,000 → 0.93h. node 1: 0.1/s at $1,000 → 2.8h.
+    const obs = nodesObservation([node(0, 15, { level: 5_000 }), node(1, 1, { level: 1_000 })]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 1 }), context);
+    expect(decision.actions).toHaveLength(1);
+    expect(decision.actions[0]).toMatchObject({ kind: "level", node: 1, cost: 1_000 });
+    expect(decision.actions[0]?.paybackHours).toBeCloseTo(1_000 / 0.1 / 3600, 9);
+  });
+
+  it("on equal cost picks the lower payback", () => {
+    const obs = nodesObservation([node(0, 2, { level: 1_000 }), node(1, 8, { level: 1_000 })]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 1 }), context);
+    expect(decision.actions[0]).toMatchObject({ node: 1, cost: 1_000 });
+  });
+
+  it("on equal cost and payback picks the lower node index regardless of observation order", () => {
+    const obs = nodesObservation([node(1, 5, { level: 1_000 }), node(0, 5, { level: 1_000 })]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 1 }), context);
+    expect(decision.actions[0]).toMatchObject({ node: 0 });
+  });
+
+  it("on a full tie orders kinds level < ram < core < cache < node", () => {
+    const make = (kind: HacknetCandidate["kind"]): HacknetCandidate => ({
+      kind,
+      node: 0,
+      cost: 1_000,
+      gainPerSec: 1,
+      paybackHours: 1,
+      projected: false,
+    });
+    const shuffled = (["node", "core", "cache", "level", "ram"] as const).map(make);
+    expect([...shuffled].sort(compareCandidates).map((c) => c.kind)).toEqual([
+      "level",
+      "ram",
+      "core",
+      "cache",
+      "node",
+    ]);
+  });
+
+  it("projects the next level cost from the game formula after the first buy", () => {
+    const { obs } = observeFake([{ level: 1, ram: 1, cores: 1 }]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 2 }), context);
+    expect(decision.actions.map((a) => [a.kind, a.cost, a.projected])).toEqual([
+      ["level", LEVEL_BASE_COST, false],
+      ["level", LEVEL_BASE_COST * LEVEL_MULT, true],
+    ]);
+  });
+
+  it("with no nodes buys a first node at the live $1,000 then projects the second at ×1.85", () => {
+    const { obs } = observeFake([]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 50 }), {
+      money: 12_000_000,
+      savingFor: null,
+    });
+    expect(decision.actions[0]).toMatchObject({ kind: "node", node: 0, cost: NODE_BASE_COST });
+    const second = decision.actions.find((a) => a.kind === "node" && a.node === 1);
+    expect(second?.cost).toBeCloseTo(NODE_BASE_COST * PURCHASE_MULT, 6);
+    expect(second?.projected).toBe(true);
+  });
+});
+
+describe("eligibility and budget guards", () => {
+  it("holds with a C3 reason when everything is maxed and a new node pays back too slowly", () => {
+    const { obs } = observeFake(
+      Array.from({ length: 40 }, () => ({ level: 200, ram: 64, cores: 16 })),
+    );
+    const decision = decideHacknet(obs, config(), { money: 1e15, savingFor: null });
+    expect(decision.actions).toEqual([]);
+    expect(decision.stopReason).toMatch(/^hold: no candidate with payback ≤ 4h/);
+  });
+
+  it("never selects an upgrade whose live cost is Infinity (at max)", () => {
+    const { obs } = observeFake([{ level: 200, ram: 1, cores: 1 }]);
+    expect(obs.nodes[0]?.costs.level).toBe(Number.POSITIVE_INFINITY);
+    const decision = decideHacknet(obs, config({ maxPaybackHours: 168 }), context);
+    expect(decision.actions.length).toBeGreaterThan(0);
+    expect(decision.actions.some((a) => a.kind === "level" && a.node === 0)).toBe(false);
+    expect(decision.actions.every((a) => Number.isFinite(a.cost))).toBe(true);
+  });
+
+  it("excludes a candidate whose payback exceeds maxPaybackHours", () => {
+    // $1,000 for 0.05/s → 5.6h > 4h.
+    const obs = nodesObservation([node(0, 0.5, { level: 1_000 })]);
+    expect(decideHacknet(obs, config(), context).actions).toEqual([]);
+    expect(decideHacknet(obs, config({ maxPaybackHours: 6 }), context).actions[0]).toMatchObject({
+      kind: "level",
+      node: 0,
+    });
+  });
+
+  it("holds below the hacknet reserve and ignores the $1t global spending reserve", () => {
+    const { obs } = observeFake([]);
+    const cfg = config();
+    expect(cfg.spending.reserve).toBeGreaterThan(12_000_000);
+    const below = decideHacknet(obs, cfg, { money: RESERVE, savingFor: null });
+    expect(below.actions).toEqual([]);
+    expect(below.stopReason).toBe("hold: money 1e7 below hacknet reserve 1e7");
+    const above = decideHacknet(obs, cfg, { money: 12_000_000, savingFor: null });
+    expect(above.actions.length).toBeGreaterThan(0);
+  });
+
+  it("stops at the cycle cap maxSpendShare × (money − reserve)", () => {
+    const { obs } = observeFake([]);
+    const money = RESERVE + 20_000;
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 1000 }), {
+      money,
+      savingFor: null,
+    });
+    const spent = decision.actions.reduce((sum, a) => sum + a.cost, 0);
+    expect(decision.budget?.cap).toBe(5_000);
+    expect(spent).toBeLessThanOrEqual(5_000);
+    expect(spent).toBeGreaterThan(0);
+    expect(decision.stopReason).toMatch(/^cap: next .* would exceed spent=.*\/cap=5e3 reserve=1e7/);
+  });
+
+  it("never plans more than maxBuysPerCycle buys", () => {
+    const { obs } = observeFake([]);
+    const decision = decideHacknet(obs, config({ maxBuysPerCycle: 3 }), {
+      money: 1e12,
+      savingFor: null,
+    });
+    expect(decision.actions).toHaveLength(3);
+    expect(decision.stopReason).toMatch(/^limit: maxBuysPerCycle=3/);
+  });
+
+  it("estimates a first node from the player multiplier when none is owned", () => {
+    const { obs } = observeFake([]);
+    const slow = { ...obs, moneyMultiplier: 0.001 };
+    // 1.5 × 0.001 $/s for $1,000 → 185h: ineligible.
+    expect(decideHacknet(slow, config(), { money: 12e6, savingFor: null }).actions).toEqual([]);
+  });
+
+  it("an unavailable namespace holds with the read error as reason", () => {
+    const obs = { ...nodesObservation([]), unavailable: "hacknet read failed: boom" };
+    const decision = decideHacknet(obs, config(), context);
+    expect(decision.actions).toEqual([]);
+    expect(decision.stopReason).toBe("hold: hacknet unavailable (hacknet read failed: boom)");
+  });
+});
+
+describe("criterion 3: pause while saving for an augmentation", () => {
+  it("plans zero buys and names the augmentation and price", () => {
+    const { obs } = observeFake([{ level: 1, ram: 1, cores: 1 }]);
+    const decision = decideHacknet(obs, config(), {
+      money: 50_000_000,
+      savingFor: { name: "Neurotrophic", price: 5e9 },
+    });
+    expect(decision.actions).toEqual([]);
+    expect(decision.stopReason).toBe("paused: saving for Neurotrophic at 5e9");
+  });
+
+  it("still plans the overflow sell while paused", () => {
+    const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
+    fake.mutate.setHashCapacity(1024);
+    fake.mutate.setHashes(950);
+    const obs = observeHacknet(fake.ns, config());
+    const decision = decideHacknet(obs, config({ hashSpend: [] }), {
+      money: 50_000_000,
+      savingFor: { name: "Neurotrophic", price: 5e9 },
+    });
+    expect(decision.actions).toEqual([]);
+    expect(decision.hashSpends).toEqual([
+      { source: "overflow", upgrade: "Sell for Money", count: 8 },
+    ]);
+  });
+});

@@ -128,6 +128,8 @@ export const GAME_CONSTANTS = {
   },
   /** Non-game unit conversion used by the payback rule (seconds in an hour). */
   secondsPerHour: 3600,
+  /** `Hacknet/HacknetNode.ts` / `HacknetServer.ts` → upgradeRam: each RAM level doubles RAM. */
+  ramUpgradeFactor: 2,
   /**
    * `HashUpgradesMetadata.tsx` cost/value table. `cost` is only present for
    * Sell for Money (4 hashes per purchase); every other entry is levelled.
@@ -193,6 +195,11 @@ export interface HacknetObservation {
   readonly hashCapacity: number;
   /** Only names that have a non-zero level, so node mode stays empty. */
   readonly hashUpgradeLevels: Readonly<Partial<Record<HashUpgradeName, number>>>;
+  /**
+   * Live `hashCost(upgrade, 1)` for "Sell for Money" and every upgrade the
+   * config's `hashSpend` list names. Empty in node mode (spec § 14.3).
+   */
+  readonly hashCosts?: Readonly<Partial<Record<HashUpgradeName, number>>>;
   /** `getPlayer().mults.hacknet_node_money`, or 1 when unavailable. */
   readonly moneyMultiplier: number;
   /** Present only when the namespace could not be read (Iron Law 8). */
@@ -204,7 +211,7 @@ export type HacknetUpgradeKind = "level" | "ram" | "core" | "cache" | "node";
 /** One buy candidate before selection. */
 export interface HacknetCandidate {
   readonly kind: HacknetUpgradeKind;
-  /** Node index; -1 for a new node. */
+  /** Node index; for a new node, the index it will receive (the current count). */
   readonly node: number;
   readonly cost: number;
   readonly gainPerSec: number;
@@ -222,6 +229,8 @@ export interface HacknetAction {
   readonly cost: number;
   readonly paybackHours: number;
   readonly projected: boolean;
+  /** Money/s the buy is expected to add (hashes valued at the Sell-for-Money rate). */
+  readonly gainPerSec?: number;
 }
 
 /** A hash purchase decision (`overflow` runs even while buys are paused). */
@@ -239,6 +248,16 @@ export interface HacknetDecision {
   readonly reason: string;
   /** Why the buy loop stopped (cap, reserve, no eligible candidate, pause). */
   readonly stopReason: string;
+  /**
+   * The cycle budget the buys were selected under: start money, the Hacknet
+   * reserve and the cap `maxSpendShare × (money − reserve)`. Absent when buys
+   * were not evaluated (unavailable, paused, at or below the reserve).
+   */
+  readonly budget?: {
+    readonly money: number;
+    readonly reserve: number;
+    readonly cap: number;
+  };
 }
 
 /** The forward-feed summary written into `/data/status.json` (spec § 7.7). */
