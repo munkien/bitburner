@@ -353,3 +353,44 @@ describe("skip set durability", () => {
     expect(fake.fs.exists(CONTRACTS_PATH)).toBe(true);
   });
 });
+
+describe("skip set when a host cannot be listed", () => {
+  it("keeps a host's skip entries while its ls fails, and never re-attempts them after", () => {
+    const { fake, config } = setup();
+    seed(fake, "n00dles", "w.cct", "Minimum Path Sum in a Triangle");
+    const state: ContractsState = {
+      skipped: [
+        {
+          host: "n00dles",
+          file: "w.cct",
+          type: "Minimum Path Sum in a Triangle",
+          reason: "wrong answer",
+          at: 1,
+        },
+      ],
+    };
+    const failingLs = new Proxy(nsOf(fake), {
+      get(target, prop, receiver) {
+        if (prop === "ls") {
+          return (host: string, filter?: string): string[] => {
+            if (host === "n00dles") {
+              throw new Error("host unavailable");
+            }
+            return target.ls(host, filter);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const blind = runContractsOnce(failingLs, config, state, 2);
+    expect(blind.state.skipped).toEqual(state.skipped);
+    expect(fake.inspect().printLogs).toContainEqual(
+      expect.stringMatching(/^WARN contracts: ls n00dles failed: host unavailable/),
+    );
+
+    const next = runContractsOnce(nsOf(fake), config, blind.state, 3);
+    expect(attemptCalls(fake)).toHaveLength(0);
+    expect(next.state.skipped).toEqual(state.skipped);
+  });
+});

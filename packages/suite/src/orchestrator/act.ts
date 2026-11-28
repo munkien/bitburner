@@ -108,7 +108,7 @@ export interface ExecutionResult {
   readonly stockAccess?: AccessTier;
   /** What the Hacknet module actually did this tick (absent when disabled). */
   readonly hacknet?: HacknetExecution;
-  /** The contracts worker launch check this tick (absent when contracts are disabled). */
+  /** The contracts worker launch check this tick (absent on a game-reset tick). */
   readonly contractsLaunch?: ContractsLaunchResult;
 }
 
@@ -555,10 +555,9 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       const resetThisTick = decision.actions.some(
         (action) => action.type === "installAugmentations" || action.type === "hackWorldDaemon",
       );
-      const contractsLaunch =
-        options.config.contracts.enabled && !resetThisTick
-          ? ensureContractsWorker(ns, options.config)
-          : undefined;
+      // Whether the module is enabled is judged against the current
+      // `/data/config.json` (as the worker does), not main's startup copy.
+      const contractsLaunch = resetThisTick ? undefined : ensureContractsWorker(ns, options.config);
       return {
         ledger,
         results,

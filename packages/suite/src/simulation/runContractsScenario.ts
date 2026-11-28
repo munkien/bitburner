@@ -37,6 +37,8 @@ export interface ContractsScenarioOptions {
     type: string;
     rooted: boolean;
     forceWrongAnswer?: boolean;
+    /** Which fixture instance of the type to seed (default the first). */
+    instance?: number;
   }[];
   cycles: number;
   homeFreeRam?: number;
@@ -85,7 +87,7 @@ function requireArray(type: string, answer: unknown): unknown[] {
  * The game-side checker for types where several answers are correct; `undefined`
  * keeps the fake's exact comparison against the fixture's reference answer.
  */
-function equivalenceCheck(
+export function equivalenceCheck(
   type: string,
   data: unknown,
   reference: unknown,
@@ -98,14 +100,22 @@ function equivalenceCheck(
     };
   }
   if (type === "Proper 2-Coloring of a Graph") {
+    // Transcribed from v3.0.1 `CodingContract/contracts/Proper2ColoringOfAGraph.ts`:
+    // `validateAnswer` (an array of only 0/1, else a format error) and
+    // `solver` (no proper coloring → the answer must be empty; otherwise the
+    // two ends of every edge differ). The fixture marks a colorable graph with
+    // a null reference and an uncolorable one with `[]`.
     const [, edges] = data as [number, [number, number][]];
-    const expected = reference as unknown[];
+    const colorable = !(Array.isArray(reference) && reference.length === N.zero);
     return (answer) => {
       const colors = requireArray(type, answer);
-      if (expected.length === 0) {
-        return colors.length === 0;
+      if (colors.some((color) => color !== N.zero && color !== N.one)) {
+        throw new Error(`The answer is not in the right format for contract '${type}'`);
       }
-      return colors.length === expected.length && edges.every(([a, b]) => colors[a] !== colors[b]);
+      if (!colorable) {
+        return colors.length === N.zero;
+      }
+      return edges.every(([a, b]) => colors[a] !== colors[b]);
     };
   }
   return undefined;
@@ -113,7 +123,7 @@ function equivalenceCheck(
 
 function contractSpec(entry: ContractsScenarioOptions["contracts"][number]): FakeContractSpec {
   const fixture = Object.hasOwn(FIXTURE_TYPES, entry.type) ? FIXTURE_TYPES[entry.type] : undefined;
-  const instance = fixture?.instances[N.zero];
+  const instance = fixture?.instances[entry.instance ?? N.zero];
   if (fixture === undefined || instance === undefined) {
     // Unknown type: arbitrary data; any submission would be a defect.
     return { host: entry.host, file: entry.file, type: entry.type, data: N.zero, answer: N.zero };

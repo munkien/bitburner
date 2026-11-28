@@ -18,6 +18,7 @@ import {
   runContractsWorker,
   type ContractsWorkerNs,
 } from "../../packages/suite/src/contracts/worker";
+import fixtureJson from "../../packages/suite/src/testing/data/contracts-v3.0.1.json";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
@@ -202,12 +203,86 @@ describe("ensureContractsWorker", () => {
     expect(fake.inspect().printLogs[0]).toMatch(/^contracts: not launched — launch check failed: /);
   });
 
-  it("makes no game call when contracts are disabled", () => {
+  it("only checks the current config file when contracts are disabled", () => {
     const { fake, config } = setup();
     const disabled = { ...config, contracts: { ...config.contracts, enabled: false } };
 
     ensureContractsWorker(fake.ns, disabled);
 
-    expect(fake.calls).toEqual([]);
+    expect(fake.calls).toEqual([{ method: "fileExists", args: [CONFIG_PATH, "home"] }]);
+  });
+
+  it("judges enabled from the current /data/config.json over main's startup copy", () => {
+    const { fake, config } = setup(64);
+    fake.fs.seed(CONTRACTS_WORKER_SCRIPT, "// bundle");
+    fake.fs.seed(
+      CONFIG_PATH,
+      JSON.stringify({ ...config, contracts: { ...config.contracts, enabled: false } }),
+    );
+
+    const outcome = ensureContractsWorker(fake.ns, config);
+
+    expect(outcome).toEqual({ launched: false, reason: "contracts: disabled by config" });
+    expect(fake.calls.some((call) => call.method === "exec" || call.method === "ps")).toBe(false);
+    expect(fake.inspect().printLogs).toEqual([]);
+  });
+});
+
+describe("skips survive a worker restart (anti-scenario 4, Iron Law 7)", () => {
+  const TYPE = "Minimum Path Sum in a Triangle";
+  const reference = (() => {
+    const instance = (
+      fixtureJson.types as unknown as Record<
+        string,
+        { instances: { data: unknown; answer: unknown }[] }
+      >
+    )[TYPE]!.instances[0]!;
+    return instance;
+  })();
+
+  it("a fresh worker never attempts a contract persisted as a wrong answer", async () => {
+    const { fake, config } = setup();
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+    // The game would accept the answer now: only the persisted skip stops the attempt.
+    fake.mutate.addContract({
+      host: "n00dles",
+      file: "w.cct",
+      type: TYPE,
+      ...reference,
+      maxTries: 10,
+    });
+    fake.fs.seed(
+      CONTRACTS_PATH,
+      JSON.stringify({
+        version: 1,
+        skipped: [{ host: "n00dles", file: "w.cct", type: TYPE, reason: "wrong answer", at: 1 }],
+      }),
+    );
+
+    await runContractsWorker(workerNs(fake, []), { maxCycles: 2, now: () => fake.clock.now() });
+
+    expect(fake.calls.filter((call) => call.method === "codingcontract.attempt")).toEqual([]);
+    const status = JSON.parse(fake.fs.read(CONTRACTS_PATH)) as ContractsStatus;
+    expect(status.skipped).toEqual([
+      expect.objectContaining({ file: "w.cct", reason: "wrong answer" }),
+    ]);
+  });
+
+  it("two worker runs on one game make exactly one attempt on a wrongly answered contract", async () => {
+    const { fake, config } = setup();
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+    fake.mutate.addContract({
+      host: "n00dles",
+      file: "w.cct",
+      type: TYPE,
+      ...reference,
+      maxTries: 10,
+      checkAnswer: () => false,
+    });
+
+    await runContractsWorker(workerNs(fake, []), { maxCycles: 1, now: () => fake.clock.now() });
+    await runContractsWorker(workerNs(fake, []), { maxCycles: 2, now: () => fake.clock.now() });
+
+    expect(fake.calls.filter((call) => call.method === "codingcontract.attempt")).toHaveLength(1);
   });
 });

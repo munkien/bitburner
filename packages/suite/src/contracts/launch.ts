@@ -6,6 +6,7 @@
  * coding-contract namespace: it only reads `ps`, `getServer` and
  * `getScriptRam`, and `exec`s the worker script by name.
  */
+import { CONFIG_PATH, loadConfigFile } from "../config/load.ts";
 import type { Config } from "../config/types.ts";
 import type { ProcessInfo, ServerInfo } from "../orchestrator/ns.ts";
 
@@ -61,6 +62,29 @@ export function planContractsLaunch(
 const normalized = (filename: string): string => filename.replace(/^\//, "");
 
 /**
+ * The contracts config in force *now*. `main.ts` loads `/data/config.json`
+ * once at startup, but the worker re-reads it every cycle and exits when the
+ * module is disabled; if the launcher kept main's startup copy, a mid-run
+ * disable would relaunch the exiting worker every tick. So the launcher reads
+ * the same file through the same loader as the worker: present → it wins
+ * (also when corrupt, where both fall back to defaults); absent → main's
+ * config, which in game is itself the defaults. `fileExists` and `read` are
+ * already in main's RAM footprint.
+ */
+export function currentContractsConfig(
+  io: { fileExists(path: string, host?: string): boolean; read(path: string): string },
+  config: Config,
+): Config["contracts"] {
+  try {
+    return io.fileExists(CONFIG_PATH, "home")
+      ? loadConfigFile(io).config.contracts
+      : config.contracts;
+  } catch {
+    return config.contracts;
+  }
+}
+
+/**
  * Read the launch inputs, plan, then `exec` or log. A running worker is the
  * steady state and is not logged; every refusal is logged so `tail main.ts`
  * shows why contracts are not being solved. Never throws.
@@ -72,10 +96,17 @@ export function ensureContractsWorker(
     getScriptRam(script: string, host?: string): number;
     exec(script: string, host: string, threads?: number, ...args: unknown[]): number;
     print(...args: unknown[]): void;
+    fileExists(path: string, host?: string): boolean;
+    read(path: string): string;
   },
-  config: Config,
+  startupConfig: Config,
 ): ContractsLaunchResult {
+  const config: Config = {
+    ...startupConfig,
+    contracts: currentContractsConfig(ns, startupConfig),
+  };
   if (!config.contracts.enabled) {
+    // Quiet: the worker logs its own exit; a disabled module is not news every tick.
     return { launched: false, reason: "contracts: disabled by config" };
   }
   let observation: ContractsLaunchObservation;

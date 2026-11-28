@@ -6,8 +6,13 @@
  * tick when it does not. A worker started by an earlier tick is not relaunched.
  */
 import { describe, expect, it } from "vitest";
+import { CONFIG_PATH } from "../../packages/suite/src/config/load";
 import type { Config } from "../../packages/suite/src/config/types";
 import { CONTRACTS_WORKER_SCRIPT } from "../../packages/suite/src/contracts/launch";
+import {
+  runContractsWorker,
+  type ContractsWorkerNs,
+} from "../../packages/suite/src/contracts/worker";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
 import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
@@ -93,5 +98,107 @@ describe("main launches the contracts worker", () => {
         (call) => call.method === "getScriptRam" && call.args[0] === CONTRACTS_WORKER_SCRIPT,
       ),
     ).toBe(false);
+  });
+});
+
+/**
+ * The game side of the worker: while its process is alive it runs one cycle
+ * per main tick; when that cycle returns without running (the config disabled
+ * the module) the script has ended, so its process goes away.
+ */
+async function runLiveWorker(fake: FakeNsHandle): Promise<void> {
+  const proc = fake.inspect().procs.find((p) => p.filename === CONTRACTS_WORKER_SCRIPT);
+  if (proc === undefined) {
+    return;
+  }
+  const run = await runContractsWorker(fake.ns as unknown as ContractsWorkerNs, {
+    maxCycles: 1,
+    now: () => fake.clock.now(),
+  });
+  if (run.cycles === 0) {
+    fake.ns.kill(proc.pid);
+  }
+}
+
+async function ticksWithWorker(fake: FakeNsHandle, config: Config, ticks: number) {
+  for (let index = 0; index < ticks; index += 1) {
+    await tick(fake, config, 1);
+    await runLiveWorker(fake);
+  }
+}
+
+const withContracts = (config: Config, enabled: boolean): string =>
+  JSON.stringify({ ...config, contracts: { ...config.contracts, enabled } });
+
+describe("main and the worker agree on the current config", () => {
+  it("a mid-run disable stops the worker without a relaunch loop; re-enabling relaunches once", async () => {
+    const { fake, config } = world(64);
+    // main loaded `config` (enabled) at startup and never re-reads it.
+    fake.fs.seed(CONFIG_PATH, withContracts(config, true));
+
+    await ticksWithWorker(fake, config, 2);
+    expect(execsOfWorker(fake)).toHaveLength(1);
+    expect(fake.inspect().procs.map((p) => p.filename)).toEqual([CONTRACTS_WORKER_SCRIPT]);
+
+    // Operator disables contracts while main runs with its enabled startup copy.
+    fake.fs.seed(CONFIG_PATH, withContracts(config, false));
+    const logsBefore = fake.inspect().printLogs.length;
+    await ticksWithWorker(fake, config, 5);
+
+    // The worker exited on its next cycle and was never relaunched.
+    expect(fake.inspect().procs).toEqual([]);
+    expect(execsOfWorker(fake)).toHaveLength(1);
+    const disabledLogs = fake.inspect().printLogs.slice(logsBefore);
+    expect(disabledLogs.filter((line) => line.startsWith("contracts: launched"))).toEqual([]);
+    expect(
+      disabledLogs.filter((line) => line === "contracts: disabled by config; worker exiting"),
+    ).toHaveLength(1);
+
+    // Re-enabling relaunches exactly once; the live worker then keeps running.
+    fake.fs.seed(CONFIG_PATH, withContracts(config, true));
+    await ticksWithWorker(fake, config, 3);
+    expect(execsOfWorker(fake)).toHaveLength(2);
+    expect(fake.inspect().procs.map((p) => p.filename)).toEqual([CONTRACTS_WORKER_SCRIPT]);
+  });
+
+  it("re-enabling in the file launches the worker even when main started disabled", async () => {
+    const { fake, config } = world(64);
+    const disabled = { ...config, contracts: { ...config.contracts, enabled: false } };
+    fake.fs.seed(CONFIG_PATH, withContracts(config, false));
+
+    await ticksWithWorker(fake, disabled, 2);
+    expect(execsOfWorker(fake)).toHaveLength(0);
+
+    fake.fs.seed(CONFIG_PATH, withContracts(config, true));
+    await ticksWithWorker(fake, disabled, 2);
+    expect(execsOfWorker(fake)).toHaveLength(1);
+  });
+});
+
+describe("the contracts launch runs after hacknet", () => {
+  it("execs the worker after the tick's hacknet writes", async () => {
+    const base = loadBn1Fixture("sf4");
+    const fake = createFakeNs({
+      fixture: {
+        ...base,
+        servers: [],
+        home: { ...base.home, neighbors: [], maxRam: 64 },
+        player: { ...base.player, money: 12_000_000 },
+      },
+      scriptRam: { [CONTRACTS_WORKER_SCRIPT]: WORKER_RAM },
+    });
+    fake.fs.seed(CONTRACTS_WORKER_SCRIPT, "// bundled worker");
+
+    await tick(fake, base.config, 1);
+
+    const methods = fake.calls.map((call) => call.method);
+    const hacknetWrites = methods
+      .map((method, index) => ({ method, index }))
+      .filter(({ method }) => /^hacknet\.(purchaseNode|upgrade)/.test(method));
+    const execIndex = fake.calls.findIndex(
+      (call) => call.method === "exec" && call.args[0] === CONTRACTS_WORKER_SCRIPT,
+    );
+    expect(hacknetWrites.length).toBeGreaterThan(0);
+    expect(execIndex).toBeGreaterThan(hacknetWrites[hacknetWrites.length - 1]!.index);
   });
 });
