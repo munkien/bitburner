@@ -175,6 +175,131 @@ export interface Contracts {
   readonly minTriesRemaining: number;
 }
 
+/** The three ranked sleeve phases (spec § 5.1 `sleeves.phases.order`). */
+export type SleevePhaseName = "faction" | "bladeburner" | "crime";
+
+/** v3.0.1 gym `LocationName` values (`Locations/Enums.ts:6,13,32,36,54`). */
+export type GymName =
+  | "Crush Fitness Gym"
+  | "Snap Fitness Gym"
+  | "Iron Gym"
+  | "Powerhouse Gym"
+  | "Millenium Fitness Gym";
+
+export interface SleevesSyncPhase {
+  readonly enabled: boolean;
+  /** Synchronize until sync reaches this value before any ranked phase. */
+  readonly target: number;
+}
+
+export interface SleevesFactionPhase {
+  readonly enabled: boolean;
+  /** Total faction slots (the game allows one sleeve per faction). */
+  readonly maxSleeves: number;
+  /** Sleeves allowed on the faction the suite has the player on (0 or 1). */
+  readonly maxSleevesOnPlayerFaction: number;
+}
+
+export interface SleevesBladeburnerPhase {
+  readonly enabled: boolean;
+  readonly maxSleeves: number;
+  readonly maxInfiltrators: number;
+  /** Start infiltrating when the lowest contract count drops below this. */
+  readonly contractsLowThreshold: number;
+  /** Stop infiltrating once the lowest contract count reaches this; ≥ the low threshold. */
+  readonly contractsRecoveredThreshold: number;
+}
+
+export interface SleevesCrimePhase {
+  /** Karma target (≤ 0); `null` turns the karma objective off. */
+  readonly karmaGoal: number | null;
+}
+
+export interface SleevesGymPhase {
+  readonly enabled: boolean;
+  readonly location: GymName;
+  /** Train while the chosen crime's success chance is below this. */
+  readonly minCrimeSuccess: number;
+  /** Never train a stat at or above this level. */
+  readonly maxStatLevel: number;
+}
+
+export interface SleevesTravelPhase {
+  readonly enabled: boolean;
+}
+
+export interface SleevesPhases {
+  /** Ranked phase order after recovery and sync; replaced wholesale on merge. */
+  readonly order: readonly SleevePhaseName[];
+  /** Sleeves with shock above this recover first. */
+  readonly shockThreshold: number;
+  readonly sync: SleevesSyncPhase;
+  readonly faction: SleevesFactionPhase;
+  readonly bladeburner: SleevesBladeburnerPhase;
+  readonly crime: SleevesCrimePhase;
+  readonly gym: SleevesGymPhase;
+  readonly travel: SleevesTravelPhase;
+}
+
+export interface SleevesAugs {
+  readonly enabled: boolean;
+}
+
+export interface SleevesCovenant {
+  readonly enabled: boolean;
+  readonly buySleeves: boolean;
+  /** Owned sleeves below this memory get memory before any new sleeve; ≤ `memoryCap`. */
+  readonly memoryFloor: number;
+  /** Memory is never upgraded at or above this. */
+  readonly memoryCap: number;
+}
+
+/** The overridable subset of `sleeves.phases` (every key optional, same bounds). */
+export interface SleevesPhasesOverride {
+  readonly order?: readonly SleevePhaseName[];
+  readonly shockThreshold?: number;
+  readonly sync?: Partial<SleevesSyncPhase>;
+  readonly faction?: Partial<SleevesFactionPhase>;
+  readonly bladeburner?: Partial<SleevesBladeburnerPhase>;
+  readonly crime?: Partial<SleevesCrimePhase>;
+  readonly gym?: Partial<SleevesGymPhase>;
+  readonly travel?: Partial<SleevesTravelPhase>;
+}
+
+/**
+ * A per-BitNode override (spec § 5.2). Cadence, window, coordination keys and
+ * `maxBuysPerCycle` are deliberately not overridable.
+ */
+export interface SleevesOverride {
+  readonly enabled?: boolean;
+  readonly reserve?: number;
+  readonly maxSpendShare?: number;
+  readonly phases?: SleevesPhasesOverride;
+  readonly augs?: Partial<SleevesAugs>;
+  readonly covenant?: Partial<SleevesCovenant>;
+}
+
+export interface Sleeves {
+  readonly enabled: boolean;
+  /** Seconds between worker evaluations. */
+  readonly evalIntervalSec: number;
+  /** How long a hand-set sleeve is left alone; 0 disables manual respect. */
+  readonly manualWindowSec: number;
+  /** Coordination older than this pauses spending. */
+  readonly coordinationMaxAgeSec: number;
+  /** The only reserve binding sleeve spending. */
+  readonly reserve: number;
+  /** Share of spare money (money - reserve) sleeves may spend in one evaluation. */
+  readonly maxSpendShare: number;
+  /** Hard ceiling on purchases in one evaluation. */
+  readonly maxBuysPerCycle: number;
+  readonly phases: SleevesPhases;
+  readonly augs: SleevesAugs;
+  readonly covenant: SleevesCovenant;
+  /** Keyed "1".."15"; replaced wholesale on merge. */
+  readonly bitnodeOverrides: Readonly<Record<string, SleevesOverride>>;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -187,4 +312,5 @@ export interface Config {
   readonly stocks: Stocks;
   readonly hacknet: Hacknet;
   readonly contracts: Contracts;
+  readonly sleeves: Sleeves;
 }

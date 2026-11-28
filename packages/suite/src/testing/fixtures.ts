@@ -1,6 +1,13 @@
 import { DEFAULTS, deepMerge } from "bitburner4-config-schema";
 import type { Config } from "../config/types.ts";
 import type { StockFixture } from "./stockMarket.ts";
+import type {
+  AugmentPair,
+  BladeburnerContractName,
+  FactionWorkType,
+  SleeveSkills,
+  TaskKey,
+} from "../sleeves/types.ts";
 import bn1 from "./data/bn1.json";
 import crash from "./data/stocks/crash.json";
 import flat from "./data/stocks/flat.json";
@@ -134,6 +141,66 @@ export interface Bn1Fixture {
    * resumed session does not need a second fixture.
    */
   stock: StockFixture;
+  /** Sleeve world overlay; absent on the BN1 kinds (no sleeve access). */
+  sleeveWorld?: FixtureSleeveWorld;
+}
+
+/** One sleeve seeded into the fake sleeve world (spec § 13). */
+export interface FixtureSleeve {
+  shock: number;
+  /** Default 1 (a new sleeve, `Sleeve.ts(person):78`). */
+  sync?: number;
+  /** Default 1. */
+  memory?: number;
+  /** Default Sector-12. */
+  city?: string;
+  /** Skill levels; experience is derived so training levels up faithfully. Default 1 (int 0). */
+  skills?: Partial<SleeveSkills>;
+  /** Multipliers over the v3.0.1 defaults (all 1). */
+  mults?: Partial<Record<string, number>>;
+  /**
+   * Initial live task as a TaskKey (spec § 6.3). Default: RECOVERY while
+   * shocked (the game constructor, `Sleeve.ts(person):80-83`), else IDLE.
+   */
+  task?: TaskKey;
+  /** What `getSleevePurchasableAugs` lists, regardless of shock (as the game does). */
+  purchasableAugs?: AugmentPair[];
+}
+
+/** A faction the sleeves may work, with the work types it offers. */
+export interface FixtureSleeveFaction {
+  name: string;
+  member: boolean;
+  offers: FactionWorkType[];
+}
+
+/**
+ * The sleeve/Bladeburner/gang overlay of a fixture (spec § 13). Absent means a
+ * BitNode-1 save with no Source-File 10: every `ns.sleeve` call throws.
+ */
+export interface FixtureSleeveWorld {
+  bitNode: number;
+  sourceFile10: number;
+  /** A BitNode-option override of the **active** SF10 level (access uses it; the count does not). */
+  sourceFile10Override?: number;
+  sleeves: FixtureSleeve[];
+  /** Member of The Covenant (adds it to `getPlayer().factions`). */
+  covenantMember?: boolean;
+  /** 0..5; drives `getSleeveCost`. */
+  covenantSleevesBought?: number;
+  inBladeburner?: boolean;
+  /** Remaining count per contract; required for `getActionCountRemaining` while in Bladeburner. */
+  contractCounts?: Record<BladeburnerContractName, number>;
+  /** The player's gang faction, or null/absent without a gang. */
+  gangFaction?: string | null;
+  /** `getPlayer().karma`; default 0. */
+  karma?: number;
+  factions?: FixtureSleeveFaction[];
+  /** `getResetInfo()` timestamps; default the clock start. */
+  lastAugReset?: number;
+  lastNodeReset?: number;
+  /** Seed of the crime success RNG (process model only). */
+  rngSeed?: number;
 }
 
 interface KindOverlay {
@@ -185,4 +252,9 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
       access: "none",
     },
   };
+}
+
+/** A copy of `fixture` with a sleeve world overlay (spec § 13); the input is not modified. */
+export function withSleeveWorld(fixture: Bn1Fixture, world: FixtureSleeveWorld): Bn1Fixture {
+  return { ...fixture, sleeveWorld: structuredClone(world) };
 }

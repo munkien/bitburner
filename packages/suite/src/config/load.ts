@@ -18,6 +18,43 @@ import type { Config } from "./types.ts";
  */
 export const CONFIG_PATH = "/data/config.json";
 
+/** A plain object, or an empty one for anything else (a string would spread its characters). */
+function plain<T extends object>(value: unknown): Partial<T> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Partial<T>)
+    : {};
+}
+
+/**
+ * Merge a partial `sleeves` block over the defaults one nesting level at a
+ * time. `phases.order` (a priority list) and `bitnodeOverrides` (a per-BitNode
+ * map validated by the worker) replace the defaults wholesale. Leaf values are
+ * not validated here; `resolveSleevesConfig` checks them in game (spec § 7.8).
+ */
+function mergeSleeves(raw: unknown): Config["sleeves"] {
+  const base = DEFAULTS.sleeves;
+  const candidate: Partial<Config["sleeves"]> = plain(raw);
+  const phases: Partial<Config["sleeves"]["phases"]> = plain(candidate.phases);
+  return {
+    ...base,
+    ...candidate,
+    phases: {
+      ...base.phases,
+      ...phases,
+      order: phases.order ?? base.phases.order,
+      sync: { ...base.phases.sync, ...plain(phases.sync) },
+      faction: { ...base.phases.faction, ...plain(phases.faction) },
+      bladeburner: { ...base.phases.bladeburner, ...plain(phases.bladeburner) },
+      crime: { ...base.phases.crime, ...plain(phases.crime) },
+      gym: { ...base.phases.gym, ...plain(phases.gym) },
+      travel: { ...base.phases.travel, ...plain(phases.travel) },
+    },
+    augs: { ...base.augs, ...plain(candidate.augs) },
+    covenant: { ...base.covenant, ...plain(candidate.covenant) },
+    bitnodeOverrides: candidate.bitnodeOverrides ?? base.bitnodeOverrides,
+  };
+}
+
 /** Merge the operator's config over the in-game defaults, dropping unknown top-level keys. */
 export function mergeConfig(raw: unknown): { config: Config; warnings: string[] } {
   const warnings: string[] = [];
@@ -51,6 +88,7 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
       hashSpend: candidate.hacknet?.hashSpend ?? DEFAULTS.hacknet.hashSpend,
     },
     contracts: { ...DEFAULTS.contracts, ...(candidate.contracts ?? {}) },
+    sleeves: mergeSleeves(candidate.sleeves),
   };
   const merged: Config =
     config.spending.reserve < 0

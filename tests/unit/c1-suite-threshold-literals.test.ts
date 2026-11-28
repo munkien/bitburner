@@ -86,6 +86,7 @@ describe("C1: no bare threshold literals in suite code", () => {
       path.join("src", "config", "defaults.ts"),
       path.join("src", "contracts", "solvers", "constants.ts"),
       path.join("src", "hacknet", "types.ts"),
+      path.join("src", "sleeves", "types.ts"),
     ]);
   });
 
@@ -94,6 +95,9 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(scanned).toContain(path.join("src", "hacknet", "types.ts"));
     expect(scanned).toContain(path.join("src", "contracts", "types.ts"));
     expect(scanned).toContain(path.join("src", "contracts", "solvers", "constants.ts"));
+    expect(scanned).toContain(path.join("src", "sleeves", "types.ts"));
+    // The fake sleeve world lives in the harness tree and is scanned without a pragma.
+    expect(scanned).toContain(path.join("src", "testing", "sleeveWorld.ts"));
   });
 
   it("fires on a synthetic threshold and ignores ledger keys, indices and allowed constants", () => {

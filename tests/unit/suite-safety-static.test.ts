@@ -1120,6 +1120,7 @@ describe("Requirement 5: suite sources never delete, escape /data, or open a net
     expect(scan.files).toContain(path.join("contracts", "solvers", "constants.ts"));
     expect(scan.files).toContain(path.join("contracts", "worker.ts"));
     expect(scan.files).toContain(path.join("contracts", "state.ts"));
+    expect(scan.files).toContain(path.join("sleeves", "types.ts"));
     expect(scan.violations).toEqual([]);
   });
 

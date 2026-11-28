@@ -91,5 +91,56 @@
     "enabled": true,
     "scanIntervalMs": 60000,
     "minTriesRemaining": 1
+  },
+  "sleeves": {
+    "enabled": true,
+    "evalIntervalSec": 60,
+    "manualWindowSec": 1800,
+    "coordinationMaxAgeSec": 120,
+    "reserve": 10000000,
+    "maxSpendShare": 0.1,
+    "maxBuysPerCycle": 10,
+    "phases": {
+      "order": ["faction", "bladeburner", "crime"],
+      "shockThreshold": 0,
+      "sync": {
+        "enabled": true,
+        "target": 50
+      },
+      "faction": {
+        "enabled": true,
+        "maxSleeves": 1,
+        "maxSleevesOnPlayerFaction": 1
+      },
+      "bladeburner": {
+        "enabled": true,
+        "maxSleeves": 2,
+        "maxInfiltrators": 1,
+        "contractsLowThreshold": 10,
+        "contractsRecoveredThreshold": 20
+      },
+      "crime": {
+        "karmaGoal": null
+      },
+      "gym": {
+        "enabled": true,
+        "location": "Powerhouse Gym",
+        "minCrimeSuccess": 0.5,
+        "maxStatLevel": 100
+      },
+      "travel": {
+        "enabled": true
+      }
+    },
+    "augs": {
+      "enabled": true
+    },
+    "covenant": {
+      "enabled": true,
+      "buySleeves": true,
+      "memoryFloor": 10,
+      "memoryCap": 100
+    },
+    "bitnodeOverrides": {}
   }
 }

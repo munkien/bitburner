@@ -143,6 +143,7 @@ export default [
       "packages/suite/src/completion/data/gates.ts",
       "packages/suite/src/hacknet/types.ts",
       "packages/suite/src/contracts/solvers/constants.ts",
+      "packages/suite/src/sleeves/types.ts",
     ],
     rules: {
       "local/no-threshold-literals": "off",

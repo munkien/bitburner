@@ -12,6 +12,7 @@ import {
   type HashUpgradeName,
 } from "../hacknet/types.ts";
 import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
+import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -137,8 +138,8 @@ interface ServerState {
   contracts: Map<string, FakeContractState>;
 }
 
-/** Counters the scenarios assert against: hash API calls and hacknet writes. */
-export interface FakeCounters {
+/** Counters the scenarios assert against: hash API calls, hacknet writes and the sleeve counters. */
+export interface FakeCounters extends SleeveCounters {
   /** Calls to any `ns.hacknet` hash API (`numHashes`, `hashCapacity`, `hashCost`, `spendHashes`, `getHashUpgradeLevel`). */
   hashCalls: number;
   /** Calls to any `ns.hacknet` buy/upgrade write (`purchaseNode`, `upgrade*`). */
@@ -412,7 +413,36 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
    * `maxNumNodes()` 20 and enables the hash APIs. Limits and formulas come from
    * the cited GAME_CONSTANTS table, so the fake cannot drift silently.
    */
-  const counters: FakeCounters = { hashCalls: N.zero, writeCalls: N.zero };
+  const counters: FakeCounters = {
+    hashCalls: N.zero,
+    writeCalls: N.zero,
+    sleeveCalls: N.zero,
+    sleeveWrites: N.zero,
+    sleevePurchases: N.zero,
+    factionWorkThrows: N.zero,
+  };
+
+  /*
+   * The sleeve world (spec § 13): `ns.sleeve`, two `ns.bladeburner` and two
+   * `ns.gang` members, and `getResetInfo`. It shares the player's wallet and
+   * purchase log, and sees the factions joined through the singularity API.
+   */
+  const sleeveWorld = createSleeveWorld(fixture.sleeveWorld, {
+    now: () => clock.now(),
+    money: () => player.money,
+    lose: (amount) => {
+      player.money -= amount;
+    },
+    gain: (amount) => {
+      player.money += amount;
+    },
+    singularityMembers: () => [...factionState.values()].filter((f) => f.member).map((f) => f.name),
+    singularityFactions: () => [...factionState.keys()],
+    recordPurchase: (method, what, cost) => {
+      recordPurchase(method, what, cost);
+    },
+    counters,
+  });
   let hacknetMode: "nodes" | "servers" = "nodes";
   const hacknetNodes: FakeHacknetNodeState[] = [];
   let hashes = N.zero;
@@ -894,8 +924,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       hacking: player.hacking,
       exp: { hacking: player.expHacking },
       mults: { ...player.multipliers },
-      factions: [...factionState.values()].filter((f) => f.member).map((f) => f.name),
+      factions: sleeveWorld.memberFactions(),
+      karma: sleeveWorld.karma(),
     }),
+    /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
+    getResetInfo: () => sleeveWorld.getResetInfo(),
 
     // --- rooting ---
     nuke: (host: string): boolean => {
@@ -1530,6 +1563,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   };
 
   const mutate = {
+    ...sleeveWorld.mutate,
     setHacking: (level: number): void => {
       player.expHacking = calculateExp(level, player.multipliers["hacking"] ?? N.one);
       player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
@@ -1713,6 +1747,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       })),
       factions: [...factionState.values()].map((f) => ({ ...f })),
       torOwned,
+      sleeves: sleeveWorld.inspect(),
     }
   );
 
@@ -1733,6 +1768,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     stock,
     hacknet,
     codingcontract,
+    sleeve: sleeveWorld.sleeve,
+    bladeburner: sleeveWorld.bladeburner,
+    gang: sleeveWorld.gang,
+    advanceSleeves: sleeveWorld.advanceSleeves,
     counters,
     mutate,
     inspect,
@@ -1746,6 +1785,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 export type FakeSingularity = ReturnType<typeof createMethods>["singularity"];
 export type FakeHacknet = ReturnType<typeof createMethods>["hacknet"];
 export type FakeCodingContract = ReturnType<typeof createMethods>["codingcontract"];
+export type FakeSleeve = ReturnType<typeof createMethods>["sleeve"];
+export type FakeBladeburner = ReturnType<typeof createMethods>["bladeburner"];
+export type FakeGang = ReturnType<typeof createMethods>["gang"];
 
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
@@ -1753,6 +1795,9 @@ export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   stock: StockPort;
   hacknet: FakeHacknet;
   codingcontract: FakeCodingContract;
+  sleeve: FakeSleeve;
+  bladeburner: FakeBladeburner;
+  gang: FakeGang;
   args: readonly unknown[];
 };
 
@@ -1763,7 +1808,7 @@ export interface FakeNsHandle {
   fs: HomeFileSystem;
   /** Every implemented call, in order, recorded before it executes. */
   calls: readonly CallRecord[];
-  /** Live counters: hash API calls and hacknet buy/upgrade writes. */
+  /** Live counters: hash API calls, hacknet buy/upgrade writes and the sleeve counters. */
   counters: FakeCounters;
   /** Test-only state setters (the game's own progression, which the fake does not simulate). */
   mutate: ReturnType<typeof createMethods>["mutate"];
@@ -1772,6 +1817,8 @@ export interface FakeNsHandle {
   peek: ReturnType<typeof createMethods>["peek"];
   /** The deterministic market behind `ns.stock`; inspect or advance it directly. */
   stock: StockMarket;
+  /** Sleeve process model (sim only): advance every sleeve by whole simulated seconds. */
+  advanceSleeves(seconds: number): void;
 }
 
 /** Probed by promise resolution and test-runner pretty-printers; not NS members. */
@@ -1787,6 +1834,9 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     stock: parts.stock as unknown as Record<string, unknown>,
     hacknet: parts.hacknet as unknown as Record<string, unknown>,
     codingcontract: parts.codingcontract as unknown as Record<string, unknown>,
+    sleeve: parts.sleeve as unknown as Record<string, unknown>,
+    bladeburner: parts.bladeburner as unknown as Record<string, unknown>,
+    gang: parts.gang as unknown as Record<string, unknown>,
   };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));
@@ -1854,5 +1904,6 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     inspect: parts.inspect,
     peek: parts.peek,
     stock: parts.stock,
+    advanceSleeves: parts.advanceSleeves,
   };
 }

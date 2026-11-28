@@ -14,7 +14,8 @@
     "logging",
     "stocks",
     "hacknet",
-    "contracts"
+    "contracts",
+    "sleeves"
   ],
   "properties": {
     "preset": {
@@ -420,6 +421,358 @@
           "type": "integer",
           "minimum": 1,
           "description": "Skip a contract whose remaining tries fall below this floor"
+        }
+      }
+    },
+    "sleeves": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "evalIntervalSec",
+        "manualWindowSec",
+        "coordinationMaxAgeSec",
+        "reserve",
+        "maxSpendShare",
+        "maxBuysPerCycle",
+        "phases",
+        "augs",
+        "covenant",
+        "bitnodeOverrides"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run the always-on sleeves worker"
+        },
+        "evalIntervalSec": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "Seconds between worker evaluations"
+        },
+        "manualWindowSec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "How long a hand-set sleeve is left alone; 0 disables"
+        },
+        "coordinationMaxAgeSec": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "description": "Older coordination pauses sleeve spending"
+        },
+        "reserve": {
+          "type": "number",
+          "minimum": 0,
+          "description": "The only reserve binding sleeve spending"
+        },
+        "maxSpendShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share of spare money sleeves may spend in one evaluation"
+        },
+        "maxBuysPerCycle": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Hard ceiling on purchases per evaluation"
+        },
+        "phases": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/sleevesPhases"
+            },
+            {
+              "required": [
+                "order",
+                "shockThreshold",
+                "sync",
+                "faction",
+                "bladeburner",
+                "crime",
+                "gym",
+                "travel"
+              ],
+              "properties": {
+                "sync": {
+                  "required": ["enabled", "target"]
+                },
+                "faction": {
+                  "required": ["enabled", "maxSleeves", "maxSleevesOnPlayerFaction"]
+                },
+                "bladeburner": {
+                  "required": [
+                    "enabled",
+                    "maxSleeves",
+                    "maxInfiltrators",
+                    "contractsLowThreshold",
+                    "contractsRecoveredThreshold"
+                  ]
+                },
+                "crime": {
+                  "required": ["karmaGoal"]
+                },
+                "gym": {
+                  "required": ["enabled", "location", "minCrimeSuccess", "maxStatLevel"]
+                },
+                "travel": {
+                  "required": ["enabled"]
+                }
+              }
+            }
+          ]
+        },
+        "augs": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/sleevesAugs"
+            },
+            {
+              "required": ["enabled"]
+            }
+          ]
+        },
+        "covenant": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/sleevesCovenant"
+            },
+            {
+              "required": ["enabled", "buySleeves", "memoryFloor", "memoryCap"]
+            }
+          ]
+        },
+        "bitnodeOverrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^(1[0-5]|[1-9])$": {
+              "$ref": "#/definitions/sleevesOverride"
+            }
+          },
+          "description": "Per-BitNode overrides keyed \"1\"..\"15\""
+        }
+      }
+    }
+  },
+  "definitions": {
+    "sleevesSyncPhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Synchronize every sleeve to the target before any ranked phase"
+        },
+        "target": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Sync level that ends the sync stage"
+        }
+      }
+    },
+    "sleevesFactionPhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxSleeves": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Total faction slots (one sleeve per faction)"
+        },
+        "maxSleevesOnPlayerFaction": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Sleeves allowed on the player's faction; the game allows one sleeve per faction"
+        }
+      }
+    },
+    "sleevesBladeburnerPhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxSleeves": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "maxInfiltrators": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "contractsLowThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Infiltrate when the lowest contract count is below this"
+        },
+        "contractsRecoveredThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Stop infiltrating once the lowest contract count reaches this; must be at least contractsLowThreshold"
+        }
+      }
+    },
+    "sleevesCrimePhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "karmaGoal": {
+          "type": ["number", "null"],
+          "maximum": 0,
+          "description": "Karma target (≤ 0); null turns the karma objective off"
+        }
+      }
+    },
+    "sleevesGymPhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "string",
+          "enum": [
+            "Crush Fitness Gym",
+            "Snap Fitness Gym",
+            "Iron Gym",
+            "Powerhouse Gym",
+            "Millenium Fitness Gym"
+          ]
+        },
+        "minCrimeSuccess": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxStatLevel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "sleevesTravelPhase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sleevesPhases": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "order": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["faction", "bladeburner", "crime"]
+          },
+          "description": "Ranked phase order after recovery and sync"
+        },
+        "shockThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "sync": {
+          "$ref": "#/definitions/sleevesSyncPhase"
+        },
+        "faction": {
+          "$ref": "#/definitions/sleevesFactionPhase"
+        },
+        "bladeburner": {
+          "$ref": "#/definitions/sleevesBladeburnerPhase"
+        },
+        "crime": {
+          "$ref": "#/definitions/sleevesCrimePhase"
+        },
+        "gym": {
+          "$ref": "#/definitions/sleevesGymPhase"
+        },
+        "travel": {
+          "$ref": "#/definitions/sleevesTravelPhase"
+        }
+      }
+    },
+    "sleevesAugs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Buy sleeve augmentations, cheapest first, for sleeves at shock 0"
+        }
+      }
+    },
+    "sleevesCovenant": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "buySleeves": {
+          "type": "boolean"
+        },
+        "memoryFloor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Owned sleeves below this memory get memory before any new sleeve; must not exceed memoryCap"
+        },
+        "memoryCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Memory is never upgraded at or above this"
+        }
+      }
+    },
+    "sleevesOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-BitNode override; cadence, window, coordination and maxBuysPerCycle are not overridable",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "reserve": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxSpendShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "phases": {
+          "$ref": "#/definitions/sleevesPhases"
+        },
+        "augs": {
+          "$ref": "#/definitions/sleevesAugs"
+        },
+        "covenant": {
+          "$ref": "#/definitions/sleevesCovenant"
         }
       }
     }

@@ -52,6 +52,23 @@ export interface HackOptions {
   readonly additionalMsec?: number;
 }
 
+/**
+ * The fields of v3.0.1 `ns.getResetInfo()` (1 GB) the suite reads
+ * (`ScriptEditor/NetscriptDefinitions.d.ts:86-107`). `ownedSF` holds the
+ * **active** Source-File levels (BitNode overrides applied) and omits level 0,
+ * so `currentNode === 10 || (ownedSF.get(10) ?? 0) > 0` is exactly the game's
+ * `canAccessBitNodeFeature(10)` sleeve-access check. The reset timestamps let
+ * the sleeves worker recognise a prestige.
+ */
+export interface ResetInfoView {
+  readonly currentNode: number;
+  /** `Date.now()` of the last augmentation install. */
+  readonly lastAugReset: number;
+  /** `Date.now()` of the last BitNode reset. */
+  readonly lastNodeReset: number;
+  readonly ownedSF: ReadonlyMap<number, number>;
+}
+
 /** One running script, as reported by `ns.ps`. */
 export interface ProcessInfo {
   readonly pid: number;
@@ -119,6 +136,11 @@ export interface NsPort {
   // Reads. Only observe.ts may call these in the decision path.
   getPlayer(): PlayerInfo;
   getHackingLevel(): number;
+  /**
+   * The only reset/BitNode read. `main.ts` uses it to decide sleeve access
+   * before launching the sleeves worker, without touching `ns.sleeve`.
+   */
+  getResetInfo(): ResetInfoView;
   getServer(host: string): ServerInfo;
   getServerMaxRam(host: string): number;
   scan(host?: string): string[];

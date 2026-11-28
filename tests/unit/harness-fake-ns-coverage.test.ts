@@ -88,6 +88,52 @@ describe("fake NS: implemented method coverage", () => {
     }
   });
 
+  it("implements exactly the sleeves surface of spec § 3 (sleeve ×16, bladeburner ×2, gang ×2, getResetInfo)", () => {
+    const { ns } = setup();
+    expect(typeof ns.getResetInfo).toBe("function");
+    const surface: Record<string, readonly string[]> = {
+      sleeve: [
+        "getNumSleeves",
+        "getSleeve",
+        "getTask",
+        "setToShockRecovery",
+        "setToSynchronize",
+        "setToCommitCrime",
+        "setToFactionWork",
+        "setToGymWorkout",
+        "travel",
+        "setToBladeburnerAction",
+        "getSleevePurchasableAugs",
+        "purchaseSleeveAug",
+        "getSleeveCost",
+        "purchaseSleeve",
+        "getMemoryUpgradeCost",
+        "upgradeMemory",
+      ],
+      bladeburner: ["inBladeburner", "getActionCountRemaining"],
+      gang: ["inGang", "getGangInformation"],
+    };
+    const namespaces = ns as unknown as Record<string, Record<string, unknown>>;
+    for (const [namespace, members] of Object.entries(surface)) {
+      for (const member of members) {
+        expect(typeof namespaces[namespace]![member], `${namespace}.${member}`).toBe("function");
+      }
+    }
+    // Neighbours outside the surface must fail loudly, not be aliased.
+    for (const [namespace, member] of [
+      ["sleeve", "setToIdle"],
+      ["sleeve", "setToCompanyWork"],
+      ["sleeve", "getSleeveAugmentations"],
+      ["bladeburner", "startAction"],
+      ["gang", "getMemberNames"],
+    ] as const) {
+      expect(member in namespaces[namespace]!, `${namespace}.${member}`).toBe(false);
+      expect(() => namespaces[namespace]![member], `${namespace}.${member}`).toThrow(
+        /UnmockedNsCall/,
+      );
+    }
+  });
+
   it("ps lists launched processes and kill removes them", () => {
     const { ns, fs } = setup();
     fs.seed("hack.ts", "// worker");

@@ -81,6 +81,114 @@ const contractsArb = fc.record({
   minTriesRemaining: fc.integer({ min: 1, max: 10 }),
 });
 
+const GYMS = [
+  "Crush Fitness Gym",
+  "Snap Fitness Gym",
+  "Iron Gym",
+  "Powerhouse Gym",
+  "Millenium Fitness Gym",
+] as const;
+
+/** A non-empty, duplicate-free phase order. */
+const phaseOrderArb = fc
+  .shuffledSubarray(["faction", "bladeburner", "crime"] as const, { minLength: 1 })
+  .map((order) => [...order]);
+
+/**
+ * A structurally valid sleeves block. The cross-field pairs are generated as a
+ * low value plus a non-negative gap so `validateConfig` accepts them, and every
+ * generated override stays inside the per-key bounds.
+ */
+const sleevesArb = fc
+  .record({
+    enabled: fc.boolean(),
+    evalIntervalSec: fc.integer({ min: 10, max: 3600 }),
+    manualWindowSec: fc.integer({ min: 0, max: 86400 }),
+    coordinationMaxAgeSec: fc.integer({ min: 5, max: 3600 }),
+    reserve: finiteDouble(0, 1e13),
+    maxSpendShare: finiteDouble(0, 1),
+    maxBuysPerCycle: fc.integer({ min: 1, max: 100 }),
+    order: phaseOrderArb,
+    shockThreshold: finiteDouble(0, 100),
+    syncEnabled: fc.boolean(),
+    syncTarget: finiteDouble(1, 100),
+    factionMaxSleeves: fc.integer({ min: 0, max: 8 }),
+    maxSleevesOnPlayerFaction: fc.integer({ min: 0, max: 1 }),
+    bbMaxSleeves: fc.integer({ min: 0, max: 8 }),
+    maxInfiltrators: fc.integer({ min: 0, max: 8 }),
+    contractsLow: finiteDouble(0, 100),
+    contractsGap: finiteDouble(0, 100),
+    karmaGoal: fc.option(finiteDouble(-1e6, 0), { nil: null }),
+    gym: fc.constantFrom(...GYMS),
+    minCrimeSuccess: finiteDouble(0, 1),
+    maxStatLevel: fc.integer({ min: 1, max: 10000 }),
+    memoryFloor: fc.integer({ min: 1, max: 100 }),
+    memoryGap: fc.integer({ min: 0, max: 99 }),
+    overrides: fc.dictionary(
+      fc.integer({ min: 1, max: 15 }).map(String),
+      fc.record(
+        {
+          enabled: fc.boolean(),
+          reserve: finiteDouble(0, 1e13),
+          maxSpendShare: finiteDouble(0, 1),
+          phases: fc.record(
+            {
+              order: phaseOrderArb,
+              crime: fc.record({ karmaGoal: fc.option(finiteDouble(-1e6, 0), { nil: null }) }),
+              gym: fc.record({ minCrimeSuccess: finiteDouble(0, 1) }, { requiredKeys: [] }),
+            },
+            { requiredKeys: [] },
+          ),
+          augs: fc.record({ enabled: fc.boolean() }),
+        },
+        { requiredKeys: [] },
+      ),
+      { maxKeys: 3 },
+    ),
+  })
+  .map((r) => ({
+    enabled: r.enabled,
+    evalIntervalSec: r.evalIntervalSec,
+    manualWindowSec: r.manualWindowSec,
+    coordinationMaxAgeSec: r.coordinationMaxAgeSec,
+    reserve: r.reserve,
+    maxSpendShare: r.maxSpendShare,
+    maxBuysPerCycle: r.maxBuysPerCycle,
+    phases: {
+      order: r.order,
+      shockThreshold: r.shockThreshold,
+      sync: { enabled: r.syncEnabled, target: r.syncTarget },
+      faction: {
+        enabled: r.enabled,
+        maxSleeves: r.factionMaxSleeves,
+        maxSleevesOnPlayerFaction: r.maxSleevesOnPlayerFaction,
+      },
+      bladeburner: {
+        enabled: r.enabled,
+        maxSleeves: r.bbMaxSleeves,
+        maxInfiltrators: r.maxInfiltrators,
+        contractsLowThreshold: r.contractsLow,
+        contractsRecoveredThreshold: r.contractsLow + r.contractsGap,
+      },
+      crime: { karmaGoal: r.karmaGoal },
+      gym: {
+        enabled: r.enabled,
+        location: r.gym,
+        minCrimeSuccess: r.minCrimeSuccess,
+        maxStatLevel: r.maxStatLevel,
+      },
+      travel: { enabled: r.syncEnabled },
+    },
+    augs: { enabled: r.enabled },
+    covenant: {
+      enabled: r.enabled,
+      buySleeves: r.syncEnabled,
+      memoryFloor: r.memoryFloor,
+      memoryCap: Math.min(100, r.memoryFloor + r.memoryGap),
+    },
+    bitnodeOverrides: r.overrides,
+  }));
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -128,6 +236,7 @@ const configArb = fc.record({
   stocks: stocksArb,
   hacknet: hacknetArb,
   contracts: contractsArb,
+  sleeves: sleevesArb,
 });
 
 describe("config-schema property tests", () => {

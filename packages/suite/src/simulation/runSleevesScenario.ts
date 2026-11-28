@@ -7,107 +7,19 @@
  * call rejects until job S3 (worker mode) and job S5 (`viaMain`) replace this
  * module with the real driver over `runSleevesOnce` / `runOrchestrator`.
  *
- * TODO(S1): move `SleevesStatus`, `SleevesConfigOverlay` and the TaskKey type
- * into `packages/suite/src/sleeves/types.ts`, and import them from there.
+ * `TaskKey`, `SleevePhase`, `SleevesStatus`, `SleevesRepFaction` and
+ * `SleevesConfigOverlay` live in `sleeves/types.ts` and are re-exported here.
  */
 
-/** Canonical task identity (spec § 6.3), e.g. `"CRIME:Shoplift"`. TODO(S1): move to sleeves/types.ts. */
-export type TaskKey = string;
+import type {
+  SleevePhase,
+  SleevesConfigOverlay,
+  SleevesRepFaction,
+  SleevesStatus,
+  TaskKey,
+} from "../sleeves/types.ts";
 
-/** Deep partial of the `sleeves` config section (spec § 5.1). TODO(S1): replace with DeepPartial<Config["sleeves"]>. */
-export interface SleevesConfigOverlay {
-  readonly enabled?: boolean;
-  readonly evalIntervalSec?: number;
-  readonly manualWindowSec?: number;
-  readonly coordinationMaxAgeSec?: number;
-  readonly reserve?: number;
-  readonly maxSpendShare?: number;
-  readonly maxBuysPerCycle?: number;
-  readonly phases?: {
-    readonly order?: readonly ("faction" | "bladeburner" | "crime")[];
-    readonly shockThreshold?: number;
-    readonly sync?: { readonly enabled?: boolean; readonly target?: number };
-    readonly faction?: {
-      readonly enabled?: boolean;
-      readonly maxSleeves?: number;
-      readonly maxSleevesOnPlayerFaction?: number;
-    };
-    readonly bladeburner?: {
-      readonly enabled?: boolean;
-      readonly maxSleeves?: number;
-      readonly maxInfiltrators?: number;
-      readonly contractsLowThreshold?: number;
-      readonly contractsRecoveredThreshold?: number;
-    };
-    readonly crime?: { readonly karmaGoal?: number | null };
-    readonly gym?: {
-      readonly enabled?: boolean;
-      readonly location?: string;
-      readonly minCrimeSuccess?: number;
-      readonly maxStatLevel?: number;
-    };
-    readonly travel?: { readonly enabled?: boolean };
-  };
-  readonly augs?: { readonly enabled?: boolean };
-  readonly covenant?: {
-    readonly enabled?: boolean;
-    readonly buySleeves?: boolean;
-    readonly memoryFloor?: number;
-    readonly memoryCap?: number;
-  };
-  readonly bitnodeOverrides?: Readonly<Record<string, unknown>>;
-}
-
-export type SleevePhase =
-  | "recovery"
-  | "synchronize"
-  | "faction"
-  | "bladeburner"
-  | "crime"
-  | "gym"
-  | "travel"
-  | "manual"
-  | "skipped";
-
-/** `/data/sleeves.json` `status` block (spec § 7.10). TODO(S1): move to sleeves/types.ts. */
-export interface SleevesStatus {
-  readonly at: number;
-  readonly state: "running" | "unavailable" | "disabled";
-  readonly reason: string;
-  readonly bitNode: number;
-  readonly numSleeves: number;
-  readonly nextEvalAt: number;
-  readonly paused: boolean;
-  readonly pauseReason: string | null;
-  readonly budget: { readonly reserve: number; readonly cap: number; readonly spent: number };
-  readonly sleeves: readonly {
-    readonly index: number;
-    readonly phase: SleevePhase;
-    readonly task: TaskKey;
-    readonly desired: TaskKey | null;
-    readonly shock: number | null;
-    readonly sync: number | null;
-    readonly manualUntil: number | null;
-    readonly manualRemainingSec: number | null;
-    readonly reason: string;
-  }[];
-  readonly purchases: readonly {
-    readonly kind: "aug" | "memory" | "sleeve" | "travel";
-    readonly sleeve: number | null;
-    readonly what: string;
-    readonly cost: number;
-    readonly ok: boolean;
-  }[];
-  readonly configWarnings: readonly string[];
-  readonly coordination: {
-    readonly fresh: boolean;
-    readonly ageSec: number | null;
-    readonly savingFor: string | null;
-    readonly repFactions: readonly string[];
-    readonly playerFaction: string | null;
-  };
-  readonly lastError: string | null;
-}
+export type { SleevePhase, SleevesConfigOverlay, SleevesRepFaction, SleevesStatus, TaskKey };
 
 export type SkillName =
   "hacking" | "strength" | "defense" | "dexterity" | "agility" | "charisma" | "intelligence";
@@ -122,13 +34,6 @@ export interface SleevesScenarioSleeve {
   /** Initial TaskKey on the fake. */
   readonly task?: TaskKey;
   readonly purchasableAugs?: readonly { readonly name: string; readonly cost: number }[];
-}
-
-export interface SleevesRepFaction {
-  readonly faction: string;
-  readonly targetRep: number;
-  readonly currentRep: number;
-  readonly augmentation: string | null;
 }
 
 export interface SleevesScenarioOptions {

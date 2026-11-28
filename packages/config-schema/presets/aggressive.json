@@ -37,5 +37,9 @@
     "reserve": 1000000,
     "maxPaybackHours": 8,
     "maxSpendShare": 0.5
+  },
+  "sleeves": {
+    "reserve": 1000000,
+    "maxSpendShare": 0.25
   }
 }

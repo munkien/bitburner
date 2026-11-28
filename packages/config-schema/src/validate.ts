@@ -55,6 +55,41 @@ function stockRelationErrors(config: Config): string[] {
   return errors;
 }
 
+/**
+ * Cross-field sleeve constraints (spec § 5.1): the infiltration hysteresis band
+ * and the Covenant memory floor/cap pair. Each override is checked as merged
+ * over the base block, which is how the worker resolves it in game (§ 7.8).
+ */
+function sleeveRelationErrors(config: Config): string[] {
+  const { sleeves } = config;
+  const errors: string[] = [];
+  const check = (
+    path: string,
+    bladeburner: Config["sleeves"]["phases"]["bladeburner"],
+    covenant: Config["sleeves"]["covenant"],
+  ): void => {
+    if (bladeburner.contractsRecoveredThreshold < bladeburner.contractsLowThreshold) {
+      errors.push(
+        `${path}.phases.bladeburner.contractsRecoveredThreshold (${bladeburner.contractsRecoveredThreshold}) must be at least contractsLowThreshold (${bladeburner.contractsLowThreshold})`,
+      );
+    }
+    if (covenant.memoryFloor > covenant.memoryCap) {
+      errors.push(
+        `${path}.covenant.memoryFloor (${covenant.memoryFloor}) must not exceed memoryCap (${covenant.memoryCap})`,
+      );
+    }
+  };
+  check("sleeves", sleeves.phases.bladeburner, sleeves.covenant);
+  for (const [bitNode, override] of Object.entries(sleeves.bitnodeOverrides)) {
+    check(
+      `sleeves.bitnodeOverrides.${bitNode}`,
+      { ...sleeves.phases.bladeburner, ...(override.phases?.bladeburner ?? {}) },
+      { ...sleeves.covenant, ...(override.covenant ?? {}) },
+    );
+  }
+  return errors;
+}
+
 /** Validate an unknown value as a suite config; throws ConfigError if invalid. */
 export function validateConfig(input: unknown): Config {
   if (!compiled(input)) {
@@ -62,7 +97,7 @@ export function validateConfig(input: unknown): Config {
     throw new ConfigError(`Invalid suite config: ${message}`, compiled.errors);
   }
   const config = input as Config;
-  const relationErrors = stockRelationErrors(config);
+  const relationErrors = [...stockRelationErrors(config), ...sleeveRelationErrors(config)];
   if (relationErrors.length > 0) {
     throw new ConfigError(`Invalid suite config: ${relationErrors.join("; ")}`, relationErrors);
   }

@@ -67,5 +67,14 @@
   "fakeContractReward": "$1,000,000",
   "_contractsWorkerRam": "v3.0.1 RAM of contracts/worker.ts: base 1.6 + getContractType 5 + getData 5 + getNumTriesRemaining 2 + attempt 10 + getContractTypes 0 + ls 0.2 + scan 0.2 + fileExists 0.1",
   "contractsWorkerRam": 24.1,
-  "contractsScenarioTickMs": 1000
+  "contractsScenarioTickMs": 1000,
+  "_sleeveRngSeed": "Default seed of the fake sleeve world crime RNG (mulberry32); a fixture may set its own.",
+  "sleeveRngSeed": 20261128,
+  "_sleeveRng": "mulberry32 constants (public-domain PRNG), used only by the fake sleeve world.",
+  "mulberryIncrement": 1831565813,
+  "mulberryShiftA": 15,
+  "mulberryShiftB": 7,
+  "mulberryShiftC": 14,
+  "mulberryOr": 61,
+  "uint32Range": 4294967296
 }
