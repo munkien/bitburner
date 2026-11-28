@@ -1,0 +1,5 @@
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  71 passed (71) Tests  897 passed (897) at HEAD 95e8e0e", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at HEAD 95e8e0e", "recorded_by": "test_critic"}
+{"check": "typecheck+lint+format+npm test", "command": "npm run typecheck; npm run lint; npm run format:check; npm test", "exit_code": 0, "output_excerpt": "tc=0 lint=0 fmt=0; Test Files 71 passed (71) Tests 897 passed (897) at HEAD 95e8e0e", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 71 passed (71) Tests 897 passed (897) at HEAD 95e8e0e", "recorded_by": "code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at HEAD 95e8e0e", "recorded_by": "code_critic"}

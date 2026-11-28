@@ -1,0 +1,16 @@
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  68 passed (68) / Tests  844 passed (844)", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no errors)", "recorded_by": "test_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean", "recorded_by": "test_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "contract_oracle_critic"}
+{"check": "unit+all vitest", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 68 passed (68) Tests 844 passed (844)", "recorded_by": "contract_oracle_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "contract_oracle_critic"}
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 68 passed (68); Tests 844 passed (844) (3 consecutive runs; an earlier run showed 1 failed/843 passed, not reproduced, tree clean)", "recorded_by": "code_critic"}
+{"check": "acceptance bn1+stocks", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion* tests/acceptance/stocks*", "exit_code": 0, "output_excerpt": "Test Files 2 passed (2); Tests 17 passed (17)", "recorded_by": "code_critic"}
+{"check": "typecheck+lint+format", "command": "npm run typecheck; npm run lint; npm run format:check", "exit_code": 0, "output_excerpt": "tsc clean; eslint clean; All matched files use Prettier code style!", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean (only node ExperimentalWarning stripTypeScriptTypes)", "recorded_by": "contract_oracle_critic"}
+{"check": "acceptance bn1+stocks", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts tests/acceptance/stocks.test.ts", "exit_code": 0, "output_excerpt": "Test Files 2 passed (2) Tests 17 passed (17)", "recorded_by": "contract_oracle_critic"}
+{"check": "unit suite (isolated worktree @15262ea)", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  68 passed (68) | Tests  844 passed (844)", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "lint (isolated worktree @15262ea)", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "format (isolated worktree @15262ea)", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "acceptance bn1+stocks (isolated worktree @15262ea)", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts tests/acceptance/stocks.test.ts", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2) | Tests  17 passed (17)", "recorded_by": "hacknet_spend_guard_critic"}

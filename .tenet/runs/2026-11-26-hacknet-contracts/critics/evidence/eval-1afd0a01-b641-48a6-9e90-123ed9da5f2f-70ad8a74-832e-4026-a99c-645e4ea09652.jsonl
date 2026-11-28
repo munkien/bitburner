@@ -1,0 +1,12 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "test_critic"}
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 75 passed (75) Tests 962 passed (962)", "recorded_by": "test_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4) Tests 19 passed (19) Duration 36.30s", "recorded_by": "test_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint . (only ExperimentalWarning stripTypeScriptTypes)", "recorded_by": "test_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "test_critic"}
+{"check": "acceptance existing 17", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/bn1-completion.test.ts tests/acceptance/stocks.test.ts", "exit_code": 0, "output_excerpt": "Test Files 2 passed (2) Tests 17 passed (17)", "recorded_by": "test_critic"}
+{"check": "acceptance hacknet subset", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/hacknet-contracts.test.ts -t 'Scenario 1|Scenario 2|Scenario 3|Scenario 4|A1|A2|A6'", "exit_code": 0, "output_excerpt": "Tests 8 passed | 4 skipped (12)", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
+{"check": "unit+integration+sim+prop+bridge", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 75 passed (75) Tests 962 passed (962) Duration 41.07s", "recorded_by": "code_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4) Tests 19 passed (19) Duration 36.42s", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint . (only stripTypeScriptTypes ExperimentalWarning)", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}

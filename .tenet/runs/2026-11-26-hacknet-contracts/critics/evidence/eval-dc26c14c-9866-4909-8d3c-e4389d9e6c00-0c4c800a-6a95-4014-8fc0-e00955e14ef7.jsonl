@@ -1,0 +1,10 @@
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 75 passed (75); Tests 958 passed (958) at HEAD 8bef6a8", "recorded_by": "code_critic"}
+{"check": "lint+format+typecheck", "command": "npm run typecheck; npm run lint; npm run format:check", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean; eslint clean; All matched files use Prettier code style!", "recorded_by": "code_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4); Tests 19 passed (19); Duration 30.54s", "recorded_by": "code_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 1, "output_excerpt": "Tests 4 failed | 25 passed (29); failed: Scenario 5, Scenario 6, A3, A4 (contracts, H5)", "recorded_by": "code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean (worktree at 8bef6a8)", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean (worktree at 8bef6a8)", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "unit+integration+sim+prop+bridge", "command": "npm test", "exit_code": 0, "output_excerpt": "Tests  958 passed (958)", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Tests  19 passed (19) Duration 33.37s", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "acceptance hacknet-contracts", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/hacknet-contracts.test.ts", "exit_code": 1, "output_excerpt": "Tests 4 failed | 8 passed (12); failures: contracts Scenario 5, Scenario 6, A3, A4 (H5 scope)", "recorded_by": "hacknet_spend_guard_critic"}

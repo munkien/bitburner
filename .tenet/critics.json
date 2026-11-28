@@ -31,7 +31,7 @@
     {
       "id": "stocks-risk",
       "builtin": false,
-      "enabled": false,
+      "enabled": true,
       "stage": "stocks_risk_critic",
       "job_type": "critic_eval",
       "prompt_file": ".tenet/critics/stocks-risk.md",
@@ -41,42 +41,12 @@
     {
       "id": "market-fidelity",
       "builtin": false,
-      "enabled": false,
+      "enabled": true,
       "stage": "market_fidelity_critic",
       "job_type": "critic_eval",
       "prompt_file": ".tenet/critics/market-fidelity.md",
       "full_context": true,
       "parallel_safe": true
-    },
-    {
-      "id": "hacknet-spend-guard",
-      "builtin": false,
-      "enabled": true,
-      "stage": "hacknet_spend_guard_critic",
-      "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-26-hacknet-contracts/critics/hacknet-spend-guard.md",
-      "full_context": true,
-      "parallel_safe": true,
-      "applicable_jobs": [
-        "H1",
-        "H2",
-        "H3"
-      ]
-    },
-    {
-      "id": "contract-oracle",
-      "builtin": false,
-      "enabled": true,
-      "stage": "contract_oracle_critic",
-      "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-26-hacknet-contracts/critics/contract-oracle.md",
-      "full_context": true,
-      "parallel_safe": true,
-      "applicable_jobs": [
-        "H1",
-        "H4",
-        "H5"
-      ]
     }
   ]
 }

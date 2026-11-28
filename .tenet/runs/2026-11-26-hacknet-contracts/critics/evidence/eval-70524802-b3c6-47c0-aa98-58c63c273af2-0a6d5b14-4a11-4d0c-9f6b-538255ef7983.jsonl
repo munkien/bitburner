@@ -1,0 +1,12 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at HEAD 1bfed62", "recorded_by": "code_critic"}
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 81 passed (81); Tests 1010 passed (1010) at HEAD 1bfed62", "recorded_by": "code_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 3 passed (3); Tests 29 passed (29) at HEAD 1bfed62", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "push: dry run - 6 bundles, 255084 bytes; contracts/worker.ts (34711 bytes) listed", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean (only node ExperimentalWarning on stderr) at HEAD 1bfed62", "recorded_by": "code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 81 passed (81) Tests 1010 passed (1010) at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 3 passed (3) Tests 29 passed (29) at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean (node warning only) at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "prettier clean at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "contracts/worker.ts (34711 bytes) bundled at HEAD 1bfed62", "recorded_by": "contract_oracle_critic"}

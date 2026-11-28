@@ -1,0 +1,16 @@
+{"check":"npm test","command":"npm test","exit_code":0,"output_excerpt":"Test Files 68 passed (68); Tests 841 passed (841) at HEAD 39a17dc","recorded_by":"contract_oracle_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint exit 0 at HEAD 39a17dc","recorded_by":"contract_oracle_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at HEAD 39a17dc", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "unit+all tests", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 68 passed (68) Tests 841 passed (841) at HEAD 39a17dc", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint exit 0 at HEAD 39a17dc", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 1, "output_excerpt": "FAIL tests/acceptance/hacknet-contracts.test.ts (expected red until H6); Test Files 1 failed | 2 passed (3); Tests 17 passed (17)", "recorded_by": "hacknet_spend_guard_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean", "recorded_by": "test_critic"}
+{"check": "unit+all tests", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 68 passed (68) Tests 841 passed (841)", "recorded_by": "test_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint exit 0", "recorded_by": "test_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "test_critic"}
+{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 1, "output_excerpt": "FAIL tests/acceptance/hacknet-contracts.test.ts (expected red until H6); Test Files 1 failed | 2 passed (3); Tests 17 passed (17)", "recorded_by": "test_critic"}
+{"check":"unit suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files 68 passed (68) Tests 841 passed (841)","recorded_by":"code_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b clean","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint exit 0","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}

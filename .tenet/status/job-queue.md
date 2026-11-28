@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-26T19:36:42.237Z
+Updated: 2026-11-28T12:58:30.224Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -25,6 +25,13 @@ Updated: 2026-11-26T19:36:42.237Z
 - [!] In-game package and push tool (F5b) — 44s !! claude exited with code 143
 - [!] Run recording and extraction (F5c) — 4s !! claude exited with code 1
 - [x] Acceptance verification (F6) — 3m 6s
+- [x] Foundations: config, loader, fake NS hacknet+contracts, NsPort, C1 pins (H1) — 2m 9s
+- [x] Hacknet module (observe/strategy/execute/status) (H2) — 4m 49s
+- [x] Hacknet orchestrator integration + scenario runner + sims (H3) — 3m 43s
+- [x] Contract fixtures (from game source) + 30 solvers (H4) — 6m 55s
+- [x] Contracts runtime: worker, launch, scan, state file, push entry (H5) — 9m 49s
+- [x] Final integration: all gates + full acceptance (H6) — 6m 6s
+- [x] Integration checkpoint: Hacknet (I1) — 2m 38s
 - [x] Bridge mirror watcher wiring (O1) — 6m 46s
 - [x] Stocks decision observability (O2) — 4m 18s
 - [x] Ops fixes verification (O3) — 3m 11s
@@ -324,3 +331,46 @@ ERROR
 - [x] eval-mwxy44h5 — 13s
 - [x] eval-mwxy6nni — 15s
 - [x] eval-mwxybywr — 1m 48s
+- [x] code_critic for 71bdbdf5 — 2m 16s
+- [x] test_critic for 71bdbdf5 — 1m 16s
+- [x] hacknet_spend_guard_critic for 71bdbdf5 — 1m 7s
+- [x] contract_oracle_critic for 71bdbdf5 — 1m 14s
+- [x] code_critic for 71bdbdf5 — 3m 43s
+- [x] test_critic for 71bdbdf5 — 2m 43s
+- [x] hacknet_spend_guard_critic for 71bdbdf5 — 1m 49s
+- [x] contract_oracle_critic for 71bdbdf5 — 1m 36s
+- [x] code_critic for 71bdbdf5 — 1m 53s
+- [x] test_critic for 71bdbdf5 — 1m 42s
+- [x] hacknet_spend_guard_critic for 71bdbdf5 — 2m 4s
+- [x] contract_oracle_critic for 71bdbdf5 — 1m 53s
+- [x] code_critic for 875b73d2 — 2m 20s
+- [x] test_critic for 875b73d2 — 1m 6s
+- [x] hacknet_spend_guard_critic for 875b73d2 — 1m 28s
+- [x] code_critic for 875b73d2 — 1m 44s
+- [x] test_critic for 875b73d2 — 57s
+- [x] hacknet_spend_guard_critic for 875b73d2 — 1m 11s
+- [x] code_critic for 57f442ca — 2m 14s
+- [x] test_critic for 57f442ca — 1m 7s
+- [x] contract_oracle_critic for 57f442ca — 1m 6s
+- [x] eval-mx09fa7f — 13s
+- [x] eval-mx09iudi — 14s
+- [x] code_critic for dc26c14c — 12m 1s
+- [x] test_critic for dc26c14c — 1m 43s
+- [x] hacknet_spend_guard_critic for dc26c14c — 1m 53s
+- [x] code_critic for dc26c14c — 1m 45s
+- [x] test_critic for dc26c14c — 1m 15s
+- [x] hacknet_spend_guard_critic for dc26c14c — 2m 46s
+- [x] code_critic for dc26c14c — 2m 48s
+- [x] test_critic for dc26c14c — 2m 14s
+- [x] hacknet_spend_guard_critic for dc26c14c — 1m 23s
+- [x] eval-mx0dc5jf — 21s
+- [x] code_critic for 1afd0a01 — 3m 0s
+- [x] test_critic for 1afd0a01 — 2m 56s
+- [x] code_critic for 70524802 — 4m 40s
+- [x] test_critic for 70524802 — 3m 5s
+- [x] contract_oracle_critic for 70524802 — 3m 3s
+- [x] code_critic for 70524802 — 3m 59s
+- [x] test_critic for 70524802 — 1m 15s
+- [x] contract_oracle_critic for 70524802 — 4m 18s
+- [x] code_critic for 18a1806a — 4m 58s
+- [x] test_critic for 18a1806a — 4m 41s

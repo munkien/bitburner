@@ -1,0 +1,2 @@
+{"check": "full test suite", "command": "npm test", "exit_code": 1, "output_excerpt": "FAIL integration hacknet-orchestrator.test.ts > executes hacknet after a same-tick augmentation purchase; FAIL unit hacknet-contracts-fake-ns.test.ts > records successful writes with their cost. Test Files 2 failed | 72 passed (74); Tests 2 failed | 943 passed (945)", "recorded_by": "code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
