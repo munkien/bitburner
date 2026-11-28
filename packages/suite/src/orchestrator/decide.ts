@@ -422,9 +422,12 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
     case "work":
       return repDecision(view, step.faction, step.targetRep, step.reason, "redpill");
     case "farm":
+      // The farm step is decided against `effectiveReserve`; `savingFor` is
+      // judged against the price only (spec § 4.2 amendment (c)). The Red Pill
+      // costs $0 in v3.0.1, so the global reserve alone must not pause Hacknet.
       return withSavingFor(
         farmingDecision(view, "redpill", `afford ${RED_PILL} at ${step.price}`),
-        { name: RED_PILL, price: step.price },
+        view.obs.player.money < step.price ? { name: RED_PILL, price: step.price } : null,
       );
     case "purchase":
       if (!daedalus.isMember) {
