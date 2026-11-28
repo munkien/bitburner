@@ -832,14 +832,18 @@ describe("spend plan (spec § 7.5)", () => {
       ]),
     );
     expect(d.purchases).toEqual([{ kind: "aug", sleeve: 0, aug: "OK", cost: 1 }]);
-    const inf = run(
-      obs([sleeve(0, { memory: 1, memoryCost: Infinity })], {
-        ...covenant,
-        money: 1e14,
-        sleeveCost: 10e12,
-      }),
-    );
-    expect(inf.purchases).toEqual([]);
+    expect(d.events).toContain('refuse aug "N" sleeve=0: invalid cost -1');
+    expect(d.events).toContain('refuse aug "X" sleeve=0: invalid cost NaN');
+    for (const memoryCost of [Infinity, -5, Number.NaN]) {
+      const bad = run(
+        obs([sleeve(0, { memory: 1, memoryCost })], {
+          ...covenant,
+          money: 1e14,
+          sleeveCost: 10e12,
+        }),
+      );
+      expect(bad.purchases).toEqual([]);
+    }
   });
 
   it("no aug for a sleeve with shock > 0 (the game list is not shock-filtered)", () => {
