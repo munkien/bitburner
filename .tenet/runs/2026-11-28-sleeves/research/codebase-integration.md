@@ -21,8 +21,16 @@ Confidence: `[scanned-not-verified]`. Read from the working tree on 2026-11-28 a
 ## 2. Separate-script precedent (contracts)
 
 - The hacknet-contracts spec § 4.3 and § 14.7 define the pattern. A worker entry (`contracts/worker.ts`) imports only types and `config/load.ts`. `main.ts` launches it through a pure `planContractsLaunch({running, homeFreeRam, scriptRam}, config)` plus an impure `ensureContractsWorker(ns, config)`, called once per tick from `act.ts` after hacknet. The worker writes its own `/data/contracts.json`.
-- **Status today:** only `packages/suite/src/contracts/types.ts` and `solvers/` exist. `packages/suite/src/simulation/runContractsScenario.ts:1-45` is still a placeholder that rejects until H5. The sleeves launcher must mirror whatever H5 lands in `contracts/launch.ts`. If H5 has generalised it, reuse it.
-- `tools/push.mjs:31-37` `ENTRYPOINTS` lists the game entry scripts (main, supervisor, the three HWGW workers). H5 adds the contracts worker; this run adds `sleeves/worker.ts`.
+- **Status at HEAD `9d2c782` (hacknet-contracts merged):** H5 landed:
+  - `contracts/{launch,run,scan,state,worker}.ts`;
+  - `planContractsLaunch` / `currentContractsConfig` / `ensureContractsWorker` (`contracts/launch.ts:36-151`, contracts-specific, not generic);
+  - the call in `orchestrator/act.ts:550-560` after hacknet, skipped on `resetThisTick`, result in `ExecutionResult.contractsLaunch` (`:111-112`; not written to `status.json`);
+  - the worker loop `runContractsWorker` (`contracts/worker.ts:26-61`), which uses `loadConfigFile` (`config/load.ts:72-96`);
+  - `runContractsScenario` (`simulation/runContractsScenario.ts:190`);
+  - the RAM-boundary test `tests/unit/contracts-ram-boundary.test.ts`.
+
+  Sleeves mirrors all of these (spec § 4.1–4.2, § 14).
+- `tools/push.mjs:31-38` `ENTRYPOINTS` lists main, supervisor, the three HWGW workers and `contracts/worker.ts`. This run adds `sleeves/worker.ts`.
 - RAM boundary precedent: hacknet-contracts spec § 9 criterion 8, a static test over the bundled `game-upload/main.js` or the import graph proving no `codingcontract` reference reaches `main.ts`.
 
 ## 3. Config: schema, presets, in-game mirror, merge

@@ -8,8 +8,11 @@ Run: `.tenet/runs/2026-11-28-sleeves/`
 Mode: Standard · Model tier: frontier · Delivery: autonomous
 Interview: `interview.md` (clarity 0.85, passed, 2 rounds)
 Research: `research/sleeve-api-v3.0.1.md` (pinned v3.0.1 source at `/home/munkien/.local/share/bitburner-src-3.0.1`) and `research/codebase-integration.md`
-Citation note: codebase `path:line` references are to commit `4435fb6`; the named symbol is authoritative if lines drift after hacknet-contracts merges.
-Precondition: **this run executes only after run `2026-11-26-hacknet-contracts` has merged** (H5 contracts runtime and H6 final integration included). It needs `Decision.savingFor` (H3, `packages/suite/src/orchestrator/types.ts:250-255`, `decide.ts:498-503`) and the worker-launch pattern H5 lands in `contracts/launch.ts`. Branch `tenet/2026-11-28-sleeves` is cut from the finished hacknet-contracts branch.
+Citation note: codebase `path:line` references were re-checked at HEAD `9d2c782` on branch `tenet/2026-11-28-sleeves`, which was cut from the finished hacknet-contracts branch at `2fa3278`. Research notes were written at `4435fb6`, so where they disagree, this spec wins. The named symbol is authoritative if lines drift. Pinned game source: `/home/munkien/.local/share/bitburner-src-3.0.1`.
+Precondition: **satisfied.** Run `2026-11-26-hacknet-contracts` has finished and merged, and this branch starts from it. The run builds on three pieces of that work:
+- `Decision.savingFor` (H3): `packages/suite/src/orchestrator/types.ts:190-194, :255`; set only in `decidePhase`, `decide.ts:512`.
+- H5's per-module worker-launch pattern: `packages/suite/src/contracts/launch.ts:36-151`, called from `orchestrator/act.ts:550-560`.
+- H5's scenario driver `packages/suite/src/simulation/runContractsScenario.ts:190`.
 
 ## 1. Purpose
 
@@ -57,25 +60,32 @@ Estimated worker static RAM is about 73 GB (`research/codebase-integration.md` �
 - `observe.ts`: `observeSleeves(ns, now): SleeveObservation`, the only `ns.sleeve`/`bladeburner`/`gang` reader. It never throws. A failed per-sleeve read marks that sleeve `{ readError }`. A failed global read (`getNumSleeves`, `getResetInfo`, `getPlayer`) yields `{ unavailable: reason }`.
 - `config.ts`: pure `resolveSleevesConfig(sleeves, bitNode): { config: ResolvedSleevesConfig; warnings: string[] }`, the per-BitNode override merge (§ 7.8).
 - `crime.ts`: pure `crimeSuccess(person, crime, bitNode)`, `crimeRates(person, crime, bitNode)` → `{ success, moneyPerSec, karmaPerSec }`, `bestCrime(person, objective, bitNode)`. These are transcribed formulas (§ 7.4.5).
+- `tasks.ts`: pure `taskKey(task)` (§ 6.3) and TaskKey parsing helpers.
 - `strategy.ts`: pure `decideSleeves(obs, config, context, state): SleeveDecision`, where `context = { now, money, coordination: SleevesCoordination | null }`. No `ns`, no clock, no module state.
 - `execute.ts`: `executeSleeves(decision, ns, config): SleeveExecution`, the only writer (task setters, travel, purchases). Every spend re-checks live money through `evaluateSpend` (`packages/suite/src/orchestrator/budget.ts:31-52`) against `sleeves.reserve`.
 - `state.ts`: pure `parseSleevesFile(text)` → `{ state, warnings }` and `serializeSleevesFile(state, status)`. `loadSleevesState(ns)` and `saveSleevesState(ns, …)` are thin wrappers.
 - `coordination.ts`: pure. `buildCoordination(observation, config, ledger, decision)` (used by `main.ts`). It imports only types plus the pure progression exports named in § 4.3, which reference no `ns`. Also `readCoordination(statusText, now, maxAgeSec)` (used by the worker).
 - `status.ts`: pure `sleevesStatusSummary(...)` and `sleevesDecisionLine(...)`, mirroring `hacknet/status.ts`.
 - `run.ts`: `runSleevesOnce(ns, config, now): SleevesCycle`, one evaluation. It loads state, observes, reads coordination, decides, executes, saves, and logs.
-- `worker.ts`: game entry. Loops `runSleevesOnce` and then `await ns.sleep(evalIntervalSec × 1000)`. It re-reads `CONFIG_PATH` through `config/load.ts` every evaluation (hot config). It exits after writing a final status when the module is disabled or access is lost.
-- `launch.ts`: pure `planSleevesLaunch({ enabled, access, running, homeFreeRam, scriptRam }) → { launch: true } | { launch: false; state; reason }`, and impure `ensureSleevesWorker(ns, config)`. It mirrors H5's `contracts/launch.ts`; if H5 generalised the launcher, it reuses that.
+- `worker.ts`: game entry. It mirrors `contracts/worker.ts:26-65`: `runSleevesWorker(ns, { maxCycles?, now? })` loops `runSleevesOnce` and then `await ns.sleep(evalIntervalSec × 1000)`, and `main(ns)` calls it. It re-reads the config every evaluation through `loadConfigFile(ns)` (`config/load.ts:72-96`, hot config). It exits after writing a final status when the module is disabled or access is lost. `maxCycles` is for tests only.
+- `launch.ts`: its own module, because H5's launcher is contracts-specific, not generic. It mirrors `contracts/launch.ts` one function at a time:
+  - `SLEEVES_WORKER_SCRIPT = "sleeves/worker.ts"`;
+  - a pure `planSleevesLaunch({ enabled, access, running, homeFreeRam, scriptRam }) → { launch: true } | { launch: false; state; reason }` (cf. `planContractsLaunch :36-60`, including its `scriptRam > 0` "not on home" refusal);
+  - `currentSleevesConfig(io, config)`, which re-reads `/data/config.json` so a mid-run disable is respected (cf. `currentContractsConfig :74-85`);
+  - an impure `ensureSleevesWorker(ns, startupConfig)` that never throws, stays quiet while the worker runs, and logs every refusal (cf. `ensureContractsWorker :92-151`).
+
+  Extra over contracts: the access check `hasSleeveAccess(getResetInfo())` runs before `ps`, and a result record `{ state, reason, pid? }` feeds `status.sleeves`.
 - `index.ts`: exports. `main.ts` may import only `launch.ts`, `coordination.ts` and type-only imports from `types.ts`.
 
 ### 4.2 Orchestrator integration (`main.ts` side)
 
 - `NsPort` (`orchestrator/ns.ts`) gains `getResetInfo(): ResetInfoView` with `{ currentNode, lastAugReset, lastNodeReset, ownedSF: ReadonlyMap<number, number> }`. Nothing else is added.
-- `act.ts` calls `ensureSleevesWorker(ns, config)` once per tick, **after** hacknet and the contracts launcher. It never throws: a launcher failure becomes a warning.
-- `loop.ts` adds two fields to `/data/status.json` (type `Status`, `orchestrator/types.ts:160-181`):
+- `act.ts` calls `ensureSleevesWorker(ns, options.config)` once per tick, immediately **after** `ensureContractsWorker` (`act.ts:560`) and under the same `resetThisTick` guard (`:555-557`; no launch on a tick that installs augmentations or destroys the BitNode). `ExecutionResult` gains `sleevesLaunch?: SleevesLaunchResult`, beside `contractsLaunch?` (`:111-112`). It never throws.
+- `loop.ts` adds two fields to `/data/status.json` (type `Status`, `orchestrator/types.ts:161-181`; built by `buildStatus` `loop.ts:164`, written every tick at `loop.ts:286-297`). The launch record comes from `execution.sleevesLaunch`. Contracts does not put its launch result in `status.json`, so this is new.:
   - `coordination: SleevesCoordination | undefined`, from `buildCoordination(observation, config, ledger, decision)`, present when `sleeves.enabled`.
   - `sleeves: { state: "disabled" | "unavailable" | "not-launched" | "launched" | "running"; reason: string } | undefined`, from the launcher.
 - The phase machine and `decide()` are unchanged. Sleeves is not a phase and adds no `with*` wrapper, because sleeve decisions are made in the worker.
-- `tools/push.mjs` `ENTRYPOINTS` (`:31-37`) gains `{ source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" }`.
+- `tools/push.mjs` `ENTRYPOINTS` (`:31-38`, which already lists `contracts/worker.ts`) gains `{ source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" }`.
 
 ### 4.3 Coordination signal (pinned)
 
@@ -101,7 +111,7 @@ interface SleevesCoordination {
   4. The list is filtered to `observation.factions[].isMember === true` (sleeves need membership) and de-duplicated, keeping the first occurrence.
   5. Without Singularity (`observation.factions = []`), the list is empty.
 - Consequence (grounded in `decide.ts` `case "work"` → `repDecision`, `:379-385` and `:259-293`): when the plan is in its rep phase, the head of `repFactions` **is** the faction the suite puts the player on, so it equals `playerFaction`. Per the user decision of 2026-11-28 (§ 15.1 item 4), up to `phases.faction.maxSleevesOnPlayerFaction` (default 1) sleeves may work it. This lets a sleeve add rep to the planner's main target. The game has no rule against a sleeve sharing the player's faction (`NetscriptFunctions/Sleeve.ts:141-174`). With the setting at 0, the head is excluded and sleeves take the next unmet-rep factions. In the money and augments phases there is no `workForFaction`, so no faction is the player's.
-- `playerFaction`: the `faction` of the first `workForFaction` action in `decision.actions` (`decide.ts:259-293`). The suite does not see manual player faction work (no `getCurrentWork` in `NsPort`, and adding it would cost 0.5 GB × the SF4 multiplier). This is recorded as Known Risk 3.
+- `playerFaction`: the `faction` of the first `workForFaction` action in `decision.actions` (`decide.ts:259-293`, unchanged at HEAD). The suite does not see manual player faction work (no `getCurrentWork` in `NsPort`, and adding it would cost 0.5 GB × the SF4 multiplier). This is recorded as Known Risk 3.
 - Worker side: `readCoordination` parses `/data/status.json` and returns `null` when the file is missing, is unparseable, has no `coordination`, or is stale (`now − at > coordinationMaxAgeSec × 1000`). **`null` means: no faction phase (sleeves fall through to Bladeburner or crime) and spending paused**, with reason `paused: coordination unavailable (<why>)` (user-accepted default, § 15).
 
 ### 4.4 RAM budget (closes residual gap "RAM budget")
@@ -112,7 +122,7 @@ Every sleeve function costs 4 GB (`RamCostGenerator.ts:51, :396-419`), so the mo
 
 ## 5. Config Schema
 
-Add `sleeves` to `packages/config-schema/schema.json`, `packages/config-schema/src/{types,defaults,validate,presets}.ts` and `packages/config-schema/presets/*.json`. Mirror it in `packages/suite/src/config/{types,defaults}.ts` and add an explicit `sleeves` entry to `mergeConfig` (`packages/suite/src/config/load.ts:97-120`). Nested objects merge per level. `phases.order` and `bitnodeOverrides` replace wholesale. The root `config.json` gains the balanced values. The sync tests `packages/config-schema/tests/types-sync.test.ts`, `tests/unit/config-type-parity.test.ts`, `tests/unit/main-entrypoint.test.ts` and `tests/unit/config-load.test.ts` keep passing.
+Add `sleeves` to `packages/config-schema/schema.json`, `packages/config-schema/src/{types,defaults,validate,presets}.ts` and `packages/config-schema/presets/*.json`. Mirror it in `packages/suite/src/config/{types,defaults}.ts` and add an explicit `sleeves` entry to `mergeConfig` (`packages/suite/src/config/load.ts:22-67`; the per-section entries are at `:31-54`). Nested objects merge per level. `phases.order` and `bitnodeOverrides` replace wholesale. The root `config.json` gains the balanced values. The sync tests `packages/config-schema/tests/types-sync.test.ts`, `tests/unit/config-type-parity.test.ts`, `tests/unit/main-entrypoint.test.ts` and `tests/unit/config-load.test.ts` keep passing.
 
 ### 5.1 Keys
 
@@ -312,6 +322,7 @@ This way a faction vacated in the same evaluation is free when the game checks o
 
 - **Pause:** zero purchases, zero travel and zero gym reservations when `coordination === null` or `coordination.savingFor !== null`. The reason line reads `paused: saving for <name> at <price>` or `paused: coordination unavailable (<why>)`. Task assignment still runs. While paused, gym degrades to crime.
 - **Budget** (computed once from money at evaluation start): `spare = money − sleeves.reserve`. If `spare ≤ 0`, nothing is bought (`hold: money M below sleeves reserve R`). Otherwise `cap = maxSpendShare × spare`.
+- **Zero-cost rule (user decision 2026-11-28):** a purchase or travel whose cost is exactly `0` is **always allowed**. No reserve blocks it (`sleeves.reserve`, `spending.reserve`), the saving and stale-coordination pauses do not block it, and it does not count against the cap. It still counts toward `maxBuysPerCycle`, the one-Covenant-buy limit and every non-money gate (shock 0 for augs, BN10 + Covenant membership, manual window). A negative, NaN or non-finite cost is always refused. This matches the separate fix that makes `evaluateSpend` (`orchestrator/budget.ts:31`) allow cost 0. The executor relies on that, and must not add its own `cost > 0` or `balance > reserve` precondition that would refuse a $0 buy. Every pause and refusal line elsewhere in this section applies to positive costs only.
 - **Order of spend within one evaluation** (each item must satisfy `spent + cost ≤ cap`, `money − spent − cost ≥ reserve` and `count < maxBuysPerCycle`, and spending stops at the first item that does not fit, as strict priority):
   1. **Gym reservations:** `120 × costMult × evalIntervalSec` per sleeve assigned to gym (no backdoor discount, so it overestimates). This is not a purchase call, but it counts toward `spent` and `cap`. A sleeve whose reservation does not fit is reassigned to `c*`.
   2. **Travel** for sleeves that need it ($200k each).
@@ -426,10 +437,11 @@ There is no UI surface in this run, and `phases/03-visuals.md` is skipped (recor
    - each tie-break named in § 7.4 (one test each).
 
    The expected crimes are computed in the test from the cited formula table, and at least one case is checked by hand against `research/sleeve-api-v3.0.1.md` § 6 (Shoplift 0.041).
-2. **Spending guards (property, fixed seeds):** at least 200 fast-check runs with a **fixed seed list** checked into the test. The runs fuzz sleeve counts (0–8), shock, sync, memory, stats, purchasable aug lists and costs, money (including below reserve), BN (1–15, including 10 with and without Covenant), sleeves-from-Covenant count (0–5), coordination (fresh / stale / null / `savingFor` set), and config (reserve, share, maxBuys, memoryFloor, memoryCap, buySleeves). After `executeSleeves` against the fake, every run satisfies all of:
-   - live money ≥ `sleeves.reserve` after every purchase or travel;
+2. **Spending guards (property, fixed seeds):** at least 200 fast-check runs with a **fixed seed list** checked into the test. The runs fuzz sleeve counts (0–8), shock, sync, memory, stats, purchasable aug lists and costs (including $0 costs), money (including below reserve), BN (1–15, including 10 with and without Covenant), sleeves-from-Covenant count (0–5), coordination (fresh / stale / null / `savingFor` set), and config (reserve, share, maxBuys, memoryFloor, memoryCap, buySleeves). After `executeSleeves` against the fake, every run satisfies all of:
+   - live money ≥ `sleeves.reserve` after every purchase or travel of positive cost;
+   - every $0 purchase that passes the non-money gates (shock 0, BN10 + Covenant, not manual, buy limits) is executed, even below reserve, when paused or stale, or with `savingFor` set; a negative or non-finite cost is never executed;
    - total cycle spend (purchases + travel + gym reservations) ≤ `maxSpendShare × (startMoney − reserve)`;
-   - zero purchases when paused, stale or `savingFor !== null`;
+   - zero positive-cost purchases when paused, stale or `savingFor !== null`;
    - zero aug purchases for sleeves with shock > 0;
    - zero Covenant calls outside BN10 or without Covenant membership;
    - at most one Covenant buy (memory step or sleeve) per evaluation;
@@ -450,7 +462,7 @@ There is no UI surface in this run, and `phases/03-visuals.md` is skipped (recor
    - tick 1 writes `status.coordination` and `status.sleeves.state = "launched"`, and `exec("sleeves/worker.ts", "home", 1)` is called once;
    - with too little RAM: `not-launched` with the `need X GB, free Y GB` reason;
    - driving `runSleevesOnce` on the same fake reads that coordination, writes `/data/sleeves.json` with the § 6.1 and § 7.10 shape, and prints one `sleeves: decision …` line on the `print` channel.
-9. **RAM boundary:** a static test over the bundled `game-upload/main.js` (or the source import graph from `main.ts`) proves that no `sleeve`, `bladeburner` or `gang` namespace member reference reaches `main.ts`, and that `main.ts` imports from `sleeves/` only `launch.ts`, `coordination.ts` and type-only `types.ts`. `node tools/push.mjs --dry-run` lists `sleeves/worker.ts`.
+9. **RAM boundary:** a static test `tests/unit/sleeves-ram-boundary.test.ts`, modelled on `tests/unit/contracts-ram-boundary.test.ts` (it builds `main.ts` with the same esbuild options as `tools/push.mjs`, plus a metafile), proves that no `sleeve`, `bladeburner` or `gang` namespace member reference reaches `main.ts`. It greps the bundle for `\.sleeve\b`, `\.bladeburner\b`, `\.gang\b` and the sleeve-unique names `getSleeve`, `setToShockRecovery`, `setToSynchronize`, `setToCommitCrime`, `setToGymWorkout`, `setToBladeburnerAction`, `getSleevePurchasableAugs`, `purchaseSleeveAug`, `getSleeveCost`, `purchaseSleeve`, `getMemoryUpgradeCost`, `upgradeMemory`, `getActionCountRemaining`, `getGangInformation`. It also proves the worker bundle *does* contain them, and that `main.ts` imports from `sleeves/` only `launch.ts`, `coordination.ts` and type-only `types.ts`. `node tools/push.mjs --dry-run` lists `sleeves/worker.ts`.
 10. **Sim:** `npm run test:sim` runs a 24 h simulated BN10 scenario: 3 sleeves at shock 1 and sync 40 (so recovery and the sync to 50, about 2.8 h, both finish inside the window), the fake's sleeve process model on, $1b start, balanced preset. It finishes in < 60 s and shows recovery → SYNCHRO → (gym →) crime transitions, no ranked-phase task before sync reaches 50, total sleeve crime income > 0, reserve never breached at any write, and at most one write per sleeve per evaluation across the whole trace.
 11. **Acceptance:** `tests/acceptance/sleeves.test.ts` (shapes in `scenarios.md`) passes. All existing acceptance tests stay green.
 12. All existing gates stay green: `npm run typecheck && npm test && npm run test:acceptance && npm run lint && npm run format:check`, and `node tools/push.mjs --dry-run` exits 0.
@@ -484,7 +496,7 @@ Each test uses its own fake instance; tests share no mutable state, so eval may 
 
 | # | Risk | Mitigation |
 |---|---|---|
-| 1 | Worker RAM (~73 GB) may not fit home for a long time (early BN10, or HWGW batches filling home) | Launcher logs `not-launched` with numbers every tick, and sleeves keep their game task (RECOVERY by default). If H5 adds a home-RAM headroom rule for workers, reuse it. Splitting the worker is a future option, not this run's. |
+| 1 | Worker RAM (~73 GB) may not fit home for a long time (early BN10, or HWGW batches filling home) | Launcher logs `not-launched` with numbers every tick, and sleeves keep their game task (RECOVERY by default). H5 added no home-RAM headroom rule (`contracts/launch.ts:53-58` only compares free RAM with script RAM), so sleeves uses the same simple rule. Splitting the worker is a future option, not this run's. |
 | 2 | A sleeve shares the player's faction (allowed by default, § 15.1 item 4). This is legal in-game, but it takes the single faction slot, so a second unmet-rep faction gets no sleeve unless `maxSleeves ≥ 2` | User decision. The status lists `repFactions` and the slot choice. `maxSleevesOnPlayerFaction: 0` restores the old rule. |
 | 3 | Manual player faction work is invisible (no `getCurrentWork`), so a sleeve may share the player's hand-picked faction | That is legal in-game (no such rule in v3.0.1). Documented. |
 | 4 | Sync-first delays every earning task per reset at int 0: 1 → 50 takes ≈ 13.6 h (10 → 50 ≈ 11.1 h once the memory floor is bought), on top of ≈ 18.5 h recovery. Sync resets to `max(memory,1)` on install (`SleeveSynchroWork.ts:13-19`, `Sleeve.ts(person):253`) | User decision (target 50). Visible in status (`phase: "synchronize"`, sync value). The memory floor (10) shortens every later re-sync. |
@@ -521,7 +533,7 @@ No tautological fixture: expected crime rankings in tests are computed from the 
 
 ## 14. Pinned Build Details
 
-1. **Worker config load:** `sleeves/worker.ts` imports `CONFIG_PATH` and `mergeConfig` from `config/load.ts` (`:85, :88`), the same path `main.ts` reads. It then applies `resolveSleevesConfig(config.sleeves, resetInfo.currentNode)`.
+1. **Worker config load:** `sleeves/worker.ts` calls `loadConfigFile(ns)` from `config/load.ts` (`:72-96`, reading `CONFIG_PATH` `:19`), like `contracts/worker.ts:38`. It then applies `resolveSleevesConfig(config.sleeves, resetInfo.currentNode)`.
 2. **Time source:** `runSleevesOnce(ns, config, now)` takes `now` from the caller. The worker passes `Date.now()` and tests pass the fake clock. `decideSleeves` receives `now` in `context`, never reads a clock, and computes all manual-window arithmetic from it.
 3. **`getResetInfo` in the port:** `NsPort.getResetInfo()` returns `ResetInfoView` (`ownedSF` as `ReadonlyMap<number, number>`), and the access predicate is a pure `hasSleeveAccess(view)` in `sleeves/launch.ts`. The worker's `SleeveWorkerPort` declares the same member.
 4. **State/status write path:** `SLEEVES_PATH = "/data/sleeves.json"` is a named constant in `sleeves/state.ts`, so the safety scanner can trace it (`tests/unit/suite-safety-static.test.ts`). The safety and C1 scanners must scan `sleeves/**` and keep passing.
@@ -532,7 +544,7 @@ No tautological fixture: expected crime rankings in tests are computed from the 
 - a `savingFor` tick (the H3 fixtures in `tests/unit/orchestrator-hacknet-decide.test.ts`).
 
 Expected `repFactions` are derived in the test from the fixture's catalogue and config priority, not by calling `buildCoordination`'s helpers.
-7. **Launcher placement:** `ensureSleevesWorker` runs in `act.ts` after hacknet and after H5's `ensureContractsWorker`. If H5 places its launcher elsewhere, sleeves follows the same place, immediately after contracts.
+7. **Launcher placement:** `ensureSleevesWorker` runs in `act.ts` right after `ensureContractsWorker` (`act.ts:560`), skipped on `resetThisTick` (`:555-557`). `tests/unit/contracts-act-launch.test.ts` and `tests/unit/contracts-worker-launch.test.ts` are the patterns for `tests/unit/sleeves-act-launch.test.ts` and `sleeves-worker-launch.test.ts`.
 8. **No module state:** the worker loop keeps only the parsed state object between iterations. That object is also persisted every evaluation, so a killed worker resumes from `/data/sleeves.json`.
 
 ## 15. Decisions (user, 2026-11-28)
@@ -566,16 +578,17 @@ Expected `repFactions` are derived in the test from the fixture's catalogue and 
 
 ## 16. Proposed run-scoped critics
 
-These are only proposals. The orchestrator does the §4.5 tailoring. The job ids refer to the suggested decomposition below, which is non-binding:
+The prompts are written at `critics/{sleeve-spend-guard,sleeve-manual-coexistence,sleeve-fake-fidelity}.md`, and the coordinator registers them. Job ids refer to `decomposition.md` (S1–S5, report-only I1 and F1). Summary:
 - **S1** foundations: config + schema + presets + mirror + merge; `NsPort.getResetInfo`; the fake sleeve world (§ 13); `GAME_CONSTANTS`; C1, safety and coverage pins.
-- **S2** pure core: `crime.ts`, `taskKey`, `config.ts`, `strategy.ts` with the manual state machine.
+- **S2** pure core: `crime.ts`, `tasks.ts`, `config.ts`, `coordination.ts`, `strategy.ts` with the manual state machine and spend plan.
 - **S3** worker runtime: `observe.ts`, `execute.ts`, `state.ts`, `status.ts`, `run.ts`, `worker.ts`.
-- **S4** main integration: `launch.ts`, `coordination.ts`, act/loop/status wiring, push entry, RAM-boundary test.
+- **S4** main integration: `launch.ts`, act/loop/types status wiring, push entry, RAM-boundary test. It may run concurrently with S3.
 - **I1** checkpoint: report-only.
-- **S5** sim + acceptance + final gates: report-only.
+- **S5** final assembly: `viaMain` driver, 24 h sim, end-to-end integration, acceptance green.
+- **F1** final integration: report-only.
 
 | id | focus | spec sections | applies to |
 |---|---|---|---|
 | `sleeve-spend-guard` | Every money path (aug, memory, sleeve, travel, gym reservation): `sleeves.reserve` via `evaluateSpend` on live money, the per-cycle cap including gym and travel, the pause on `savingFor`/stale coordination, the shock-0 aug gate, the BN10 + Covenant gate before Covenant calls, **Covenant order** (one Covenant buy per evaluation; memory floor first, cheapest sleeve, while any owned sleeve is below `memoryFloor`; then the next new sleeve; then memory up to `memoryCap`; strict: an unaffordable chosen buy stops Covenant spending; no new sleeve while a below-floor upgrade is affordable; no above-floor memory while a sleeve is purchasable), `maxBuysPerCycle`. Also: is the property test seeded, does it fuzz game state, and does each guard have a failing mutation? | § 5.1, § 7.5, § 7.6, § 9 SC2 | S1, S2, S3, S5 |
 | `sleeve-manual-coexistence` | A15 fidelity and phase order: recovery → sync (to `sync.target`) → faction(rep target) > Bladeburner > crime, with `repFactions` built from the planner exports (§ 4.3), at most `maxSleevesOnPlayerFaction` sleeves on `playerFaction`, one sleeve per other faction, and the gang faction never; the TaskKey identity ignores progress fields; idle is never manual; the reset marker absorbs prestige; the window restarts on change; zero writes and buys inside a window; ≤ 1 write per sleeve; conflicts are resolved before `setToFactionWork`; vacate-before-take ordering; state survives a worker restart; corrupt state is recovered without deletion. | § 4.3, § 6, § 7.2–7.4, § 7.7, § 9 SC1, SC3, SC5 | S2, S3, S5 |
-| `sleeve-fake-fidelity` | Fake sleeve world vs v3.0.1 source: the three faction throws, BN10-only Covenant throws, access-error text, travel idling, shock and sync stop rules, aug shock gate plus exp reset, cost formulas, and prestige effects, each with a citation and a pinned unit test. Also the RAM boundary: no `sleeve`/`bladeburner`/`gang` reference in `main.ts`'s graph. | § 3, § 4.4, § 13, § 9 SC4, SC9 | S1, S4 |
+| `sleeve-fake-fidelity` | Fake sleeve world vs v3.0.1 source: the three faction throws, BN10-only Covenant throws, access-error text, travel idling, shock and sync stop rules, aug shock gate plus exp reset, cost formulas, and prestige effects, each with a citation and a pinned unit test. Also the RAM boundary: no `sleeve`/`bladeburner`/`gang` reference in `main.ts`'s graph. | § 3, § 4.4, § 13, § 9 SC4, SC9 | S1, S3, S4, S5 |

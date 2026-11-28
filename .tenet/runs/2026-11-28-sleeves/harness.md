@@ -2,7 +2,7 @@
 
 This is the run-local quality contract. It is derived from `spec.md` and `.tenet/project/testing.md` and follows the hacknet-contracts harness (`.tenet/runs/2026-11-26-hacknet-contracts/harness.md`). Where this file and project doctrine disagree, this file wins for this run, and the disagreement goes in a doctrine-drift note.
 
-**Start condition:** no job in this run is dispatched until run `2026-11-26-hacknet-contracts` has merged (H5 + H6 green). Both runs edit `orchestrator/act.ts`, `orchestrator/loop.ts`, `orchestrator/ns.ts`, `testing/fakeNs.ts`, the config files and `tools/push.mjs`.
+**Start condition: met.** Run `2026-11-26-hacknet-contracts` has finished, and branch `tenet/2026-11-28-sleeves` was cut from it at `2fa3278`; HEAD is `9d2c782`. This run edits shared files: `orchestrator/act.ts`, `orchestrator/loop.ts`, `orchestrator/ns.ts`, `orchestrator/types.ts`, `testing/fakeNs.ts`, `testing/fixtures.ts`, the config files and `tools/push.mjs`. Within this run, jobs that touch the same shared file are serialized (decomposition DAG).
 
 ## Formatting & Linting
 
@@ -73,7 +73,7 @@ Rules:
 - `.tenet/runs/**`: run artifacts. Jobs write only their own journal entries under `.tenet/runs/2026-11-28-sleeves/journal/`.
 - `.tenet/critics.json`, `.tenet/critics/**`: owned by the orchestrator.
 - `packages/bridge/**`, `packages/ui/**`: out of scope.
-- `packages/suite/src/stocks/**`, `packages/suite/src/hacknet/**`, `packages/suite/src/contracts/**`: accepted work, behaviour unchanged. One exception: if H5 left a launcher that is generic, a job may import it, but must not change its contracts behaviour.
+- `packages/suite/src/stocks/**`, `packages/suite/src/hacknet/**`, `packages/suite/src/contracts/**`: accepted work, behaviour unchanged. H5's launcher (`contracts/launch.ts`) is contracts-specific. Sleeves copies its pattern into `sleeves/launch.ts` and must not edit `contracts/**`.
 - `packages/suite/src/completion/**`, `progression/**`: accepted BN1 work, unchanged.
 - `orchestrator/decide.ts`: unchanged except type imports. `savingFor` derivation stays H3's.
 - `**/saves/**`, `**/*.save`, `.tenet/.state/**`: never touched.
@@ -85,8 +85,8 @@ Rules:
 2. No file deletion. `ns.rm` is never called, and a corrupt `/data/sleeves.json` is overwritten, not deleted.
 3. No save-file writes. The suite writes only `/data/*.json`.
 4. No network access.
-5. Sleeve spending never leaves money below `sleeves.reserve` and never exceeds `maxSpendShare × (money − reserve)` per evaluation, travel and gym reservations included.
-6. Zero sleeve purchases, travel or gym while `savingFor !== null` or coordination is unavailable. Covenant spending allows at most one buy per evaluation, in this order: a memory step for a sleeve below `memoryFloor` (cheapest first), then the next new sleeve, then memory up to `memoryCap`. It is strict: an unaffordable chosen buy stops Covenant spending for that evaluation.
+5. Sleeve spending never leaves money below `sleeves.reserve` and never exceeds `maxSpendShare × (money − reserve)` per evaluation, travel and gym reservations included. Exception: a $0 purchase is always allowed (no reserve or pause blocks it); a negative or non-finite cost is always refused.
+6. Zero positive-cost sleeve purchases, travel or gym while `savingFor !== null` or coordination is unavailable. Covenant spending allows at most one buy per evaluation, in this order: a memory step for a sleeve below `memoryFloor` (cheapest first), then the next new sleeve, then memory up to `memoryCap`. It is strict: an unaffordable chosen buy stops Covenant spending for that evaluation.
 7. Zero `ns.sleeve` calls without SF10/BN10 access. Zero Covenant calls outside BN10 or without Covenant membership.
 8. At most one task write per sleeve per evaluation, written only on change. No write to a sleeve in a manual window.
 9. Never let the game throw on a faction conflict the suite could have predicted. Never put more than `maxSleevesOnPlayerFaction` (default 1) sleeves on `playerFaction`, more than one sleeve on any other faction, or any sleeve on the gang faction.

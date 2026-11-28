@@ -73,6 +73,7 @@ Conventions:
     - an `upgradeMemory` for a sleeve at or above the floor while `getSleeveCost()` is finite and `buySleeves` is true;
     - a memory upgrade at or above `memoryCap`;
     - substituting another Covenant buy after the chosen one did not fit.
+14. **Refusing a free buy.** A $0 aug, memory step or sleeve that passes the non-money gates is skipped because money is below `sleeves.reserve`, a pause is active, or a guard requires `cost > 0`. The reverse failure is a negative, NaN or Infinity cost reaching the game.
 13. **Faction over-assignment.** Any of:
     - more than `maxSleevesOnPlayerFaction` sleeves on `playerFaction` (any sleeve when it is 0);
     - a second sleeve on any other faction;
@@ -151,6 +152,7 @@ Tests (one `it` each, named by scenario):
 - **S7:** Scenario 7. Asserts zero manual phases after the reset and zero writes in that evaluation.
 - **S8:** Scenario 8. Asserts the karma objective and the warning text, and that nothing throws.
 - **A1:** a fuzz pass over anti-scenarios 1–3 and 12 (fixed seeds) asserts `min(moneyTrace) ≥ reserve`, zero forbidden purchases, one Covenant buy at most, and the floor → sleeve → memory order.
+- **A14:** a ready sleeve with a purchasable $0 aug, money below `sleeves.reserve` and `savingFor` set: the aug is bought, and a positive-cost aug in the same evaluation is not.
 - **A11:** for a shock-0 sleeve at sync 30 with a rep faction, Bladeburner and a good crime all available, the only write is `SYNCHRO`.
 - **A5:** a vacate-and-take in one evaluation asserts `factionWorkThrows === 0` and the write order.
 - **A7:** the bundled `main.js` contains no sleeve, bladeburner or gang namespace reference.
