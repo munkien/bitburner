@@ -137,14 +137,21 @@ describe("Decision.savingFor", () => {
     expect(decision.hacknet?.stopReason).toBe(`paused: saving for ${RED_PILL} at 5e9`);
   });
 
-  it("is null for the $0 v3.0.1 Red Pill held back only by the $1t global reserve, and hacknet buys", () => {
+  it("buys the $0 v3.0.1 Red Pill despite the $1t global reserve; hacknet yields that tick", () => {
+    // A $0 purchase is always allowed, so the reserve no longer holds the Red
+    // Pill back into a farm step: this tick's action is the purchase itself.
     const decision = decide(redPillFarm(12_000_000, 0), redPillConfig(), ledger);
 
     expect(decision.phase).toBe("redpill");
-    expect(decision.nextGoal).toBe(`afford ${RED_PILL} at 0`);
-    expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
-    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
+    expect(decision.actions[0]).toMatchObject({
+      type: "purchaseAugmentation",
+      faction: DAEDALUS,
+      name: RED_PILL,
+      price: 0,
+    });
+    expect(decision.savingFor).toEqual({ name: RED_PILL, price: 0 });
+    expect(decision.hacknet?.actions).toHaveLength(0);
+    expect(decision.hacknet?.stopReason).toMatch(/^paused/);
   });
 
   it("is null for a Red Pill farm step when money equals the price, and hacknet buys", () => {

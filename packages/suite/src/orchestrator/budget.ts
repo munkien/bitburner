@@ -2,6 +2,7 @@
  * The single spending gate. Every purchase path must call `evaluateSpend`
  * before touching money; the caller refuses the action when `allowed` is false.
  * Caps are supplied by the caller from the validated config (C1, Iron Law 5).
+ * A purchase that costs exactly $0 is always allowed, whatever the reserve.
  */
 
 import type { Config } from "../config/types.ts";
@@ -36,6 +37,10 @@ export function evaluateSpend(request: SpendRequest): SpendDecision {
       balanceAfter: request.balance,
       reason: `refuse ${request.label}: invalid cost ${String(request.cost)}`,
     };
+  }
+  // A free purchase spends nothing, so no reserve can be breached by it.
+  if (request.cost === 0) {
+    return { allowed: true, balanceAfter, reason: `allow ${request.label}: zero cost` };
   }
   if (balanceAfter < request.reserve) {
     return {

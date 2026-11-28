@@ -44,10 +44,13 @@ describe("progression augmentation properties", () => {
           });
           const effectiveReserve = Math.max(reserve, keepReserve);
 
-          expect(plan.allowed).toBe(balance - cost >= effectiveReserve);
+          // A $0 purchase is always allowed regardless of the reserve.
+          expect(plan.allowed).toBe(cost === 0 || balance - cost >= effectiveReserve);
           if (plan.allowed) {
             expect(plan.balanceAfter).toBe(balance - cost);
-            expect(plan.balanceAfter).toBeGreaterThanOrEqual(effectiveReserve);
+            if (cost > 0) {
+              expect(plan.balanceAfter).toBeGreaterThanOrEqual(effectiveReserve);
+            }
           } else {
             expect(plan.reason).toMatch(/below reserve/i);
           }

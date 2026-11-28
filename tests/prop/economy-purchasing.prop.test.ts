@@ -60,7 +60,12 @@ describe("economy purchasing properties", () => {
             config,
           });
           for (const plan of [home, cloud]) {
-            if (plan.allowed) {
+            // A $0 purchase is always allowed and spends nothing; every
+            // positive cost must leave the reserve intact.
+            if (cost === 0) {
+              expect(plan.allowed).toBe(true);
+              expect(plan.balanceAfter).toBe(balance);
+            } else if (plan.allowed) {
               expect(plan.balanceAfter).toBeGreaterThanOrEqual(reserve);
               expect(plan.balanceAfter).toBe(balance - cost);
             } else {

@@ -62,6 +62,42 @@ describe("orchestrator budget", () => {
     ).toBe(false);
   });
 
+  it("allows a $0 purchase even when the balance is already below the reserve", () => {
+    const decision = evaluateSpend({
+      label: "The Red Pill",
+      balance: 12_000_000,
+      cost: 0,
+      reserve: 1e12,
+    });
+    expect(decision).toEqual({
+      allowed: true,
+      balanceAfter: 12_000_000,
+      reason: "allow The Red Pill: zero cost",
+    });
+  });
+
+  it("allows a $0 purchase with a zero balance", () => {
+    expect(evaluateSpend({ label: "aug", balance: 0, cost: 0, reserve: 500 })).toMatchObject({
+      allowed: true,
+      balanceAfter: 0,
+    });
+  });
+
+  it("still refuses negative, NaN and infinite costs below the reserve, leaving the balance untouched", () => {
+    for (const cost of [-1, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const decision = evaluateSpend({ label: "aug", balance: 100, cost, reserve: 500 });
+      expect(decision.allowed).toBe(false);
+      expect(decision.balanceAfter).toBe(100);
+      expect(decision.reason).toMatch(/invalid cost/);
+    }
+  });
+
+  it("still refuses a tiny positive cost when the balance is below the reserve", () => {
+    const decision = evaluateSpend({ label: "aug", balance: 100, cost: 1e-9, reserve: 500 });
+    expect(decision.allowed).toBe(false);
+    expect(decision.reason).toMatch(/below reserve/i);
+  });
+
   it("leaves the balance at or above max(spending.reserve, keepReserve) on an allowed purchase", async () => {
     const { fake, config, executor, balance } = setupPurchase(PRICE + RESERVE + 10_000_000);
     expect(effectiveReserve(config)).toBe(RESERVE);

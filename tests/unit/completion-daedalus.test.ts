@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { evaluateDaedalusGate } from "../../packages/suite/src/completion/daedalus";
+import { evaluateDaedalusGate, planRedPill } from "../../packages/suite/src/completion/daedalus";
+import { effectiveReserve } from "../../packages/suite/src/orchestrator/budget";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import type { Observation } from "../../packages/suite/src/orchestrator/types";
-import { makeObservation } from "./orchestrator-fixtures";
+import {
+  DAEDALUS,
+  INSTALLED_30,
+  RED_PILL,
+  makeAugmentation,
+  makeConfig,
+  makeFaction,
+  makeObservation,
+} from "./orchestrator-fixtures";
 
 /** The v3.0.1 Daedalus invitation gates, written as literals on purpose. */
 const INSTALLED_GATE = 30;
@@ -71,5 +80,36 @@ describe("evaluateDaedalusGate", () => {
     );
 
     expect(gate).toEqual({ met: true, missing: [], installedCount: INSTALLED_GATE });
+  });
+});
+
+describe("planRedPill", () => {
+  it("buys the $0 v3.0.1 Red Pill even with money far below the balanced $1t reserve", () => {
+    const config = makeConfig();
+    expect(config.preset).toBe("balanced");
+    expect(effectiveReserve(config)).toBe(1_000_000_000_000);
+    const daedalus = makeFaction({
+      name: DAEDALUS,
+      rep: 2_500_000,
+      isMember: true,
+      augmentations: [RED_PILL],
+    });
+    const observation = makeObservation({
+      player: { money: 12_000_000, hackingLevel: 2_500, portOpeners: [] },
+      installedAugmentations: INSTALLED_30,
+      factions: [daedalus],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+
+    const step = planRedPill(observation, config, createLedger("run", 0), daedalus);
+
+    expect(step).toEqual({ kind: "purchase", price: 0, reason: `allow ${RED_PILL}: zero cost` });
   });
 });
