@@ -252,6 +252,30 @@ describe("A8 phase table: faction for the rep targets", () => {
     expect(d.events).toContain("faction skipped: CyberSec is occupied by sleeve 1");
   });
 
+  it("a stale repFactions entry that is not a member faction is skipped (setToFactionWork would throw)", () => {
+    // Coordination may be up to coordinationMaxAgeSec old and an aug install drops memberships.
+    const d = run(obs([sleeve(0)]), {
+      coordination: coord({ repFactions: [rep("BitRunners"), rep("CyberSec")] }),
+    });
+    expect(desired(d)).toEqual(["FACTION:CyberSec:hacking"]);
+    expect(d.events).toContain("faction skipped: BitRunners is not a member faction");
+  });
+
+  it("a lone non-member rep faction falls through to crime, or to Bladeburner when in it", () => {
+    const coordination = coord({ repFactions: [rep("BitRunners")] });
+    const crime = run(obs([sleeve(0)]), { coordination });
+    expect(desired(crime)).toEqual([shoplift]);
+    expect(crime.events).toContain("faction skipped: BitRunners is not a member faction");
+
+    const inBb = obs([sleeve(0)], {
+      bladeburner: {
+        inBladeburner: true,
+        contractCounts: { Tracking: 30, "Bounty Hunter": 30, Retirement: 30 },
+      },
+    });
+    expect(desired(run(inBb, { coordination }))).toEqual([FA]);
+  });
+
   it("a faction whose offered work types were all rejected is skipped", () => {
     const state = owned(["IDLE"], [{ rejectedWork: { CyberSec: ["hacking"] } }]);
     const d = run(obs([sleeve(0)]), {
@@ -578,6 +602,23 @@ describe("A8 tie-breaks (one test each)", () => {
     );
     expect(desired(d)[1]).toBe(FA);
     expect(desired(d)[0]).not.toBe(FA);
+  });
+
+  it("Bladeburner slot: more incumbents than slots → the lowest-index incumbent keeps it", () => {
+    // Sleeve 3 earns less than sleeve 1, so a $/s ranking of incumbents would also pick it.
+    const d = run(
+      bbObs([
+        sleeve(0),
+        sleeve(1, { task: FA }),
+        sleeve(2),
+        sleeve(3, { task: FA, skills: { dexterity: 5, agility: 5 } }),
+      ]),
+      { config: oneSlot },
+    );
+    expect(desired(d)[1]).toBe(FA);
+    expect(desired(d)[3]).not.toBe(FA);
+    expect(desired(d)[3]).not.toBe("INFILTRATE");
+    expect(desired(d).filter((t) => t === FA || t === "INFILTRATE")).toHaveLength(1);
   });
 
   it("Bladeburner slot: otherwise the lowest best-crime $/s", () => {

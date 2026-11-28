@@ -12,13 +12,15 @@
  *    merge; a failing pair reverts both values (to the base for an override,
  *    to the defaults for the base itself).
  *
- * The bounds below are the schema's validation bounds (spec § 5.1,
- * `packages/config-schema/schema.json`), not tunables.
+ * The bounds are the schema's validation bounds (spec § 5.1,
+ * `packages/config-schema/schema.json`), not tunables: game-rule bounds come
+ * from `GAME_CONSTANTS`, the rest from `SLEEVES_CONFIG_BOUNDS` (both cited in
+ * `types.ts`, parity-pinned against the schema).
  */
 import { DEFAULTS } from "../config/defaults.ts";
 import type { Sleeves } from "../config/types.ts";
 import type { ResolvedSleevesConfig } from "./types.ts";
-import { GAME_CONSTANTS } from "./types.ts";
+import { GAME_CONSTANTS, SLEEVES_CONFIG_BOUNDS } from "./types.ts";
 
 type Leaf =
   | { readonly kind: "boolean" }
@@ -40,13 +42,16 @@ type Node = Leaf | Branch;
 
 const BOOL: Leaf = { kind: "boolean" };
 const PHASE_NAMES = ["faction", "bladeburner", "crime"] as const;
-const MAX_SLEEVES = 8;
-const MAX_STAT_LEVEL = 10_000;
-const MAX_INTERVAL_SEC = 3600;
-const MAX_WINDOW_SEC = 86_400;
-const MIN_INTERVAL_SEC = 10;
-const MIN_COORDINATION_SEC = 5;
-const MAX_BUYS = 100;
+const {
+  MAX_SLEEVES,
+  MAX_SLEEVES_ON_PLAYER_FACTION,
+  MAX_STAT_LEVEL,
+  MAX_INTERVAL_SEC,
+  MAX_WINDOW_SEC,
+  MIN_EVAL_INTERVAL_SEC,
+  MIN_COORDINATION_SEC,
+  MAX_BUYS_PER_CYCLE,
+} = SLEEVES_CONFIG_BOUNDS;
 
 function branch(children: Readonly<Record<string, Node>>): Branch {
   return { kind: "branch", children };
@@ -62,7 +67,7 @@ const PHASES = branch({
   faction: branch({
     enabled: BOOL,
     maxSleeves: { kind: "integer", min: 0, max: MAX_SLEEVES },
-    maxSleevesOnPlayerFaction: { kind: "integer", min: 0, max: 1 },
+    maxSleevesOnPlayerFaction: { kind: "integer", min: 0, max: MAX_SLEEVES_ON_PLAYER_FACTION },
   }),
   bladeburner: branch({
     enabled: BOOL,
@@ -92,12 +97,12 @@ const COVENANT = branch({
 /** Every resolved key; `bitnodeOverrides` is handled separately. */
 const SCHEMA = branch({
   enabled: BOOL,
-  evalIntervalSec: { kind: "integer", min: MIN_INTERVAL_SEC, max: MAX_INTERVAL_SEC },
+  evalIntervalSec: { kind: "integer", min: MIN_EVAL_INTERVAL_SEC, max: MAX_INTERVAL_SEC },
   manualWindowSec: { kind: "integer", min: 0, max: MAX_WINDOW_SEC },
   coordinationMaxAgeSec: { kind: "integer", min: MIN_COORDINATION_SEC, max: MAX_INTERVAL_SEC },
   reserve: { kind: "number", min: 0 },
   maxSpendShare: { kind: "number", min: 0, max: 1 },
-  maxBuysPerCycle: { kind: "integer", min: 1, max: MAX_BUYS },
+  maxBuysPerCycle: { kind: "integer", min: 1, max: MAX_BUYS_PER_CYCLE },
   phases: PHASES,
   augs: AUGS,
   covenant: COVENANT,

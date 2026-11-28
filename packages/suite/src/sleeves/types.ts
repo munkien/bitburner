@@ -799,3 +799,39 @@ export const GAME_CONSTANTS = {
   PERSON_BASE_HP: 10,
   HP_DEFENSE_DIVISOR: 10,
 } as const;
+
+/**
+ * Validation bounds of the `sleeves` config keys that are not game rules
+ * (spec § 5.1). Each entry mirrors the `minimum`/`maximum` at the named
+ * `packages/config-schema/schema.json` path; `tests/unit/sleeves-config-
+ * bounds-parity.test.ts` pins every one against the schema so the in-game
+ * resolver and `validateConfig` cannot drift apart. Bounds that ARE game
+ * rules (shock, sync, memory) live in `GAME_CONSTANTS`.
+ */
+export const SLEEVES_CONFIG_BOUNDS = {
+  /** `#/properties/sleeves/properties/evalIntervalSec` minimum. */
+  MIN_EVAL_INTERVAL_SEC: 10,
+  /**
+   * `#/properties/sleeves/properties/evalIntervalSec` maximum, also
+   * `#/properties/sleeves/properties/coordinationMaxAgeSec` maximum.
+   */
+  MAX_INTERVAL_SEC: 3600,
+  /** `#/properties/sleeves/properties/manualWindowSec` maximum. */
+  MAX_WINDOW_SEC: 86_400,
+  /** `#/properties/sleeves/properties/coordinationMaxAgeSec` minimum. */
+  MIN_COORDINATION_SEC: 5,
+  /** `#/properties/sleeves/properties/maxBuysPerCycle` maximum. */
+  MAX_BUYS_PER_CYCLE: 100,
+  /**
+   * `#/definitions/sleevesFactionPhase/properties/maxSleeves` maximum, also
+   * `sleevesBladeburnerPhase` `maxSleeves` and `maxInfiltrators`. Origin: the
+   * most sleeves a save can hold, 3 from SF10/BN10
+   * (`PersonObjects/Sleeve/SleeveCovenantPurchases.tsx:62-63`) plus
+   * `GAME_CONSTANTS.MAX_SLEEVES_FROM_COVENANT` (5) from The Covenant.
+   */
+  MAX_SLEEVES: 8,
+  /** `#/definitions/sleevesFactionPhase/properties/maxSleevesOnPlayerFaction` maximum (one sleeve per faction). */
+  MAX_SLEEVES_ON_PLAYER_FACTION: 1,
+  /** `#/definitions/sleevesGymPhase/properties/maxStatLevel` maximum. */
+  MAX_STAT_LEVEL: 10_000,
+} as const;

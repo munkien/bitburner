@@ -90,12 +90,15 @@ describe("C1: no bare threshold literals in suite code", () => {
     ]);
   });
 
-  it("scans the new hacknet and contracts module trees", () => {
+  it("scans the new hacknet, contracts and sleeves module trees", () => {
     const scanned = walkTsFiles(suiteDir).map((file) => path.relative(suiteDir, file));
     expect(scanned).toContain(path.join("src", "hacknet", "types.ts"));
     expect(scanned).toContain(path.join("src", "contracts", "types.ts"));
     expect(scanned).toContain(path.join("src", "contracts", "solvers", "constants.ts"));
     expect(scanned).toContain(path.join("src", "sleeves", "types.ts"));
+    for (const file of ["strategy.ts", "config.ts", "crime.ts", "tasks.ts", "coordination.ts"]) {
+      expect(scanned).toContain(path.join("src", "sleeves", file));
+    }
     // The fake sleeve world lives in the harness tree and is scanned without a pragma.
     expect(scanned).toContain(path.join("src", "testing", "sleeveWorld.ts"));
   });
