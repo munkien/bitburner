@@ -359,6 +359,8 @@ export interface SleevesDecisionContext {
   readonly now: number;
   readonly money: number;
   readonly coordination: SleevesCoordination | null;
+  /** Why `coordination` is null (from `readCoordination`), for the pause reason. */
+  readonly coordinationWhy?: string | null;
 }
 
 /** Output of the pure `decideSleeves` (decomposition § Interface Contracts S2 → S3/S4). */
@@ -377,6 +379,13 @@ export interface SleeveDecision {
   readonly nextState: SleevesState;
   readonly configWarnings: readonly string[];
   readonly reason: string;
+  /**
+   * One line per state transition or refusal this evaluation (manual window
+   * opened/restarted/expired, records dropped or cleared, faction skips,
+   * gym skips, spend holds), each naming its rule and threshold (spec § 7.9).
+   * Lines carry no `sleeves:` prefix; the runtime adds it.
+   */
+  readonly events: readonly string[];
 }
 
 /** `/data/sleeves.json` `status` block (spec § 7.10); never read back by the decision. */
@@ -718,6 +727,49 @@ export const GAME_CONSTANTS = {
    */
   FACTION_REP_DIVISORS: { security: 4.5, field: 5.5 },
   FACTION_REP_COMBAT_FACTOR: 0.9,
+  /**
+   * The work types each faction offers (`Faction/FactionInfo.tsx:118-809`,
+   * `offerHackingWork`/`offerFieldWork`/`offerSecurityWork`, absent = false).
+   * `Sleeve.workForFaction` returns false for any other type
+   * (`Sleeve.ts(person):418-442`). A faction missing here is treated as
+   * offering all three, and the game's refusals land in `rejectedWork`.
+   */
+  FACTION_WORK_OFFERS: {
+    Illuminati: ["hacking", "field"], // :118-136
+    Daedalus: ["hacking", "field"], // :138-149
+    "The Covenant": ["hacking", "field"], // :151-176
+    ECorp: ["hacking", "field", "security"], // :182-197
+    MegaCorp: ["hacking", "field", "security"], // :199-223
+    "Bachman & Associates": ["hacking", "field", "security"], // :225-249
+    "Blade Industries": ["hacking", "field", "security"], // :251-265
+    NWO: ["hacking", "field", "security"], // :267-282
+    "Clarke Incorporated": ["hacking", "field", "security"], // :284-301
+    "OmniTek Incorporated": ["hacking", "field", "security"], // :303-320
+    "Four Sigma": ["hacking", "field", "security"], // :322-341
+    "KuaiGong International": ["hacking", "field", "security"], // :343-360
+    "Fulcrum Secret Technologies": ["hacking", "security"], // :363-385
+    BitRunners: ["hacking"], // :388-405
+    "The Black Hand": ["hacking", "field"], // :407-424
+    NiteSec: ["hacking"], // :426-472
+    Aevum: ["hacking", "field", "security"], // :495-504
+    Chongqing: ["hacking", "field", "security"], // :505-514
+    Ishima: ["hacking", "field", "security"], // :515-526
+    "New Tokyo": ["hacking", "field", "security"], // :527-536
+    "Sector-12": ["hacking", "field", "security"], // :537-546
+    Volhaven: ["hacking", "field", "security"], // :547-558
+    "Speakers for the Dead": ["hacking", "field", "security"], // :561-576
+    "The Dark Army": ["hacking", "field"], // :578-599
+    "The Syndicate": ["hacking", "field", "security"], // :601-621
+    Silhouette: ["hacking", "field"], // :623-643
+    Tetrads: ["field", "security"], // :645-660
+    "Slum Snakes": ["field", "security"], // :662-670
+    Netburners: ["hacking"], // :672-678
+    "Tian Di Hui": ["hacking", "security"], // :680-696
+    CyberSec: ["hacking"], // :475-493
+    Bladeburners: [], // :698-714
+    "Church of the Machine God": [], // :726-775
+    "Shadows of Anarchy": [], // :790-810
+  } as Readonly<Record<string, readonly FactionWorkType[]>>,
   /** `int / 3` in the hacking-work rep formula. */
   FACTION_HACKING_INT_DIVISOR: 3,
   /** `Constants.ts:19` `MilliPerCycle` (5 cycles per second). */
