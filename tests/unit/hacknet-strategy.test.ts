@@ -224,6 +224,23 @@ describe("eligibility and budget guards", () => {
     expect(decideHacknet(slow, config(), { money: 12e6, savingFor: null }).actions).toEqual([]);
   });
 
+  it("flags a zero-node new-node buy as estimate: true on the action and in the reason", () => {
+    const { obs } = observeFake([]);
+    const decision = decideHacknet(obs, config(), { money: 12e6, savingFor: null });
+    // 1.5 $/s (level-1 node × mult 1) for $1,000 → 0.185h.
+    expect(decision.actions[0]).toMatchObject({ kind: "node", node: 0, estimated: true });
+    expect(decision.actions[0]?.paybackHours).toBeCloseTo(NODE_BASE_COST / 1.5 / 3600, 9);
+    expect(decision.reason).toContain("estimate: true");
+  });
+
+  it("does not flag the new-node gain as an estimate once a node can be measured", () => {
+    const { obs } = observeFake([{ level: 1, ram: 1, cores: 1 }]);
+    const decision = decideHacknet(obs, config(), { money: 12e6, savingFor: null });
+    expect(decision.actions.some((a) => a.kind === "node")).toBe(true);
+    expect(decision.actions.every((a) => a.estimated === undefined)).toBe(true);
+    expect(decision.reason).not.toContain("estimate");
+  });
+
   it("an unavailable namespace holds with the read error as reason", () => {
     const obs = { ...nodesObservation([]), unavailable: "hacknet read failed: boom" };
     const decision = decideHacknet(obs, config(), context);
@@ -256,5 +273,44 @@ describe("criterion 3: pause while saving for an augmentation", () => {
     expect(decision.hashSpends).toEqual([
       { source: "overflow", upgrade: "Sell for Money", count: 8 },
     ]);
+  });
+});
+
+describe("§ 7.4 step 3: the cache-rule head", () => {
+  function serversObs(hashes: number, capacity: number, cfg: Config) {
+    const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
+    fake.mutate.setHashCapacity(capacity);
+    fake.mutate.setHashes(hashes);
+    return observeHacknet(fake.ns, cfg);
+  }
+
+  it("an entry capped by this tick's spending is no longer the head, so no cache is bought", () => {
+    const cfg = config({
+      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 1 }, { upgrade: "Sell for Money" }],
+      // Room for every eligible buy, so a cache candidate would be reached.
+      maxBuysPerCycle: 1000,
+    });
+    const obs = serversObs(60, 64, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 1e11, savingFor: null });
+    // 60 ≥ 57.6 → overflow sells 1 (56 left); studying 50 → level 1 = capped (6 left);
+    // Sell for Money (4) is the head and fits in capacity 64.
+    expect(decision.hashSpends).toEqual([
+      { source: "overflow", upgrade: "Sell for Money", count: 1 },
+      { source: "list", upgrade: "Improve Studying", count: 1 },
+      { source: "list", upgrade: "Sell for Money", count: 1 },
+    ]);
+    expect(decision.actions.some((a) => a.kind === "cache")).toBe(false);
+    expect(decision.reason).not.toContain("cache:");
+  });
+
+  it("the same uncapped head (100 > capacity 64) does make cache a candidate", () => {
+    const cfg = config({
+      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 2 }, { upgrade: "Sell for Money" }],
+      maxBuysPerCycle: 1000,
+    });
+    const obs = serversObs(60, 64, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 1e11, savingFor: null });
+    expect(decision.reason).toContain('cache: capacity 64 < "Improve Studying" cost 100');
+    expect(decision.actions.some((a) => a.kind === "cache")).toBe(true);
   });
 });

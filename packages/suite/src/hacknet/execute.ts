@@ -258,8 +258,9 @@ export function executeHacknet(
     }
     spent += cost;
     bought.push({ kind: action.kind, node: action.node, cost, paybackHours: payback });
+    const estimateNote = action.estimated === true ? " estimate: true" : "";
     log(
-      `hacknet: buy ${label} cost=${fmt(cost)} payback=${fmt(payback)}h≤${settings.maxPaybackHours}h ${budgetNote()}`,
+      `hacknet: buy ${label} cost=${fmt(cost)} payback=${fmt(payback)}h≤${settings.maxPaybackHours}h${estimateNote} ${budgetNote()}`,
     );
   }
   return finish(decision.stopReason);

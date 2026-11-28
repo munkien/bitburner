@@ -11,6 +11,7 @@ import type { Config, HashSpendEntry } from "../../packages/suite/src/config/typ
 import {
   decideHacknet,
   executeHacknet,
+  formatHacknetNumber,
   hacknetDecisionLine,
   hacknetStatusSummary,
   observeHacknet,
@@ -103,8 +104,9 @@ describe("executor: buys within reserve and cap, with C3 lines", () => {
     const printLogs = fake.inspect().printLogs;
     const buyLines = printLogs.filter((line) => line.startsWith("hacknet: buy"));
     expect(buyLines).toHaveLength(writes.length);
+    // Zero nodes owned: the new-node gain is an estimate (spec § 7.1).
     expect(buyLines[0]).toBe(
-      "hacknet: buy node node=0 cost=1e3 payback=0.185h≤4h spent=1e3/cap=5e5 reserve=1e7",
+      "hacknet: buy node node=0 cost=1e3 payback=0.185h≤4h estimate: true spent=1e3/cap=5e5 reserve=1e7",
     );
     expect(fake.inspect().tprintLogs.some((line) => line.startsWith("hacknet:"))).toBe(false);
   });
@@ -195,6 +197,177 @@ describe("executor: buys within reserve and cap, with C3 lines", () => {
     );
   });
 
+  it("buys a projected action whose live cost drifts within tolerance", () => {
+    const fake = setup([{ level: 1, ram: 1, cores: 1 }], { money: 1e9 });
+    const cfg = config({ maxBuysPerCycle: 2 });
+    const obs = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 1e9, savingFor: null });
+    expect(decision.actions.map((a) => a.projected)).toEqual([false, true]);
+    const real = fake.ns.hacknet;
+    let reads = 0;
+    const inflate = (factor: number) =>
+      withHacknet(fake, {
+        getLevelUpgradeCost: (i) => {
+          reads += 1;
+          const cost = real.getLevelUpgradeCost(i);
+          return reads > 1 ? cost * factor : cost;
+        },
+      });
+    // 0.5% drift ≤ the default 1% tolerance.
+    const execution = executeHacknet(decision, inflate(1.005), cfg);
+    expect(fake.counters.writeCalls).toBe(2);
+    expect(execution.bought.map((b) => b.kind)).toEqual(["level", "level"]);
+    expect(execution.logs.some((line) => /projection drift/.test(line))).toBe(false);
+
+    // A 50% drift passes once the tolerance is configured to 0.6.
+    const loose = setup([{ level: 1, ram: 1, cores: 1 }], { money: 1e9 });
+    const looseCfg = config({ maxBuysPerCycle: 2, projectionDriftTolerance: 0.6 });
+    const looseDecision = decideHacknet(observeHacknet(loose.ns, looseCfg), looseCfg, {
+      money: 1e9,
+      savingFor: null,
+    });
+    const looseReal = loose.ns.hacknet;
+    let looseReads = 0;
+    const loosePort = withHacknet(loose, {
+      getLevelUpgradeCost: (i) => {
+        looseReads += 1;
+        const cost = looseReal.getLevelUpgradeCost(i);
+        return looseReads > 1 ? cost * 1.5 : cost;
+      },
+    });
+    const looseExecution = executeHacknet(looseDecision, loosePort, looseCfg);
+    expect(loose.counters.writeCalls).toBe(2);
+    expect(looseExecution.bought).toHaveLength(2);
+  });
+
+  it("stops with zero writes when purchaseNode returns -1 and attempts nothing after it", () => {
+    const fake = setup([]);
+    const cfg = config();
+    const decision = decideHacknet(observeHacknet(fake.ns, cfg), cfg, {
+      money: 12_000_000,
+      savingFor: null,
+    });
+    expect(decision.actions.length).toBeGreaterThan(1);
+    const calls: string[] = [];
+    const port = withHacknet(fake, {
+      purchaseNode: () => {
+        calls.push("purchaseNode");
+        return -1;
+      },
+      upgradeLevel: () => {
+        calls.push("upgradeLevel");
+        return true;
+      },
+      getLevelUpgradeCost: () => {
+        calls.push("getLevelUpgradeCost");
+        return 500;
+      },
+    });
+    const execution = executeHacknet(decision, port, cfg);
+    expect(calls).toEqual(["purchaseNode"]);
+    expect(fake.counters.writeCalls).toBe(0);
+    expect(execution.bought).toEqual([]);
+    expect(execution.logs.at(-1)).toBe(
+      "hacknet: node node=0 cost=1e3 failed: purchaseNode returned -1",
+    );
+    expect(fake.inspect().printLogs.at(-1)).toBe(execution.logs.at(-1));
+  });
+
+  it("catches a throwing upgrade write, logs its message and stops the cycle", () => {
+    const fake = setup([{ level: 1, ram: 1, cores: 1 }], { money: 1e9 });
+    const cfg = config({ maxBuysPerCycle: 5 });
+    const decision = decideHacknet(observeHacknet(fake.ns, cfg), cfg, {
+      money: 1e9,
+      savingFor: null,
+    });
+    expect(decision.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
+    expect(decision.actions.length).toBeGreaterThan(1);
+    let writes = 0;
+    const port = withHacknet(fake, {
+      upgradeLevel: () => {
+        writes += 1;
+        throw new Error("boom");
+      },
+      upgradeRam: () => {
+        writes += 1;
+        return true;
+      },
+      upgradeCore: () => {
+        writes += 1;
+        return true;
+      },
+      purchaseNode: () => {
+        writes += 1;
+        return 1;
+      },
+    });
+    let execution: ReturnType<typeof executeHacknet> | undefined;
+    expect(() => {
+      execution = executeHacknet(decision, port, cfg);
+    }).not.toThrow();
+    expect(writes).toBe(1);
+    expect(execution?.bought).toEqual([]);
+    expect(execution?.logs.at(-1)).toBe("hacknet: level node=0 cost=500 failed: boom");
+  });
+
+  it("stops without writing when the live cost re-read throws", () => {
+    const fake = setup([{ level: 1, ram: 1, cores: 1 }], { money: 1e9 });
+    const cfg = config({ maxBuysPerCycle: 5 });
+    const decision = decideHacknet(observeHacknet(fake.ns, cfg), cfg, {
+      money: 1e9,
+      savingFor: null,
+    });
+    expect(decision.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
+    const port = withHacknet(fake, {
+      getLevelUpgradeCost: () => {
+        throw new Error("cost read boom");
+      },
+    });
+    const execution = executeHacknet(decision, port, cfg);
+    expect(fake.counters.writeCalls).toBe(0);
+    expect(execution.bought).toEqual([]);
+    expect(execution.stopReason).toBe("level node=0 cost=500 failed: cost read boom");
+    expect(fake.inspect().printLogs.at(-1)).toBe(
+      "hacknet: level node=0 cost=500 failed: cost read boom",
+    );
+  });
+
+  it.each([
+    [
+      "getNodeStats",
+      {
+        getNodeStats: () => {
+          throw new Error("stats boom");
+        },
+      },
+      "stats boom",
+    ],
+    [
+      "numNodes",
+      {
+        numNodes: () => {
+          throw new Error("count boom");
+        },
+      },
+      "count boom",
+    ],
+  ] as const)(
+    "an unreadable namespace (%s throws) holds with zero writes and a reason line",
+    (_name, overrides, message) => {
+      const fake = setup([{ level: 1, ram: 1, cores: 1 }], { money: 1e9 });
+      const cfg = config();
+      const port = withHacknet(fake, overrides as Partial<HacknetPort>);
+      const obs = observeHacknet(port, cfg);
+      expect(obs.unavailable).toBe(`hacknet read failed: ${message}`);
+      const decision = decideHacknet(obs, cfg, { money: 1e9, savingFor: null });
+      executeHacknet(decision, port, cfg);
+      expect(fake.counters.writeCalls).toBe(0);
+      expect(fake.inspect().printLogs).toContain(
+        `hacknet: hold: hacknet unavailable (hacknet read failed: ${message})`,
+      );
+    },
+  );
+
   it("never writes more than maxBuysPerCycle even if the decision carries more", () => {
     const fake = setup([], { money: 1e12 });
     const obs = observeHacknet(fake.ns, config());
@@ -257,6 +430,72 @@ describe("hashes (server mode only)", () => {
     expect(fake.inspect().money).toBe(8 * 1_000_000);
     expect(fake.inspect().printLogs).toContain(
       "hacknet: hash sell overflow count=8 threshold=0.9×capacity",
+    );
+  });
+
+  it("criterion 3 (server mode): a paused cycle still sells overflow hashes but buys nothing", () => {
+    const fake = servers(950, 1024, 50_000_000);
+    cycle(fake, list(), { name: "Neurotrophic", price: 5e9 });
+    expect(fake.inspect().hacknet.hashSpends).toEqual([{ upgrade: "Sell for Money", count: 8 }]);
+    expect(fake.inspect().hacknet.hashes).toBe(918);
+    expect(fake.inspect().money).toBe(50_000_000 + 8 * 1_000_000);
+    expect(fake.counters.writeCalls).toBe(0);
+    expect(fake.inspect().printLogs).toContain("hacknet: paused: saving for Neurotrophic at 5e9");
+    expect(fake.inspect().printLogs).toContain(
+      "hacknet: hash sell overflow count=8 threshold=0.9×capacity",
+    );
+  });
+
+  it.each([
+    ["returns false", (): boolean => false, "spendHashes returned false"],
+    [
+      "throws",
+      (): boolean => {
+        throw new Error("sell boom");
+      },
+      "sell boom",
+    ],
+  ] as const)("logs an overflow sell that %s and does not crash", (_label, spend, detail) => {
+    const fake = servers(950, 1024);
+    const cfg = list();
+    const obs = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
+    let calls = 0;
+    const port = withHacknet(fake, {
+      spendHashes: () => {
+        calls += 1;
+        return spend();
+      },
+    });
+    const execution = executeHacknet(decision, port, cfg);
+    expect(calls).toBe(1);
+    expect(execution.hashSpends).toEqual([]);
+    expect(fake.inspect().hacknet.hashes).toBe(950);
+    expect(execution.logs).toContain(`hacknet: hash overflow sell count=8 failed: ${detail}`);
+  });
+
+  it("logs a throwing list spend and stops the list for the tick", () => {
+    const fake = servers(400, 1e6);
+    const cfg = list({ upgrade: "Improve Studying" }, { upgrade: "Sell for Money" });
+    const obs = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
+    const real = fake.ns.hacknet;
+    const attempted: string[] = [];
+    const port = withHacknet(fake, {
+      spendHashes: (upgrade, target, count) => {
+        attempted.push(upgrade);
+        if (upgrade === "Improve Studying") {
+          throw new Error("list boom");
+        }
+        return real.spendHashes(upgrade, target, count);
+      },
+    });
+    const execution = executeHacknet(decision, port, cfg);
+    expect(attempted).toEqual(["Improve Studying"]);
+    expect(execution.hashSpends).toEqual([]);
+    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
+    expect(execution.logs).toContain(
+      'hacknet: hash spend "Improve Studying" failed: list boom; list stopped for this tick',
     );
   });
 
@@ -364,8 +603,45 @@ describe("status and decision line", () => {
       boughtThisTick: fake.inspect().hacknet.writes.length,
       lastReason: execution.stopReason,
     });
-    expect(hacknetDecisionLine(decision)).toMatch(
-      /^hacknet: decision mode=nodes nodes=0\/Infinity buys=\d+/,
+    const spend = decision.actions.reduce((sum, a) => sum + a.cost, 0);
+    expect(hacknetDecisionLine(decision)).toBe(
+      `hacknet: decision mode=nodes nodes=0/Infinity buys=${decision.actions.length} ` +
+        `spend=${formatHacknetNumber(spend)} hashSpends=0 ` +
+        `estimate: true (new-node gain from formula × hacknet money mult; no node to measure) — ` +
+        decision.stopReason,
     );
+    expect(decision.stopReason).toMatch(
+      /^limit: maxBuysPerCycle=50 reached spent=\S+\/cap=5e5 reserve=1e7$/,
+    );
+  });
+
+  it("server mode: production is the sum over nodes, with hashes, capacity and max=20", () => {
+    const fake = setup(
+      [
+        { level: 100, ram: 64, cores: 8, cache: 1 },
+        { level: 10, ram: 4, cores: 2, cache: 1, ramUsed: 1 },
+      ],
+      { mode: "servers" },
+    );
+    fake.mutate.setHashCapacity(512);
+    fake.mutate.setHashes(123);
+    const cfg = config();
+    const obs = observeHacknet(fake.ns, cfg);
+    const status = hacknetStatusSummary(obs);
+    // v3.0.1 HacknetServers.ts calculateHashGainRate: 0.001 × L × 1.07^log2(R) × (1 + (C−1)/5) × (1 − used/R) × mult.
+    const rate = (l: number, r: number, c: number, used: number) =>
+      0.001 * l * Math.pow(1.07, Math.log2(r)) * (1 + (c - 1) / 5) * (1 - used / r);
+    const expected = (rate(100, 64, 8, 0) + rate(10, 4, 2, 1)) * obs.moneyMultiplier;
+    expect(status.productionPerSec).toBeCloseTo(expected, 12);
+    expect(status.productionPerSec).toBeGreaterThan(rate(100, 64, 8, 0) * obs.moneyMultiplier);
+    expect(status).toMatchObject({
+      mode: "servers",
+      count: 2,
+      max: 20,
+      hashes: 123,
+      hashCapacity: 512,
+      boughtThisTick: 0,
+      lastReason: "not evaluated",
+    });
   });
 });

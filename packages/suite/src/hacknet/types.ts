@@ -231,6 +231,8 @@ export interface HacknetAction {
   readonly projected: boolean;
   /** Money/s the buy is expected to add (hashes valued at the Sell-for-Money rate). */
   readonly gainPerSec?: number;
+  /** Set when the gain is an estimate (new node with zero owned nodes, spec § 7.1). */
+  readonly estimated?: boolean;
 }
 
 /** A hash purchase decision (`overflow` runs even while buys are paused). */

@@ -237,14 +237,14 @@ function planHashes(obs: HacknetObservation, hacknet: Config["hacknet"]): HashPl
   }
 
   let listSpends = 0;
-  let head: HashUpgradeName | undefined;
+  const capped = (entry: (typeof hacknet.hashSpend)[number]): boolean =>
+    entry.maxLevel !== undefined && (levels[entry.upgrade] ?? 0) >= entry.maxLevel;
   entries: for (const entry of hacknet.hashSpend) {
     for (;;) {
       const level = levels[entry.upgrade] ?? 0;
-      if (entry.maxLevel !== undefined && level >= entry.maxLevel) {
+      if (capped(entry)) {
         continue entries;
       }
-      head ??= entry.upgrade;
       if (listSpends >= hacknet.maxBuysPerCycle) {
         lines.push(`list: maxBuysPerCycle=${hacknet.maxBuysPerCycle} hash spends reached`);
         break entries;
@@ -278,6 +278,9 @@ function planHashes(obs: HacknetObservation, hacknet: Config["hacknet"]): HashPl
     }
   }
 
+  // The head is the first entry still uncapped after steps 1–2 (an entry capped
+  // by this tick's spending no longer blocks the list).
+  const head = hacknet.hashSpend.find((entry) => !capped(entry))?.upgrade;
   if (head !== undefined) {
     const headCost = hashCost(head);
     if (capacity > 0 && capacity < headCost) {
@@ -298,7 +301,10 @@ function summary(
 ): string {
   const spend = actions.reduce((total, action) => total + action.cost, 0);
   const hashCount = hashSpends.reduce((total, entry) => total + entry.count, 0);
-  return `mode=${obs.mode} nodes=${obs.count}/${obs.max} buys=${actions.length} spend=${formatHacknetNumber(spend)} hashSpends=${hashCount} — ${stopReason}`;
+  const estimateNote = actions.some((action) => action.estimated === true)
+    ? " estimate: true (new-node gain from formula × hacknet money mult; no node to measure)"
+    : "";
+  return `mode=${obs.mode} nodes=${obs.count}/${obs.max} buys=${actions.length} spend=${formatHacknetNumber(spend)} hashSpends=${hashCount}${estimateNote} — ${stopReason}`;
 }
 
 export function decideHacknet(
@@ -519,6 +525,7 @@ export function decideHacknet(
       paybackHours: best.paybackHours,
       projected: best.projected,
       gainPerSec: best.gainPerSec,
+      ...(best.estimated === true ? { estimated: true } : {}),
     });
     spent += best.cost;
 
