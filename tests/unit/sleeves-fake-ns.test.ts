@@ -22,6 +22,7 @@ import {
   type FixtureSleeveWorld,
 } from "../../packages/suite/src/testing/fixtures";
 import { fakeCrimeSuccess } from "../../packages/suite/src/testing/sleeveWorld";
+import { GAME_CONSTANTS } from "../../packages/suite/src/sleeves/types";
 
 const ACCESS_ERROR =
   "You do not have access to the Sleeve API. This is either because you are not in BitNode-10 or because you do not have Source-File 10.";
@@ -109,6 +110,164 @@ describe("fake sleeve world: access (NetscriptFunctions/Sleeve.ts:24-66)", () =>
   });
 });
 
+describe("GAME_CONSTANTS.crimes matches Crime/Crimes.ts:6-260 (hand-copied literals)", () => {
+  // [name, time ms, money, difficulty, karma, kills, success weights, exp] in table order.
+  // Weights/exp list only the non-zero hacking/str/def/dex/agi/cha entries (intelligence_exp is not modelled).
+  const SOURCE: readonly [
+    string,
+    number,
+    number,
+    number,
+    number,
+    number,
+    Record<string, number>,
+    Record<string, number>,
+  ][] = [
+    [
+      "Shoplift",
+      2e3,
+      15e3,
+      1 / 20,
+      0.1,
+      0,
+      { dexterity: 1, agility: 1 },
+      { dexterity: 2, agility: 2 },
+    ],
+    [
+      "Rob Store",
+      60e3,
+      400e3,
+      1 / 5,
+      0.5,
+      0,
+      { hacking: 0.5, dexterity: 2, agility: 1 },
+      { hacking: 30, dexterity: 45, agility: 45 },
+    ],
+    [
+      "Mug",
+      4e3,
+      36e3,
+      1 / 5,
+      0.25,
+      0,
+      { strength: 1.5, defense: 0.5, dexterity: 1.5, agility: 0.5 },
+      { strength: 3, defense: 3, dexterity: 3, agility: 3 },
+    ],
+    [
+      "Larceny",
+      90e3,
+      800e3,
+      1 / 3,
+      1.5,
+      0,
+      { hacking: 0.5, dexterity: 1, agility: 1 },
+      { hacking: 45, dexterity: 60, agility: 60 },
+    ],
+    [
+      "Deal Drugs",
+      10e3,
+      120e3,
+      1,
+      0.5,
+      0,
+      { charisma: 3, dexterity: 2, agility: 1 },
+      { dexterity: 5, agility: 5, charisma: 10 },
+    ],
+    [
+      "Bond Forgery",
+      300e3,
+      4.5e6,
+      1 / 2,
+      0.1,
+      0,
+      { hacking: 0.05, dexterity: 1.25 },
+      { hacking: 100, dexterity: 150, charisma: 15 },
+    ],
+    [
+      "Traffick Arms",
+      40e3,
+      600e3,
+      2,
+      1,
+      0,
+      { charisma: 1, strength: 1, defense: 1, dexterity: 1, agility: 1 },
+      { strength: 20, defense: 20, dexterity: 20, agility: 20, charisma: 40 },
+    ],
+    [
+      "Homicide",
+      3e3,
+      45e3,
+      1,
+      3,
+      1,
+      { strength: 2, defense: 2, dexterity: 0.5, agility: 0.5 },
+      { strength: 2, defense: 2, dexterity: 2, agility: 2 },
+    ],
+    [
+      "Grand Theft Auto",
+      80e3,
+      1.6e6,
+      8,
+      5,
+      0,
+      { hacking: 1, strength: 1, dexterity: 4, agility: 2, charisma: 2 },
+      { strength: 20, defense: 20, dexterity: 20, agility: 80, charisma: 40 },
+    ],
+    [
+      "Kidnap",
+      120e3,
+      3.6e6,
+      5,
+      6,
+      0,
+      { charisma: 1, strength: 1, dexterity: 1, agility: 1 },
+      { strength: 80, defense: 80, dexterity: 80, agility: 80, charisma: 80 },
+    ],
+    [
+      "Assassination",
+      300e3,
+      12e6,
+      8,
+      10,
+      1,
+      { strength: 1, dexterity: 2, agility: 1 },
+      { strength: 300, defense: 300, dexterity: 300, agility: 300 },
+    ],
+    [
+      "Heist",
+      600e3,
+      120e6,
+      18,
+      15,
+      0,
+      { hacking: 1, strength: 1, defense: 1, dexterity: 1, agility: 1, charisma: 1 },
+      { hacking: 450, strength: 450, defense: 450, dexterity: 450, agility: 450, charisma: 450 },
+    ],
+  ];
+  const ZERO = { hacking: 0, strength: 0, defense: 0, dexterity: 0, agility: 0, charisma: 0 };
+
+  it("has the 12 crimes in source order", () => {
+    expect(GAME_CONSTANTS.crimes.map((c) => c.name)).toEqual(SOURCE.map(([name]) => name));
+  });
+
+  it.each(SOURCE)(
+    "%s: time, money, difficulty, karma, kills, weights and exp",
+    (name, timeMs, money, difficulty, karma, kills, weights, exp) => {
+      const crime = GAME_CONSTANTS.crimes.find((c) => c.name === name);
+      expect(crime).toEqual({
+        name,
+        timeMs,
+        money,
+        difficulty,
+        karma,
+        kills,
+        weights: { ...ZERO, ...weights },
+        exp: { ...ZERO, ...exp },
+      });
+    },
+  );
+});
+
 describe("fake sleeve world: crime success (Crime.ts:120-136)", () => {
   it("Shoplift at stats 1 and int 0 succeeds 40/975 ≈ 0.041 of the time", () => {
     expect(fakeCrimeSuccess(STATS_1, {}, "Shoplift", 10)).toBeCloseTo(40 / 975, 12);
@@ -143,6 +302,25 @@ describe("fake sleeve world: crime success (Crime.ts:120-136)", () => {
     expect(Number.isInteger(successes)).toBe(true);
     expect(successes / completions).toBeGreaterThan(0.035);
     expect(successes / completions).toBeLessThan(0.047);
+  });
+
+  it("crime money is not shock-scaled: a shock-50 Shoplift success pays the full 15e3 × 0.5", () => {
+    // SleeveCrimeWork.getExp: scaleWorkStats(..., shockBonus, false) scales exp only;
+    // Work/Formulas.ts:58-79 money = 15e3 × crime_money × BN10 CrimeMoney 0.5 (BitNode.tsx:861).
+    const fake = setup({
+      sleeves: [
+        {
+          shock: 50,
+          sync: 100,
+          task: "CRIME:Shoplift",
+          skills: { dexterity: 500, agility: 500 },
+        },
+      ],
+    });
+    fake.mutate.setMoney(0);
+    fake.advanceSleeves(3); // 15 cycles > 10 needed: exactly one completion, success chance 1.
+    expect((fake.ns.sleeve.getTask(0) as { tasksCompleted: number }).tasksCompleted).toBe(1);
+    expect(fake.peek.money()).toBe(7_500);
   });
 
   it("a successful crime lowers karma by crime karma × sync%", () => {
@@ -215,6 +393,22 @@ describe("fake sleeve world: Covenant costs and purchases (SleeveCovenantPurchas
     ]);
     expect(fake.ns.sleeve.getSleeveCost()).toBe(100e12);
     expect(fake.counters.sleevePurchases).toBe(1);
+  });
+
+  it("upgradeMemory without Covenant membership or money returns success:false and charges nothing", () => {
+    const outsider = setup({ covenantMember: false, sleeves: [{ shock: 0, memory: 1 }] }, 5e12);
+    expect(outsider.ns.sleeve.upgradeMemory(0, 1)).toEqual({
+      success: false,
+      message: "You must be a member of The Covenant to purchase sleeves' memory upgrade.",
+    });
+    expect(outsider.peek.money()).toBe(5e12);
+    expect(outsider.ns.sleeve.getSleeve(0).memory).toBe(1);
+
+    // Step cost at memory 1 is 1e12; one dollar short is refused.
+    const poor = setup({ covenantMember: true, sleeves: [{ shock: 0, memory: 1 }] }, 1e12 - 1);
+    expect(poor.ns.sleeve.upgradeMemory(0, 1).success).toBe(false);
+    expect(poor.peek.money()).toBe(1e12 - 1);
+    expect(poor.ns.sleeve.getSleeve(0).memory).toBe(1);
   });
 
   it("upgradeMemory charges the step cost and raises memory by one", () => {
@@ -311,6 +505,23 @@ describe("fake sleeve world: task setters (NetscriptFunctions/Sleeve.ts, Sleeve.
     expect(skills.agility).toBe(1);
   });
 
+  it("gym exp per second is expMult × shock bonus (SleeveClassWork.ts:31-42, Formulas.ts:108-121)", () => {
+    // Powerhouse expMult 10 (LocationsMetadata.ts:325), gym base 1 exp/s (ClassWork.tsx:66).
+    const calm = setup({ sleeves: [{ shock: 0, task: "CLASS:Powerhouse Gym:dex" }] });
+    const before = calm.ns.sleeve.getSleeve(0).exp.dexterity;
+    calm.advanceSleeves(1);
+    expect(calm.ns.sleeve.getSleeve(0).exp.dexterity - before).toBeCloseTo(10, 9);
+
+    // Shock 50 decays 0.0001 × 5 before the gain: bonus (100 − 49.9995) / 100.
+    const shocked = setup({ sleeves: [{ shock: 50, task: "CLASS:Powerhouse Gym:dex" }] });
+    const start = shocked.ns.sleeve.getSleeve(0).exp.dexterity;
+    shocked.advanceSleeves(1);
+    expect(shocked.ns.sleeve.getSleeve(0).exp.dexterity - start).toBeCloseTo(
+      10 * ((100 - 49.9995) / 100),
+      9,
+    );
+  });
+
   it("setToBladeburnerAction returns false outside Bladeburner and sets INFILTRATE inside", () => {
     const outside = setup();
     expect(outside.ns.sleeve.setToBladeburnerAction(0, "Field Analysis")).toBe(false);
@@ -363,6 +574,54 @@ describe("fake sleeve world: game-forced stops end in idle (SleeveRecoveryWork.t
     fake.advanceSleeves(10);
     expect(fake.ns.sleeve.getSleeve(0).shock).toBeCloseTo(50 - 0.0001 * 5 * 10, 12);
     expect(fake.ns.sleeve.getSleeve(1).shock).toBe(50);
+  });
+
+  it("synchronize keeps going past 50 and idles only at sync 100 (SleeveSynchroWork.ts:13-19)", () => {
+    const fake = setup({ sleeves: [{ shock: 0, sync: 49.995, task: "SYNCHRO" }] });
+    fake.advanceSleeves(10); // +0.01
+    expect(fake.ns.sleeve.getSleeve(0).sync).toBeCloseTo(50.005, 9);
+    expect(fake.ns.sleeve.getTask(0)).toEqual({ type: "SYNCHRO" });
+    fake.mutate.setSleeveState(0, { sync: 60 });
+    fake.advanceSleeves(1);
+    expect(fake.ns.sleeve.getSleeve(0).sync).toBeCloseTo(60.001, 9);
+    expect(fake.ns.sleeve.getTask(0)).toEqual({ type: "SYNCHRO" });
+    fake.mutate.setSleeveState(0, { sync: 99.9999 });
+    fake.advanceSleeves(1);
+    expect(fake.ns.sleeve.getSleeve(0).sync).toBe(100);
+    expect(fake.ns.sleeve.getTask(0)).toBeNull();
+  });
+
+  it("a Bladeburner contract task idles once its count is below 1 (SleeveBladeburnerWork.ts:41-53)", () => {
+    const fake = setup({
+      inBladeburner: true,
+      contractCounts: { Tracking: 0, "Bounty Hunter": 5, Retirement: 1 },
+      sleeves: [
+        { shock: 0, task: "BLADEBURNER:Contracts:Tracking" },
+        { shock: 0, task: "BLADEBURNER:Contracts:Bounty Hunter" },
+        { shock: 0, task: "BLADEBURNER:Contracts:Retirement" },
+      ],
+    });
+    fake.advanceSleeves(1);
+    expect(fake.ns.sleeve.getTask(0)).toBeNull();
+    expect(fake.ns.sleeve.getTask(1)).toMatchObject({
+      type: "BLADEBURNER",
+      actionType: "Contracts",
+      actionName: "Bounty Hunter",
+    });
+    expect(fake.ns.sleeve.getTask(2)).toMatchObject({
+      type: "BLADEBURNER",
+      actionName: "Retirement",
+    });
+    // Driving a count below 1 stops the work at the next process call.
+    fake.mutate.setSleeveWorld({
+      contractCounts: { Tracking: 0, "Bounty Hunter": 0.5, Retirement: 1 },
+    });
+    fake.advanceSleeves(1);
+    expect(fake.ns.sleeve.getTask(1)).toBeNull();
+    expect(fake.ns.sleeve.getTask(2)).toMatchObject({
+      type: "BLADEBURNER",
+      actionName: "Retirement",
+    });
   });
 
   it("synchronize adds 0.001/s at player int 0 and idles at sync 100", () => {

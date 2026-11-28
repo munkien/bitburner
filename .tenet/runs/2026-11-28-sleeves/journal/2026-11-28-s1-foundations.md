@@ -21,3 +21,14 @@
 - current_claim: A8 is listed under "Simulation" layer gates.
 - observed_reality: this run proves A8 with a unit phase-table test (spec § 9.1) plus a sim (§ 9.10).
 - proposed_change: list A8's gate as "unit table test (decideSleeves) + simulation".
+
+## Retry 1 — sleeve-fake-fidelity pins (tests only, no fake change)
+
+Added to `tests/unit/sleeves-fake-ns.test.ts`; each was mutation-checked in a throwaway worktree (removed + pruned):
+- synchro crosses 50 → still SYNCHRO, idles only at 100 — kills `s.sync >= 50`.
+- BLADEBURNER:Contracts task idles at count < 1 (seeded 0 and driven to 0.5), stays at ≥ 1 — kills `contractCounts < 1` → `false`.
+- crime money not shock-scaled: shock 50 Shoplift success pays exactly 7,500 (15e3 × BN10 0.5) — kills `× shockBonus(s)` on payout.
+- upgradeMemory refusals: non-member and $1 short both `success:false`, money + memory unchanged — kills either guard removed.
+- all 12 `GAME_CONSTANTS.crimes` entries pinned by hand-copied literals from `Crime/Crimes.ts:6-260` — kills Heist difficulty 18→17, Mug karma 0.25→0.3.
+- gym exp/s = expMult (10) × shock bonus at shock 0 and 50 — kills dropping shockBonus or expMult.
+No mismatch with v3.0.1 found; `testing/sleeveWorld.ts` unchanged.
