@@ -3,16 +3,22 @@
 Run: `.tenet/runs/2026-11-28-sleeves/`
 Delivery: `autonomous` (spec front matter) · Model tier: `frontier` (interview § Model Tier Decision) → fewer, goal-oriented jobs · Standard mode
 Spec: `spec.md` · Harness: `harness.md` · Scenarios: `scenarios.md` · Research: `research/`
-Base: branch `tenet/2026-11-28-sleeves` at HEAD `9d2c782` (hacknet-contracts merged at `2fa3278`)
-Precondition for S3: the separate budget fix (`orchestrator/budget.ts` `evaluateSpend` allows cost 0 regardless of reserve; negative and non-finite costs are still refused) has landed, because the sleeves zero-cost rule (spec § 7.5) relies on it. If it has not, S3 stops and reports it; S3 must not edit `budget.ts` itself.
-Acceptance (red until S5): `tests/acceptance/sleeves.test.ts`, written by S1 from `scenarios.md` § "Acceptance test shapes" against a placeholder `runSleevesScenario` that rejects. This follows the hacknet-contracts precedent of a placeholder `runContractsScenario`.
+Base: branch `tenet/2026-11-28-sleeves` at `6e88a68` (hacknet-contracts merged at `2fa3278`; budget zero-cost fix `4bb463b`)
+Precondition for S3: the separate budget fix (`orchestrator/budget.ts` `evaluateSpend` allows cost 0 regardless of reserve; negative and non-finite costs are still refused) has landed (it did: commit `4bb463b`, present at `6e88a68`), because the sleeves zero-cost rule (spec § 7.5) relies on it. If it has not, S3 stops and reports it; S3 must not edit `budget.ts` itself.
+Acceptance (red until S5): **already written** (phase 04 § 3), outside the jobs, at `6e88a68`:
+- `tests/acceptance/sleeves.test.ts` has 38 tests: Scenarios 1–8, A1 (20 fixed seeds), A5, A7, A11 and A14.
+- The placeholder `packages/suite/src/simulation/runSleevesScenario.ts` rejects with `not implemented until S3/S5`.
+- All 38 tests fail red. 37 fail for the placeholder reason, and A7 fails because `main.ts` does not yet bundle `sleeves/launch.ts`.
+- The three existing acceptance files stay green.
+
+The placeholder's exported types are the driver contract. Jobs must not weaken any acceptance assertion; a genuine spec conflict is a blocking finding.
 
 ## DAG
 
 ```
 S1 foundations (config + schema + presets + mirror + merge, NsPort.getResetInfo,
-   sleeves/types.ts + GAME_CONSTANTS, fake sleeve world, C1/safety/coverage pins,
-   acceptance stubs + placeholder runSleevesScenario)
+   sleeves/types.ts + GAME_CONSTANTS, fake sleeve world, C1/safety/coverage pins;
+   moves the placeholder's interim types into sleeves/types.ts)
  │
 S2 pure core (crime.ts, taskKey, config.ts resolveSleevesConfig, coordination.ts,
    strategy.ts phase table + manual state machine + spend plan)
@@ -59,7 +65,7 @@ All other jobs are serial.
     - process model, aug rules, Covenant costs, prestige;
     - counters and `mutate.setSleeveWorld / setSleeveTask / setResetInfo`.
   - **Pins:** the C1 pin list gains `src/sleeves/types.ts`, and the tree scan asserts `src/sleeves/strategy.ts` once it exists. `tests/unit/suite-safety-static.test.ts` scans `sleeves/**`. `tests/unit/harness-fake-ns-coverage.test.ts` lists the new members.
-  - **Acceptance:** `tests/acceptance/sleeves.test.ts` with every test listed in `scenarios.md` (S1–S8, A1, A5, A7, A11, A14). It runs against `packages/suite/src/simulation/runSleevesScenario.ts`, a placeholder exporting the `SleevesScenarioOptions` / `SleevesScenarioResult` types from scenarios.md that rejects with `not implemented until S3/S5`. The file must load and fail red, not error at import.
+  - **Interim types:** move `TaskKey`, `SleevesStatus`, `SleevePhase` and `SleevesConfigOverlay` from the placeholder `simulation/runSleevesScenario.ts` into `sleeves/types.ts`. `SleevesConfigOverlay` becomes a `DeepPartial<Config["sleeves"]>`. The placeholder then imports and re-exports them, and still rejects. The acceptance file must keep loading and failing red for the same reasons.
 - **Verification:**
   - Fake unit tests pin these source values:
     - Shoplift success 0.041 at stats 1 and int 0;
@@ -121,7 +127,7 @@ All other jobs are serial.
   - **SC6:** error resilience.
   - **The § 14.5 executor ordering test.**
   - The worker exit tests (disabled, unavailable, zero sleeves).
-  - Acceptance tests S1, S3, S4, S5, S7, S8, A1, A5, A11 and A14 pass.
+  - Acceptance tests Scenarios 1, 3, 4, 5, 7 and 8, plus A1, A5, A11 and A14, pass (the file is read-only).
 - **Gates:** typecheck, `npm test`, `npm run test:props`, lint, format.
 
 ### S4 — Main integration (dev)
@@ -145,7 +151,7 @@ All other jobs are serial.
   - **SC8:** the `main.ts` half (coordination and launch in `status.json`).
   - **SC9:** RAM boundary.
   - `node tools/push.mjs --dry-run` lists the worker.
-  - Acceptance tests S6 and A7 pass.
+  - Acceptance test A7 passes. Scenario 6 needs the `viaMain` driver and goes green in S5; S4 proves SC4 with its own `runOrchestrator` test.
 - **Gates:** typecheck, `npm test`, lint, format, `node tools/push.mjs --dry-run`.
 
 ### I1 — Integration checkpoint: worker + main (integration_test, report-only)
@@ -153,10 +159,10 @@ All other jobs are serial.
 - **Depends on:** S3, S4
 - **Steps:**
   1. Run `npm run typecheck && npm test && npm run test:props && npm run lint && npm run format:check && node tools/push.mjs --dry-run`.
-  2. Run `npx vitest run --config vitest.acceptance.config.ts tests/acceptance/sleeves.test.ts -t "S1|S3|S4|S5|S6|S7|S8|A1|A5|A7|A11|A14"`, plus the existing acceptance files.
+  2. Run `npx vitest run --config vitest.acceptance.config.ts tests/acceptance/sleeves.test.ts -t "Scenario [134578]|A1|A5|A7|A11|A14"`, plus the existing acceptance files.
 - **Report:**
   - pass/fail per command and per test;
-  - which S2 and S8 assertions still depend on `viaMain`;
+  - which Scenario 2 and 6 assertions still depend on `viaMain`;
   - blocking findings via `tenet_report_blocking_finding`.
 
   Do not fix code.
@@ -248,7 +254,7 @@ ensureSleevesWorker(ns, startupConfig: Config): SleevesLaunchResult  // { state:
 
 | Job | Owns |
 |---|---|
-| S1 | `packages/config-schema/**`, `packages/suite/src/config/**`, `config.json`, `orchestrator/ns.ts`, `testing/{fakeNs,fixtures}.ts`, `sleeves/types.ts`, `simulation/runSleevesScenario.ts` (placeholder), `tests/acceptance/sleeves.test.ts`, the C1, safety and coverage test files |
+| S1 | `packages/config-schema/**`, `packages/suite/src/config/**`, `config.json`, `orchestrator/ns.ts`, `testing/{fakeNs,fixtures}.ts`, `sleeves/types.ts`, `simulation/runSleevesScenario.ts` (type moves only), the C1, safety and coverage test files. `tests/acceptance/sleeves.test.ts` is read-only for every job except a documented, spec-backed correction. |
 | S2 | `sleeves/{crime,tasks,config,coordination,strategy}.ts` + their unit tests |
 | S3 | `sleeves/{observe,execute,state,status,run,worker,index}.ts`, `simulation/runSleevesScenario.ts`, prop and integration tests for the worker; `testing/fakeNs.ts` only for a documented fake defect |
 | S4 | `sleeves/launch.ts`, `orchestrator/{act,loop,types}.ts`, `tools/push.mjs`, launch, act and RAM-boundary tests |

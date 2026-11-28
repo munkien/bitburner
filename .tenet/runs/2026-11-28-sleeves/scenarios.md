@@ -83,6 +83,15 @@ Conventions:
 
 ## Acceptance test shapes (`tests/acceptance/sleeves.test.ts`, red until the final job)
 
+The stubs are written: `tests/acceptance/sleeves.test.ts` (38 tests, red) and the placeholder `packages/suite/src/simulation/runSleevesScenario.ts`, both added on 2026-11-28 at `6e88a68`.
+
+The driver types in that placeholder are now the authoritative contract: `SleevesScenarioOptions` and `SleevesScenarioResult`, plus the interim `TaskKey`, `SleevesStatus` and `SleevesConfigOverlay`, which S1 moves into `sleeves/types.ts`. Additions over the first draft below:
+- **Options:** `worldChanges[]`, keyed by evaluation index (changes contract counts, `repFactions`, `savingFor` or `playerFaction` mid-run); `mainTicks` (`viaMain`, main ticks without the worker).
+- **Result:** `statusByEvaluation[]`; an `evaluation` index on every write and purchase; `what` on purchases.
+
+Timing convention: evaluation `i` runs at t = i × 60 s. A player action or reset at `atSec` is applied before the first evaluation with t ≥ atSec.
+
+First draft of the driver contract (superseded by the placeholder file):
 Driver contract, built in the worker-runtime/integration jobs:
 
 ```ts
@@ -129,7 +138,7 @@ interface SleevesScenarioResult {
 }
 ```
 
-Tests (one `it` each, named by scenario):
+Tests (as written in the stub file). Each scenario has its own `describe` block. Scenario 2 has four `it`s (defaults; `maxSleeves 2`; `maxSleevesOnPlayerFaction 0`; saving then fall-through), Scenario 3 has four (3a–3d), A1 is `it.each` over 20 fixed seeds, and the rest have one each. The original bullet list follows; where it disagrees, the stub file wins (for example, A7 additionally asserts `main.ts` bundles `sleeves/launch.ts`):
 
 - **S1:** Scenario 1 with `processModel`, starting shock 1 and sync 40. Asserts `tasksByEvaluation` passes through RECOVERY → SYNCHRO → `CLASS:Powerhouse Gym:dex` → `CRIME:Shoplift`, no ranked task while sync < 50, zero manual phases, and at most 1 write per sleeve per evaluation.
 - **S2:** Scenario 2 with `viaMain`. Asserts:
