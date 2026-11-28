@@ -1,3 +1,5 @@
+import type { Config } from "../config/types.ts";
+import { observeHacknet } from "../hacknet/observe.ts";
 import type { NsPort, ServerInfo } from "./ns.ts";
 import { observeStocks } from "../stocks/observe.ts";
 import type {
@@ -28,6 +30,12 @@ export interface ObserveOptions {
    * disabled and `observe()` makes no stock call at all.
    */
   readonly stocks?: ObserveStocksOptions;
+  /**
+   * Hacknet observation request: the config whose `hacknet` block names the
+   * hash upgrades to read. Omitted or `hacknet.enabled: false` means zero
+   * `ns.hacknet` calls.
+   */
+  readonly hacknet?: Pick<Config, "hacknet">;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -211,6 +219,9 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
           reconcileOrders: options.stocks.reconcileOrders === true,
         })
       : undefined;
+  const hacknetConfig = options.hacknet;
+  const hacknet =
+    hacknetConfig?.hacknet.enabled === true ? observeHacknet(ns, hacknetConfig) : undefined;
 
   return deepFreeze({
     tick: options.tick ?? 0,
@@ -229,5 +240,6 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     singularityAvailable,
     ...(singularityError === undefined ? {} : { singularityError }),
     ...(stocks === undefined ? {} : { stocks }),
+    ...(hacknet === undefined ? {} : { hacknet }),
   });
 }

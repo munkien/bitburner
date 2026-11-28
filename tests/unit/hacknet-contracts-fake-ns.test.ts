@@ -162,7 +162,9 @@ describe("fake hacknet: write and hash counters", () => {
     ns.hacknet.purchaseNode();
     const hacknet = inspect().hacknet;
     expect(hacknet.writeCalls).toBe(1);
-    expect(hacknet.writes).toEqual([{ method: "purchaseNode", node: 0, cost: 1_000 }]);
+    expect(hacknet.writes).toEqual([
+      { method: "purchaseNode", node: 0, cost: 1_000, balanceAfter: 999_000 },
+    ]);
   });
 });
 

@@ -6,6 +6,7 @@
  * and executed by `act.ts`. Nothing in this module touches the game.
  */
 
+import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hacknet/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
   StockDecision,
@@ -114,6 +115,11 @@ export interface Observation {
    * module produces no field and therefore makes zero stock calls.
    */
   readonly stocks?: StockObservation;
+  /**
+   * The Hacknet view of this tick, present only when `hacknet.enabled`.
+   * `observe.ts` delegates every read to `hacknet/observe.ts`.
+   */
+  readonly hacknet?: HacknetObservation;
 }
 
 /** Ledger entry for one augmentation. `installedAt` is null until installed. */
@@ -170,6 +176,20 @@ export interface Status {
    * `stocks.statusEveryTicks` ticks. Absent when stocks are disabled.
    */
   readonly stocks?: StocksStatus;
+  /** Hacknet summary (spec § 7.7). Absent when the module is disabled. */
+  readonly hacknet?: HacknetStatusRecord;
+}
+
+/**
+ * `HacknetStatus` as written to JSON. `max` is `null` in node mode, where the
+ * game reports `maxNumNodes() === Infinity` (JSON cannot carry Infinity).
+ */
+export type HacknetStatusRecord = Omit<HacknetStatus, "max"> & { readonly max: number | null };
+
+/** The augmentation the progression plan is saving for (spec § 4.2). */
+export interface SavingFor {
+  readonly name: string;
+  readonly price: number;
 }
 
 /** A decision is a pure description of what the executor should do next. */
@@ -227,6 +247,14 @@ export interface Decision {
    * on the following cycle.
    */
   readonly access?: AccessPlan | null;
+  /**
+   * The augmentation the plan is saving for this tick (a purchase this tick,
+   * an unaffordable next augmentation, or The Red Pill farm step); null
+   * otherwise. Set only by the phase decision; always-on modules read it.
+   */
+  readonly savingFor?: SavingFor | null;
+  /** The pure Hacknet decision, present only when `hacknet.enabled`. */
+  readonly hacknet?: HacknetDecision;
 }
 
 export interface ActionResult {

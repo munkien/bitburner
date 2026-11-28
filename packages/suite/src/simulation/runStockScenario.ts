@@ -128,7 +128,8 @@ function withStockOverrides(
 /**
  * A config shaped like a real run of this fixture: the fixture's reserve is the
  * shared reserve and no augmentation reserve can override it, so every stock
- * order is gated by exactly the scenario's documented capital.
+ * order is gated by exactly the scenario's documented capital. The always-on
+ * Hacknet module is disabled so it cannot spend the same wallet.
  */
 function scenarioConfig(fixture: StockFixture, options: StockScenarioOptions): Config {
   if (options.config !== undefined) {
@@ -140,6 +141,7 @@ function scenarioConfig(fixture: StockFixture, options: StockScenarioOptions): C
     augmentations: { ...base.augmentations, keepReserve: N.zero },
     spending: { ...base.spending, reserve: fixture.reserve },
     stocks: withStockOverrides(base.stocks, options.stocks ?? {}),
+    hacknet: { ...base.hacknet, enabled: false },
   };
 }
 

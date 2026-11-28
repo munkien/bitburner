@@ -420,7 +420,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   let hashCapacityOverride: number | undefined;
   const hashUpgradeLevels: Partial<Record<HashUpgradeName, number>> = {};
   const hashSpends: { upgrade: HashUpgradeName; target?: string; count: number }[] = [];
-  const hacknetWrites: { method: string; node: number; cost: number }[] = [];
+  const hacknetWrites: { method: string; node: number; cost: number; balanceAfter: number }[] = [];
+  /**
+   * Scenario overlay (decomposition `liveCostInflation`): after the first
+   * successful buy of a kind, every later live cost of that kind — read and
+   * charged alike — is multiplied by this factor, forcing projection drift.
+   */
+  let liveCostInflation = N.one;
+  const inflatedKinds = new Set<string>();
+  const inflation = (kind: string): number => (inflatedKinds.has(kind) ? liveCostInflation : N.one);
 
   const hacknetMoneyMult = (): number => player.multipliers["hacknet_node_money"] ?? N.one;
   const hacknetCostMult = (name: string): number => player.multipliers[name] ?? N.one;
@@ -1300,10 +1308,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     numNodes: (): number => hacknetNodes.length,
     maxNumNodes: (): number =>
       hacknetMode === "servers" ? GAME_CONSTANTS.server.maxServers : Number.POSITIVE_INFINITY,
-    getPurchaseNodeCost: (): number => nodePurchaseCost(),
+    getPurchaseNodeCost: (): number => nodePurchaseCost() * inflation("node"),
     purchaseNode: (): number => {
       counters.writeCalls += N.one;
-      const cost = nodePurchaseCost();
+      const cost = nodePurchaseCost() * inflation("node");
       if (
         !Number.isFinite(cost) ||
         player.money < cost ||
@@ -1320,7 +1328,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         cache: N.one,
         ramUsed: N.zero,
       });
-      hacknetWrites.push({ method: "purchaseNode", node: index, cost });
+      hacknetWrites.push({ method: "purchaseNode", node: index, cost, balanceAfter: player.money });
+      inflatedKinds.add("node");
       recordPurchase("hacknet.purchaseNode", `hacknet node ${index}`, cost);
       return index;
     },
@@ -1352,71 +1361,80 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getLevelUpgradeCost: (index: number, n: number = N.one): number => {
       const node = getHacknetNode(index);
-      return hacknetMode === "servers"
-        ? serverLevelUpgradeCost(node.level, n)
-        : nodeLevelUpgradeCost(node.level, n);
+      return (
+        (hacknetMode === "servers"
+          ? serverLevelUpgradeCost(node.level, n)
+          : nodeLevelUpgradeCost(node.level, n)) * inflation("level")
+      );
     },
     getRamUpgradeCost: (index: number, n: number = N.one): number => {
       const node = getHacknetNode(index);
-      return hacknetMode === "servers"
-        ? serverRamUpgradeCost(node.ram, n)
-        : nodeRamUpgradeCost(node.ram, n);
+      return (
+        (hacknetMode === "servers"
+          ? serverRamUpgradeCost(node.ram, n)
+          : nodeRamUpgradeCost(node.ram, n)) * inflation("ram")
+      );
     },
     getCoreUpgradeCost: (index: number, n: number = N.one): number => {
       const node = getHacknetNode(index);
-      return hacknetMode === "servers"
-        ? serverCoreUpgradeCost(node.cores, n)
-        : nodeCoreUpgradeCost(node.cores, n);
+      return (
+        (hacknetMode === "servers"
+          ? serverCoreUpgradeCost(node.cores, n)
+          : nodeCoreUpgradeCost(node.cores, n)) * inflation("core")
+      );
     },
     getCacheUpgradeCost: (index: number, n: number = N.one): number => {
       if (hacknetMode !== "servers") {
         return Number.POSITIVE_INFINITY;
       }
-      return serverCacheUpgradeCost(getHacknetNode(index).cache ?? N.one, n);
+      return serverCacheUpgradeCost(getHacknetNode(index).cache ?? N.one, n) * inflation("cache");
     },
     upgradeLevel: (index: number, n: number = N.one): boolean => {
       counters.writeCalls += N.one;
       const node = getHacknetNode(index);
       const cost =
-        hacknetMode === "servers"
+        (hacknetMode === "servers"
           ? serverLevelUpgradeCost(node.level, n)
-          : nodeLevelUpgradeCost(node.level, n);
+          : nodeLevelUpgradeCost(node.level, n)) * inflation("level");
       if (!Number.isFinite(cost) || player.money < cost) {
         return false;
       }
       player.money -= cost;
       node.level = Math.round(node.level + n);
-      hacknetWrites.push({ method: "upgradeLevel", node: index, cost });
+      hacknetWrites.push({ method: "upgradeLevel", node: index, cost, balanceAfter: player.money });
+      inflatedKinds.add("level");
       return true;
     },
     upgradeRam: (index: number, n: number = N.one): boolean => {
       counters.writeCalls += N.one;
       const node = getHacknetNode(index);
       const cost =
-        hacknetMode === "servers"
+        (hacknetMode === "servers"
           ? serverRamUpgradeCost(node.ram, n)
-          : nodeRamUpgradeCost(node.ram, n);
+          : nodeRamUpgradeCost(node.ram, n)) * inflation("ram");
       if (!Number.isFinite(cost) || player.money < cost) {
         return false;
       }
       player.money -= cost;
       node.ram = Math.round(node.ram * Math.pow(N.two, n));
-      hacknetWrites.push({ method: "upgradeRam", node: index, cost });
+      hacknetWrites.push({ method: "upgradeRam", node: index, cost, balanceAfter: player.money });
+      inflatedKinds.add("ram");
       return true;
     },
     upgradeCore: (index: number, n: number = N.one): boolean => {
       counters.writeCalls += N.one;
       const node = getHacknetNode(index);
       const cost =
-        hacknetMode === "servers"
+        (hacknetMode === "servers"
           ? serverCoreUpgradeCost(node.cores, n)
-          : nodeCoreUpgradeCost(node.cores, n);
+          : nodeCoreUpgradeCost(node.cores, n)) * inflation("core");
       if (!Number.isFinite(cost) || player.money < cost) {
         return false;
       }
       player.money -= cost;
       node.cores = Math.round(node.cores + n);
-      hacknetWrites.push({ method: "upgradeCore", node: index, cost });
+      hacknetWrites.push({ method: "upgradeCore", node: index, cost, balanceAfter: player.money });
+      inflatedKinds.add("core");
       return true;
     },
     upgradeCache: (index: number, n: number = N.one): boolean => {
@@ -1425,13 +1443,14 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         return false;
       }
       const node = getHacknetNode(index);
-      const cost = serverCacheUpgradeCost(node.cache ?? N.one, n);
+      const cost = serverCacheUpgradeCost(node.cache ?? N.one, n) * inflation("cache");
       if (!Number.isFinite(cost) || player.money < cost) {
         return false;
       }
       player.money -= cost;
       node.cache = Math.round((node.cache ?? N.one) + n);
-      hacknetWrites.push({ method: "upgradeCache", node: index, cost });
+      hacknetWrites.push({ method: "upgradeCache", node: index, cost, balanceAfter: player.money });
+      inflatedKinds.add("cache");
       return true;
     },
     numHashes: (): number => {
@@ -1580,6 +1599,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         });
       }
     },
+    /**
+     * Multiply every later live cost of a kind by `factor` once that kind has
+     * been bought once (reads and charges alike). 1 disables the overlay.
+     */
+    setLiveCostInflation: (factor: number): void => {
+      liveCostInflation = factor;
+    },
     /** Pin the hash bucket capacity (the game derives it from server caches). */
     setHashCapacity: (capacity: number): void => {
       hashCapacityOverride = capacity;
@@ -1630,6 +1656,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     setMultiplier: (name: string, value: number): void => {
       player.multipliers[name] = value;
     },
+  };
+
+  /**
+   * Cheap test-only reads of live state that bypass the NS proxy, so a
+   * scenario trace neither counts as a game call nor copies the whole world.
+   */
+  const peek = {
+    money: (): number => player.money,
+    hashes: (): number => hashes,
   };
 
   const inspect = () => (
@@ -1701,6 +1736,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     counters,
     mutate,
     inspect,
+    peek,
     clock,
     fs,
     calls,
@@ -1732,6 +1768,8 @@ export interface FakeNsHandle {
   /** Test-only state setters (the game's own progression, which the fake does not simulate). */
   mutate: ReturnType<typeof createMethods>["mutate"];
   inspect: ReturnType<typeof createMethods>["inspect"];
+  /** Uncounted live reads (money, hashes) for scenario traces. */
+  peek: ReturnType<typeof createMethods>["peek"];
   /** The deterministic market behind `ns.stock`; inspect or advance it directly. */
   stock: StockMarket;
 }
@@ -1814,6 +1852,7 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     counters: parts.counters,
     mutate: parts.mutate,
     inspect: parts.inspect,
+    peek: parts.peek,
     stock: parts.stock,
   };
 }

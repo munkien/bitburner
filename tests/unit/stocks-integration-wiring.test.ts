@@ -43,6 +43,8 @@ function stockConfig(overrides: Partial<Config["stocks"]> = {}): Config {
     augmentations: { ...base.augmentations, keepReserve: 0 },
     spending: { ...base.spending, reserve: RESERVE },
     stocks: { ...base.stocks, ...overrides },
+    // The always-on Hacknet module shares the wallet; keep the world stock-only.
+    hacknet: { ...base.hacknet, enabled: false },
   };
 }
 

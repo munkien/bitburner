@@ -14,6 +14,8 @@ import {
   withRunId,
 } from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
+import { hacknetDecisionLine, hacknetStatusSummary } from "../hacknet/status.ts";
+import type { HacknetExecution } from "../hacknet/execute.ts";
 import { stockStatusSummary } from "../stocks/status.ts";
 import { stocksLedgerOrEmpty } from "../stocks/types.ts";
 import type { AccessTier, StockDecision, StocksStatus } from "../stocks/types.ts";
@@ -21,6 +23,7 @@ import type { Recorder, RecorderEntry, RunSummaryInput } from "./recorder.ts";
 import type {
   Action,
   Decision,
+  HacknetStatusRecord,
   Ledger,
   Observation,
   OrchestratorEvent,
@@ -79,6 +82,25 @@ export interface TickResult {
    * populated between stock updates.
    */
   readonly stockReason?: string;
+  /** What the Hacknet module executed this tick; absent when it is disabled. */
+  readonly hacknet?: HacknetExecution;
+}
+
+/**
+ * The Hacknet slice of `/data/status.json` (spec § 7.7). Node mode reports
+ * `maxNumNodes() === Infinity`; it is written as `null` (unlimited) on
+ * purpose, because JSON has no Infinity.
+ */
+export function hacknetStatusRecord(
+  observation: Observation,
+  decision: Decision,
+  execution: HacknetExecution | undefined,
+): HacknetStatusRecord | undefined {
+  if (observation.hacknet === undefined) {
+    return undefined;
+  }
+  const summary = hacknetStatusSummary(observation.hacknet, decision.hacknet, execution);
+  return { ...summary, max: Number.isFinite(summary.max) ? summary.max : null };
 }
 
 /**
@@ -142,6 +164,7 @@ export function buildStatus(
   runState: RunState,
   incomePerSec: number,
   stocks?: StocksStatus,
+  hacknet?: HacknetStatusRecord,
 ): Status {
   return {
     updatedAt: now,
@@ -156,6 +179,7 @@ export function buildStatus(
     warnings: [...warnings],
     runState,
     ...(stocks === undefined ? {} : { stocks }),
+    ...(hacknet === undefined ? {} : { hacknet }),
   };
 }
 
@@ -192,6 +216,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       orderBookDisabled: stockLedger.orderBookDisabled !== undefined,
       reconcileOrders: (stockLedger.openOrders?.length ?? 0) > 0,
     },
+    hacknet: context.config,
   });
   const stockActed = stocksActionDue(
     observation,
@@ -209,6 +234,11 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   if (decision.stocks !== undefined) {
     stockReason = decision.stocks.reason;
     context.ns.print(stocksDecisionLine(observation.stocks?.access ?? "none", decision.stocks));
+  }
+  // One Hacknet decision line per evaluation (every tick while enabled), on the
+  // `print` channel `tail main.ts` shows; the executor adds one line per buy.
+  if (decision.hacknet !== undefined) {
+    context.ns.print(hacknetDecisionLine(decision.hacknet));
   }
   const execution = await context.executor.execute(decision, {
     observation,
@@ -255,6 +285,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     "running",
     incomeSince(observation, context.previous),
     stockStatus,
+    hacknetStatusRecord(observation, decision, execution.hacknet),
   );
   const written = writeStatus(context.ns, status);
   const finalStatus = written
@@ -289,6 +320,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     events,
     ...(stockActed && observation.stocks !== undefined ? { stockActionAt: context.now } : {}),
     ...(stockReason === undefined ? {} : { stockReason }),
+    ...(execution.hacknet === undefined ? {} : { hacknet: execution.hacknet }),
   };
 }
 

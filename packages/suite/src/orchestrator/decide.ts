@@ -1,6 +1,9 @@
 import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
 import { isTargetEligible, securityExcess } from "../economy/scoring.ts";
+import { decideHacknet } from "../hacknet/strategy.ts";
+import type { HacknetDecision } from "../hacknet/types.ts";
+import { capReached, evaluateNextAugmentation } from "../progression/augmentations.ts";
 import { planProgression } from "../progression/planner.ts";
 import { nextAccessPurchase } from "../stocks/access.ts";
 import { decideStocks } from "../stocks/strategy.ts";
@@ -21,6 +24,7 @@ import type {
   FactionObservation,
   Observation,
   Phase,
+  SavingFor,
   ServerObservation,
 } from "./types.ts";
 import type { Ledger } from "./types.ts";
@@ -288,6 +292,44 @@ function repDecision(
   );
 }
 
+function withSavingFor(decision: Decision, savingFor: SavingFor | null): Decision {
+  return savingFor === null ? decision : Object.freeze({ ...decision, savingFor });
+}
+
+/**
+ * The augmentation a farm step is saving for: the planner's own evaluation of
+ * the next configured augmentation when it is offered and rep-ready but not
+ * affordable (spec § 14.1; never parsed from `nextGoal`). A capped cycle
+ * farms without saving: no purchase may happen before the install.
+ */
+function unaffordableAugmentation(view: View): SavingFor | null {
+  if (capReached(view.obs, view.ledger, view.config)) {
+    return null;
+  }
+  const evaluation = evaluateNextAugmentation(view.obs, view.config, view.ledger);
+  if (
+    evaluation.state !== "unaffordable" ||
+    evaluation.name === null ||
+    evaluation.augmentation === null
+  ) {
+    return null;
+  }
+  return { name: evaluation.name, price: evaluation.augmentation.price };
+}
+
+/**
+ * An augmentation purchase action in this tick's decision is what the suite is
+ * saving for: an always-on module must not spend the same money first.
+ */
+function purchasedThisTick(decision: Decision): SavingFor | null {
+  for (const action of decision.actions) {
+    if (action.type === "purchaseAugmentation") {
+      return { name: action.name, price: action.price };
+    }
+  }
+  return null;
+}
+
 /** Money, rep and augmentation routing for the pre-Daedalus part of the run. */
 function progressionDecision(view: View): Decision {
   const plan = planProgression(view.obs, view.config, view.ledger);
@@ -335,7 +377,10 @@ function progressionDecision(view: View): Decision {
       return repDecision(view, faction, intent.targetRep, intent.reason, plan.phase);
     }
     case "farm": {
-      const farming = farmingDecision(view, plan.phase, plan.nextGoal);
+      const farming = withSavingFor(
+        farmingDecision(view, plan.phase, plan.nextGoal),
+        unaffordableAugmentation(view),
+      );
       const gate = evaluateDaedalusGate(view.obs, view.ledger);
       if (gate.met) {
         return farming;
@@ -369,7 +414,10 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
     case "work":
       return repDecision(view, step.faction, step.targetRep, step.reason, "redpill");
     case "farm":
-      return farmingDecision(view, "redpill", `afford ${RED_PILL} at ${step.price}`);
+      return withSavingFor(
+        farmingDecision(view, "redpill", `afford ${RED_PILL} at ${step.price}`),
+        { name: RED_PILL, price: step.price },
+      );
     case "purchase":
       if (!daedalus.isMember) {
         return joinDecision(
@@ -448,6 +496,14 @@ function worldDaemonDecision(view: View): Decision {
  * same decision. This function has no access to `NS` and must not import it.
  */
 function decidePhase(observation: Observation, config: Config, ledger: Ledger): Decision {
+  const phase = routePhase(observation, config, ledger);
+  // `savingFor` is computed here only (spec § 14.1): the route attaches the
+  // plan's unaffordable/Red Pill target, and any purchase action this tick wins.
+  const savingFor = purchasedThisTick(phase) ?? phase.savingFor ?? null;
+  return Object.freeze({ ...phase, savingFor });
+}
+
+function routePhase(observation: Observation, config: Config, ledger: Ledger): Decision {
   const view: View = {
     config,
     obs: observation,
@@ -569,6 +625,37 @@ function withStocks(
 }
 
 /**
+ * Attach the always-on Hacknet module (spec § 4.1, § 14.10). It reads the phase
+ * decision's `savingFor` (never recomputes it) and the observed money; a
+ * disabled module or a missing observation leaves the decision untouched.
+ */
+function withHacknet(observation: Observation, config: Config, decision: Decision): Decision {
+  const hacknetObservation = observation.hacknet;
+  if (!config.hacknet.enabled || hacknetObservation === undefined) {
+    return decision;
+  }
+  try {
+    const hacknet = decideHacknet(hacknetObservation, config, {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    return Object.freeze({ ...decision, hacknet });
+  } catch (error) {
+    // A thrown evaluation must not wedge the tick: zero actions, the failure as
+    // the reason (mirrors `withStocks`).
+    const message = error instanceof Error ? error.message : String(error);
+    const stopReason = `hold: hacknet evaluation failed: ${message}`;
+    const failed: HacknetDecision = Object.freeze({
+      actions: Object.freeze([]),
+      hashSpends: Object.freeze([]),
+      reason: stopReason,
+      stopReason,
+    });
+    return Object.freeze({ ...decision, hacknet: failed });
+  }
+}
+
+/**
  * Pure decision step. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
@@ -578,5 +665,9 @@ export function decide(
   ledger: Ledger,
   options: DecideOptions = {},
 ): Decision {
-  return withStocks(observation, config, ledger, decidePhase(observation, config, ledger), options);
+  return withHacknet(
+    observation,
+    config,
+    withStocks(observation, config, ledger, decidePhase(observation, config, ledger), options),
+  );
 }

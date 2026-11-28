@@ -10,6 +10,7 @@ import {
 } from "./ledger.ts";
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
+import { executeHacknet, type HacknetExecution } from "../hacknet/execute.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
 import { purchaseAccess } from "../stocks/access.ts";
 import { executeStocks, type StockExecution } from "../stocks/execute.ts";
@@ -104,6 +105,8 @@ export interface ExecutionResult {
   readonly stocks?: StockExecution;
   /** The access tier after this tick's ladder step, when one was purchased. */
   readonly stockAccess?: AccessTier;
+  /** What the Hacknet module actually did this tick (absent when disabled). */
+  readonly hacknet?: HacknetExecution;
 }
 
 export interface ActionExecutor {
@@ -527,6 +530,15 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           warnings.push(outcome.result.warning);
         }
       }
+
+      // Hacknet is always-on and runs after the phase actions, so a same-tick
+      // augmentation purchase spends first (spec § 4.1). The executor re-reads
+      // live money before every buy and gates it on `hacknet.reserve`.
+      let hacknetExecution: HacknetExecution | undefined;
+      if (decision.hacknet !== undefined) {
+        refreshSpendState(ns, spendState, spendState.balance);
+        hacknetExecution = executeHacknet(decision.hacknet, ns, options.config);
+      }
       return {
         ledger,
         results,
@@ -534,6 +546,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         events,
         ...(stockExecution === undefined ? {} : { stocks: stockExecution }),
         ...(stockAccess === undefined ? {} : { stockAccess }),
+        ...(hacknetExecution === undefined ? {} : { hacknet: hacknetExecution }),
       };
     },
   };
