@@ -11,6 +11,7 @@ import {
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
 import { executeHacknet, type HacknetExecution } from "../hacknet/execute.ts";
+import { ensureContractsWorker, type ContractsLaunchResult } from "../contracts/launch.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
 import { purchaseAccess } from "../stocks/access.ts";
 import { executeStocks, type StockExecution } from "../stocks/execute.ts";
@@ -107,6 +108,8 @@ export interface ExecutionResult {
   readonly stockAccess?: AccessTier;
   /** What the Hacknet module actually did this tick (absent when disabled). */
   readonly hacknet?: HacknetExecution;
+  /** The contracts worker launch check this tick (absent when contracts are disabled). */
+  readonly contractsLaunch?: ContractsLaunchResult;
 }
 
 export interface ActionExecutor {
@@ -543,6 +546,19 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           startMoney: spendState.balance,
         });
       }
+
+      // The contracts worker is a separate script (spec § 4.3): main only
+      // checks once per tick that it is running and starts it when home RAM
+      // allows. It spends no money, so it runs last. A tick that installed
+      // augmentations or destroyed the BitNode has reset the game, which kills
+      // every script, so there is nothing to launch into.
+      const resetThisTick = decision.actions.some(
+        (action) => action.type === "installAugmentations" || action.type === "hackWorldDaemon",
+      );
+      const contractsLaunch =
+        options.config.contracts.enabled && !resetThisTick
+          ? ensureContractsWorker(ns, options.config)
+          : undefined;
       return {
         ledger,
         results,
@@ -551,6 +567,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ...(stockExecution === undefined ? {} : { stocks: stockExecution }),
         ...(stockAccess === undefined ? {} : { stockAccess }),
         ...(hacknetExecution === undefined ? {} : { hacknet: hacknetExecution }),
+        ...(contractsLaunch === undefined ? {} : { contractsLaunch }),
       };
     },
   };

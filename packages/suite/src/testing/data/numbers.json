@@ -64,5 +64,8 @@
   "stockDefaultVolatility": 0.02,
   "hacknetScenarioTickMs": 1000,
   "fakeContractMaxTries": 10,
-  "fakeContractReward": "$1,000,000"
+  "fakeContractReward": "$1,000,000",
+  "_contractsWorkerRam": "v3.0.1 RAM of contracts/worker.ts: base 1.6 + getContractType 5 + getData 5 + getNumTriesRemaining 2 + attempt 10 + getContractTypes 0 + ls 0.2 + scan 0.2 + fileExists 0.1",
+  "contractsWorkerRam": 24.1,
+  "contractsScenarioTickMs": 1000
 }

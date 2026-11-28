@@ -27,13 +27,14 @@ const valueOf = (flag, fallback) => {
 const outDir = path.resolve(root, valueOf("--out", "game-upload"));
 const dryRun = args.includes("--dry-run");
 
-/** Entrypoints the game runs directly: the suite, the supervisor, and the HWGW workers. */
+/** Entrypoints the game runs directly: the suite, the supervisor, the HWGW workers and the contracts worker. */
 const ENTRYPOINTS = [
   { source: "main.ts", gamePath: "main.ts" },
   { source: "supervisor.ts", gamePath: "supervisor.ts" },
   { source: "economy/workers/hack.ts", gamePath: "economy/workers/hack.ts" },
   { source: "economy/workers/grow.ts", gamePath: "economy/workers/grow.ts" },
   { source: "economy/workers/weaken.ts", gamePath: "economy/workers/weaken.ts" },
+  { source: "contracts/worker.ts", gamePath: "contracts/worker.ts" },
 ];
 
 if (!existsSync(configFile)) {

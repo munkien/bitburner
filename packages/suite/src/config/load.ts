@@ -64,3 +64,31 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
       : config;
   return { config: merged, warnings };
 }
+
+/**
+ * Read and merge `/data/config.json` from home. A missing file or invalid JSON
+ * falls back to the defaults with a warning; this never throws on bad content.
+ */
+export function loadConfigFile(io: {
+  fileExists(path: string, host?: string): boolean;
+  read(path: string): string;
+}): { config: Config; warnings: string[] } {
+  if (!io.fileExists(CONFIG_PATH, "home")) {
+    const merged = mergeConfig({});
+    return {
+      config: merged.config,
+      warnings: [`no ${CONFIG_PATH}; using built-in balanced defaults`, ...merged.warnings],
+    };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(io.read(CONFIG_PATH));
+  } catch {
+    const merged = mergeConfig({});
+    return {
+      config: merged.config,
+      warnings: [`${CONFIG_PATH} is not valid JSON; using defaults`, ...merged.warnings],
+    };
+  }
+  return mergeConfig(raw);
+}

@@ -120,3 +120,37 @@ export interface ContractPort {
   attempt(answer: unknown, file: string, host?: string): string;
   getContractTypes(): string[];
 }
+
+/** One `.cct` file location, before any contract read. */
+export interface ContractLocation {
+  readonly host: string;
+  readonly file: string;
+}
+
+/**
+ * The narrow NS surface the contracts worker uses. The real game `NS` and the
+ * fake both satisfy it structurally; `main.ts` never sees `codingcontract`.
+ */
+export interface ContractsNs {
+  scan(host?: string): string[];
+  ls(host?: string, filter?: string): string[];
+  fileExists(path: string, host?: string): boolean;
+  read(path: string): string;
+  write(path: string, data: string, mode?: "w" | "a"): void;
+  print(...args: unknown[]): void;
+  codingcontract: ContractPort;
+}
+
+/** The worker's in-memory state between cycles: the durable skip set. */
+export interface ContractsState {
+  readonly skipped: readonly SkippedContract[];
+}
+
+/** Everything one worker cycle did (spec § 7.5). */
+export interface ContractsCycle {
+  readonly outcomes: readonly ContractOutcome[];
+  readonly state: ContractsState;
+  readonly summary: ContractsCycleSummary;
+  /** Every line printed this cycle, in order. */
+  readonly lines: readonly string[];
+}
