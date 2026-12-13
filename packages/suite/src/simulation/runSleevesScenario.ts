@@ -18,7 +18,13 @@
  * injected: the requested values are turned into planner fixture state
  * (factions, reputation, augmentation catalogue, config priority), and the
  * real planner plus `buildCoordination` write it into `/data/status.json`.
- * A requested state the planner could not produce is a driver error.
+ * A requested state the planner could not produce is a driver error, and so
+ * is any tick where main did not write exactly the requested coordination for
+ * that instant, a main crash (even a watchdog-restarted one), a watchdog or
+ * early stop, or a short run: the driver throws with the tick and the reason
+ * instead of evaluating on stale coordination (Iron Law 10). A requested
+ * `savingFor` at or below the wallet lowers the wallet to price − 1 (H3 saves
+ * only while money < price); every such change is in `walletAdjustments`.
  */
 
 import { applyPreset, deepMerge } from "bitburner4-config-schema";
@@ -26,13 +32,14 @@ import { CONFIG_PATH } from "../config/load.ts";
 import type { Config } from "../config/types.ts";
 import { createActionExecutor } from "../orchestrator/act.ts";
 import { STATUS_PATH } from "../orchestrator/ledger.ts";
-import { runOrchestrator } from "../orchestrator/loop.ts";
+import { runOrchestrator, type OrchestratorRun } from "../orchestrator/loop.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import { SLEEVES_WORKER_SCRIPT } from "../sleeves/launch.ts";
 import { runSleevesOnce } from "../sleeves/run.ts";
 import { SLEEVES_PATH } from "../sleeves/state.ts";
 import type {
   SleevePhase,
+  SleevesCoordination,
   SleevesConfigOverlay,
   SleevesRepFaction,
   SleevesState,
@@ -173,6 +180,12 @@ export interface SleevesScenarioResult {
   readonly tasksByEvaluation: readonly (readonly TaskKey[])[];
   /** Player money at the end of each evaluation (same indices as `tasksByEvaluation`). */
   readonly moneyByEvaluation: readonly number[];
+  /**
+   * `viaMain` only (empty otherwise): wallet changes the driver made so the
+   * real planner emits a requested `savingFor` (H3 saves only while
+   * money < price).
+   */
+  readonly walletAdjustments: readonly WalletAdjustment[];
 }
 
 const RUN_EVAL_SEC = 60;
@@ -329,7 +342,16 @@ interface PlannerWorld {
   readonly augmentationPriority: string[];
   readonly factionPriority: string[];
   readonly repTargets: Record<string, number>;
-  readonly apply: (fake: FakeNsHandle, index: number) => void;
+  /** Move the fake to evaluation `index`'s inputs; returns any wallet adjustment. */
+  readonly apply: (fake: FakeNsHandle, index: number) => WalletAdjustment | null;
+}
+
+/** A viaMain wallet change made so the planner can emit a requested `savingFor`. */
+export interface WalletAdjustment {
+  readonly evaluation: number;
+  readonly from: number;
+  readonly to: number;
+  readonly reason: string;
 }
 
 const sellerFaction = (augmentation: string): string => `Seller of ${augmentation}`;
@@ -449,9 +471,9 @@ function plannerWorld(
   }
 
   const installed = new Set<string>();
-  const apply = (fake: FakeNsHandle, index: number): void => {
+  const apply = (fake: FakeNsHandle, index: number): WalletAdjustment | null => {
     const input = inputs[index];
-    if (input === undefined) return;
+    if (input === undefined) return null;
     const listed = new Map(input.repFactions.map((entry) => [entry.faction, entry]));
     for (const [faction, goal] of goals) {
       const entry = listed.get(faction);
@@ -471,10 +493,21 @@ function plannerWorld(
     }
     // The planner saves only while the wallet is below the price (H3,
     // `decide.ts` `unaffordableAugmentation`): a requested saving lowers the
-    // wallet to just below it.
-    if (input.savingFor !== null && fake.ns.getPlayer().money >= input.savingFor.price) {
-      fake.mutate.setMoney(Math.max(0, input.savingFor.price - 1));
+    // wallet to just below it. The adjustment is reported in the result
+    // (`walletAdjustments`), and the coordination check after main's tick
+    // proves the planner then emitted exactly the requested `savingFor`.
+    const wallet = fake.ns.getPlayer().money;
+    if (input.savingFor !== null && wallet >= input.savingFor.price) {
+      const to = Math.max(0, input.savingFor.price - 1);
+      fake.mutate.setMoney(to);
+      return {
+        evaluation: index,
+        from: wallet,
+        to,
+        reason: `savingFor ${input.savingFor.name} at ${input.savingFor.price}: the planner saves only while money < price`,
+      };
     }
+    return null;
   };
 
   return {
@@ -596,7 +629,7 @@ function createRecorder(fake: FakeNsHandle) {
     if (file !== undefined) statusByEvaluation.push(file.status);
     moneyTrace.push(money());
   };
-  const result = (): SleevesScenarioResult => {
+  const result = (walletAdjustments: readonly WalletAdjustment[] = []): SleevesScenarioResult => {
     const sleevesFile = parseJson<{ state: unknown; status: SleevesStatus }>(fake, SLEEVES_PATH);
     return {
       writes,
@@ -614,6 +647,7 @@ function createRecorder(fake: FakeNsHandle) {
       statusFile: parseJson(fake, STATUS_PATH),
       tasksByEvaluation,
       moneyByEvaluation,
+      walletAdjustments,
     };
   };
   return { ns, counter, capture, result };
@@ -707,11 +741,135 @@ async function runWorkerMode(options: SleevesScenarioOptions): Promise<SleevesSc
   return recorder.result();
 }
 
+/** The coordination the planner must write for one viaMain evaluation. */
+export interface ExpectedCoordination {
+  readonly savingFor: SavingFor;
+  readonly repFactions: readonly SleevesRepFaction[];
+  readonly playerFaction: string | null;
+}
+
+/** The planner's coordination for requested inputs (see `plannerWorld`). */
+function expectedCoordination(input: WorldInputs): ExpectedCoordination {
+  const head = input.repFactions[0];
+  return {
+    savingFor: input.savingFor,
+    repFactions: input.repFactions,
+    playerFaction: input.savingFor === null && head !== undefined ? head.faction : null,
+  };
+}
+
+const describeCoordination = (value: unknown): string => JSON.stringify(value) ?? "undefined";
+
+/**
+ * Why the coordination main wrote at a tick is not the requested one, or
+ * `null` when it matches. `expected === null` means no coordination may be
+ * written (`sleeves.enabled` false). The worker must never run on anything
+ * else: a stale `at` (not this tick's `updatedAt` and clock) or different
+ * inputs would make it evaluate a state the scenario did not ask for.
+ */
+export function coordinationMismatch(
+  status: { readonly updatedAt: number; readonly coordination?: SleevesCoordination | undefined },
+  expected: ExpectedCoordination | null,
+  now: number,
+): string | null {
+  const actual = status.coordination;
+  if (expected === null) {
+    return actual === undefined
+      ? null
+      : `coordination written while sleeves are disabled: ${describeCoordination(actual)}`;
+  }
+  if (actual === undefined) {
+    return "main wrote no coordination";
+  }
+  if (actual.at !== status.updatedAt || actual.at !== now) {
+    return `coordination is stale: at=${actual.at}, status.updatedAt=${status.updatedAt}, now=${now}`;
+  }
+  const fields: readonly (keyof ExpectedCoordination)[] = [
+    "savingFor",
+    "repFactions",
+    "playerFaction",
+  ];
+  for (const field of fields) {
+    const want = describeCoordination(normalise(field, expected[field]));
+    const got = describeCoordination(normalise(field, actual[field]));
+    if (want !== got) {
+      return `coordination.${field} is ${got}, requested ${want}`;
+    }
+  }
+  // Reputation is progress the game moves on its own: faction work (the
+  // player's or a sleeve's) accrues it between the driver setting it and
+  // main observing it. It may only have grown, and the goal must still be unmet.
+  for (const [index, want] of expected.repFactions.entries()) {
+    const got = actual.repFactions[index];
+    if (got === undefined) continue; // the identity check above already failed
+    if (!(got.currentRep >= want.currentRep && got.currentRep < want.targetRep)) {
+      return (
+        `coordination.repFactions[${index}] (${want.faction}) currentRep ${got.currentRep} ` +
+        `is outside [requested ${want.currentRep}, target ${want.targetRep})`
+      );
+    }
+  }
+  return null;
+}
+
+/**
+ * Key-order independent JSON shape of one coordination field. A rep goal is
+ * compared by identity (faction, target, augmentation); its `currentRep` is
+ * checked as a range in `coordinationMismatch`.
+ */
+function normalise(field: keyof ExpectedCoordination, value: unknown): unknown {
+  if (field === "savingFor") {
+    const saving = value as SavingFor;
+    return saving === null ? null : { name: saving.name, price: saving.price };
+  }
+  if (field === "repFactions") {
+    return (value as readonly SleevesRepFaction[]).map((entry) => ({
+      faction: entry.faction,
+      targetRep: entry.targetRep,
+      augmentation: entry.augmentation,
+    }));
+  }
+  return value;
+}
+
+/**
+ * Why a finished viaMain `runOrchestrator` run is not the requested one, or
+ * `null`: any exception (a crash, even one the watchdog restarted from), a
+ * watchdog stop, an early stop, or fewer ticks or worker evaluations than
+ * requested.
+ */
+export function mainRunFailure(
+  run: Pick<OrchestratorRun, "ticks" | "stoppedBecause" | "events">,
+  requested: { readonly ticks: number; readonly evaluations: number },
+  workerEvaluations: number,
+): string | null {
+  const crash = run.events.find((event) => event.type === "exception");
+  if (crash !== undefined && crash.type === "exception") {
+    return `main crashed: ${crash.message}`;
+  }
+  if (run.stoppedBecause !== "maxTicks") {
+    return `main stopped early (${run.stoppedBecause}) after ${run.ticks} of ${requested.ticks} ticks`;
+  }
+  if (run.ticks !== requested.ticks) {
+    return `main ran ${run.ticks} of ${requested.ticks} ticks`;
+  }
+  if (workerEvaluations !== requested.evaluations) {
+    return `the worker ran ${workerEvaluations} of ${requested.evaluations} evaluations`;
+  }
+  return null;
+}
+
 /**
  * `viaMain`: one `runOrchestrator` tick per evaluation (launch, real planner,
  * `status.coordination`), then the worker evaluation via `runSleevesOnce` at
  * the same instant, reading the coordination main just wrote. `mainTicks`
  * extends the run with main-only ticks.
+ *
+ * Fail loud (Iron Law 10): after every evaluation tick the coordination main
+ * wrote must be this tick's and equal the requested one, or the run stops
+ * before the worker evaluates; a main exception (even one the watchdog would
+ * restart from), a watchdog stop, an early stop or a short run throws with
+ * the tick and the reason instead of returning a partial trace.
  */
 async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScenarioResult> {
   const evaluations = options.evaluations;
@@ -767,16 +925,26 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
 
   const recorder = createRecorder(fake);
   const timeline = createTimeline(options, fake);
+  const walletAdjustments: WalletAdjustment[] = [];
   const prepare = (index: number): void => {
     timeline(index);
-    if (index < evaluations) planner.apply(fake, index);
+    if (index < evaluations) {
+      const adjustment = planner.apply(fake, index);
+      if (adjustment !== null) walletAdjustments.push(adjustment);
+    }
   };
+  const fail = (at: number, why: string): Error =>
+    new Error(`runSleevesScenario viaMain: tick ${at}: ${why}`);
+  const sleevesEnabled = config.sleeves.enabled;
 
   let state: SleevesState | undefined;
   let printedWarnings: string | undefined;
   let tick = 0;
+  let workerEvaluations = 0;
+  let mainException: { tick: number; message: string } | undefined;
+  let mismatch: Error | undefined;
   prepare(0);
-  await runOrchestrator({
+  const run = await runOrchestrator({
     ns: recorder.ns,
     config,
     runId: RUN_ID,
@@ -784,9 +952,30 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
     maxTicks: ticks,
     tickDelayMs: RUN_EVAL_SEC * MS_PER_SECOND,
     executor: createActionExecutor(recorder.ns, { config }),
+    onEvent: (event) => {
+      if (event.type === "exception" && mainException === undefined) {
+        mainException = { tick, message: event.message };
+      }
+    },
+    // After every completed tick, before the worker runs: main must have
+    // written exactly the requested coordination for this instant.
+    stopWhen: ({ status }) => {
+      if (tick >= evaluations) return false;
+      const input = inputs[tick];
+      const expected = !sleevesEnabled || input === undefined ? null : expectedCoordination(input);
+      const why = coordinationMismatch(status, expected, fake.clock.now());
+      if (why === null) return false;
+      mismatch = fail(tick, why);
+      return true;
+    },
     // Called after every tick: the worker evaluates against the status main
-    // just wrote, then game time passes until the next tick.
+    // just wrote, then game time passes until the next tick. The loop also
+    // calls it for the watchdog's restart pause after a crash: that is never
+    // game time to evaluate in, so it throws out of `runOrchestrator`.
     sleep: async (ms: number): Promise<void> => {
+      if (mainException !== undefined) {
+        throw fail(mainException.tick, `main crashed: ${mainException.message}`);
+      }
       if (tick < evaluations) {
         const cycle = runSleevesOnce(recorder.ns, config, fake.clock.now(), {
           ...(state === undefined ? {} : { state }),
@@ -796,6 +985,7 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
         printedWarnings = cycle.printedWarnings;
         recorder.capture();
         recorder.counter.evaluation += 1;
+        workerEvaluations += 1;
       }
       tick += 1;
       await fake.clock.advance(ms);
@@ -805,7 +995,14 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
       prepare(tick);
     },
   });
-  return recorder.result();
+  if (mismatch !== undefined) {
+    throw mismatch;
+  }
+  const failure = mainRunFailure(run, { ticks, evaluations }, workerEvaluations);
+  if (failure !== null) {
+    throw fail(mainException?.tick ?? run.ticks, failure);
+  }
+  return recorder.result(walletAdjustments);
 }
 
 /**

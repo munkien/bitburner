@@ -95,3 +95,46 @@ describe("runSleevesScenario viaMain", () => {
     ).rejects.toThrow(/repFactions order CyberSec,NiteSec is not planner order NiteSec,CyberSec/);
   });
 });
+
+describe("runSleevesScenario viaMain fails loud on what main actually wrote", () => {
+  it("throws before the worker runs when main's coordination is not the requested one", async () => {
+    // A requested goal for a faction the player is not a member of: the
+    // planner's rep queue keeps only member factions (spec § 4.3 step 4), so
+    // main writes a different list. The driver must not evaluate on it.
+    await expect(
+      runSleevesScenario({
+        ...base,
+        factions: [
+          { name: "NiteSec", member: true, offers: ["hacking"] },
+          { name: "CyberSec", member: false, offers: ["hacking"] },
+        ],
+      }),
+    ).rejects.toThrow(/tick 0: coordination\.repFactions is .*requested .*CyberSec/);
+  });
+
+  it("reports the wallet it lowered so the planner emits a requested savingFor", async () => {
+    const result = await runSleevesScenario({
+      ...base,
+      worldChanges: [{ atEvaluation: 1, savingFor: { name: "Big Aug", price: 5e9 } }],
+    });
+    // $1e10 is above the $5e9 price, and H3 saves only while money < price.
+    expect(result.walletAdjustments).toHaveLength(1);
+    const adjustment = result.walletAdjustments[0];
+    expect(adjustment?.evaluation).toBe(1);
+    expect(adjustment?.to).toBe(5e9 - 1);
+    expect(adjustment?.from).toBeGreaterThanOrEqual(5e9);
+    expect(adjustment?.reason).toMatch(/savingFor Big Aug at 5000000000/);
+    // Main then wrote exactly that saving, from the real planner.
+    expect(result.statusFile?.coordination?.savingFor).toEqual({ name: "Big Aug", price: 5e9 });
+    expect(result.statusByEvaluation[1]?.pauseReason).toMatch(/saving for Big Aug/);
+  });
+
+  it("makes no wallet change when the wallet is already below the price", async () => {
+    const result = await runSleevesScenario({
+      ...base,
+      worldChanges: [{ atEvaluation: 1, savingFor: { name: "Big Aug", price: 2e10 } }],
+    });
+    expect(result.walletAdjustments).toEqual([]);
+    expect(result.statusFile?.coordination?.savingFor).toEqual({ name: "Big Aug", price: 2e10 });
+  });
+});

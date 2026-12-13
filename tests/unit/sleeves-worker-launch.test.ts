@@ -25,7 +25,7 @@ import {
   type FixtureSleeveWorld,
 } from "../../packages/suite/src/testing/fixtures";
 
-const WORKER_RAM = 73.4;
+const WORKER_RAM = 73.2;
 
 const view = (currentNode: number, sf10 = 0): ResetInfoView => ({
   currentNode,
@@ -120,7 +120,7 @@ describe("planSleevesLaunch", () => {
     expect(planSleevesLaunch(observation({ homeFreeRam: 50 }))).toEqual({
       launch: false,
       state: "not-launched",
-      reason: "need 73.40 GB, free 50.00 GB",
+      reason: "need 73.20 GB, free 50.00 GB",
     });
   });
 });
@@ -190,7 +190,7 @@ describe("ensureSleevesWorker over the fake", () => {
       state: "launched",
       pid: expect.any(Number) as number,
       reason: expect.stringMatching(
-        /^launched sleeves\/worker\.ts pid=\d+ ram=73\.40 GB$/,
+        /^launched sleeves\/worker\.ts pid=\d+ ram=73\.20 GB$/,
       ) as string,
     });
     expect(result.pid).toBeGreaterThan(0);
@@ -318,12 +318,12 @@ describe("ensureSleevesWorker over the fake", () => {
 
     expect(result).toEqual({
       state: "not-launched",
-      reason: "exec returned 0 (need 73.40 GB, free 128.00 GB)",
+      reason: "exec returned 0 (need 73.20 GB, free 128.00 GB)",
     });
     expect(result.pid).toBeUndefined();
     expect(execArgs).toEqual([[SLEEVES_WORKER_SCRIPT, "home", 1]]);
     expect(fake.inspect().printLogs).toContain(
-      "sleeves: not launched — exec returned 0 (need 73.40 GB, free 128.00 GB)",
+      "sleeves: not launched — exec returned 0 (need 73.20 GB, free 128.00 GB)",
     );
     expect(fake.inspect().printLogs.some((line) => line.startsWith("sleeves: launched"))).toBe(
       false,
@@ -335,10 +335,10 @@ describe("ensureSleevesWorker over the fake", () => {
 
     expect(ensureSleevesWorker(fake.ns, config)).toEqual({
       state: "not-launched",
-      reason: "need 73.40 GB, free 64.00 GB",
+      reason: "need 73.20 GB, free 64.00 GB",
     });
     expect(fake.inspect().printLogs).toContain(
-      "sleeves: not launched — need 73.40 GB, free 64.00 GB",
+      "sleeves: not launched — need 73.20 GB, free 64.00 GB",
     );
     expect(workerExecs(fake)).toEqual([]);
   });

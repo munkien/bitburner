@@ -28,7 +28,7 @@ import { SLEEVES_WORKER_SCRIPT } from "../../packages/suite/src/sleeves/launch";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture, withSleeveWorld } from "../../packages/suite/src/testing/fixtures";
 
-const WORKER_RAM = 73.4;
+const WORKER_RAM = 73.2;
 
 function world(options: { bn10: boolean; homeRam: number }): {
   fake: FakeNsHandle;
@@ -196,7 +196,7 @@ describe("SC8 (main half): launch and coordination in /data/status.json", () => 
 
     const first = statusFile(fake);
     expect(first.sleeves).toMatchObject({ state: "launched" });
-    expect(first.sleeves?.reason).toMatch(/^launched sleeves\/worker\.ts pid=\d+ ram=73\.40 GB$/);
+    expect(first.sleeves?.reason).toMatch(/^launched sleeves\/worker\.ts pid=\d+ ram=73\.20 GB$/);
     expect(first.coordination).toEqual({
       at: first.updatedAt,
       savingFor: null,
@@ -224,14 +224,14 @@ describe("SC8 (main half): launch and coordination in /data/status.json", () => 
 
     expect(statusFile(fake).sleeves).toEqual({
       state: "not-launched",
-      reason: "need 73.40 GB, free 64.00 GB",
+      reason: "need 73.20 GB, free 64.00 GB",
     });
     expect(workerExecs(fake)).toEqual([]);
     expect(
       fake
         .inspect()
         .printLogs.filter(
-          (line) => line === "sleeves: not launched — need 73.40 GB, free 64.00 GB",
+          (line) => line === "sleeves: not launched — need 73.20 GB, free 64.00 GB",
         ),
     ).toHaveLength(2);
   });

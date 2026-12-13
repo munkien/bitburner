@@ -31,8 +31,10 @@ import type {
 } from "../../packages/suite/src/sleeves/types";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture, withSleeveWorld } from "../../packages/suite/src/testing/fixtures";
+import { N } from "../../packages/suite/src/testing/numbers";
 
-const WORKER_RAM = 73.4;
+/** Derived from RamCostGenerator (tests/unit/sleeves-worker-ram.test.ts). */
+const WORKER_RAM = N.sleevesWorkerRam;
 const TICK_MS = 1_000;
 // Balanced preset (spec § 5.1).
 const COORDINATION_MAX_AGE_SEC = 120;
@@ -234,7 +236,7 @@ describe("SC8 end to end: main writes coordination and launches; the worker read
     await mainTick(fake, config);
     expect(statusFile(fake).sleeves).toEqual({
       state: "not-launched",
-      reason: "need 73.40 GB, free 64.00 GB",
+      reason: "need 73.20 GB, free 64.00 GB",
     });
     expect(workerExecs(fake)).toEqual([]);
     expect(fake.counters.sleeveCalls).toBe(0);

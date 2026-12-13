@@ -24,7 +24,7 @@ function setup(): { fake: FakeNsHandle; config: Config } {
   });
   const fake = createFakeNs({
     fixture: { ...base, home: { ...base.home, maxRam: 256 } },
-    scriptRam: { [CONTRACTS_WORKER_SCRIPT]: 24.1, [SLEEVES_WORKER_SCRIPT]: 73.4 },
+    scriptRam: { [CONTRACTS_WORKER_SCRIPT]: 24.1, [SLEEVES_WORKER_SCRIPT]: 73.2 },
   });
   fake.fs.seed(CONTRACTS_WORKER_SCRIPT, "// bundled worker");
   fake.fs.seed(SLEEVES_WORKER_SCRIPT, "// bundled worker");
