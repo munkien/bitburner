@@ -352,3 +352,143 @@ describe("the sleeves state line is printed on change only", () => {
     expect(fake.counters.sleeveCalls).toBe(0);
   });
 });
+
+/**
+ * A BN10 save where the planner installs augmentations on demand: CyberSec
+ * (member, 10k rep) sells GEN and GEN2. Augmentation priority is empty, so the
+ * planner never buys on its own, and the purchase cap is 1, so one purchased
+ * augmentation makes the next tick an install tick (a reset tick: no launch
+ * check, `act.ts` `resetThisTick`). `buy(name)` plays the player buying one
+ * between ticks; it restores the membership the previous install reset.
+ */
+function installWorld(sleeves: Partial<Config["sleeves"]>): {
+  fake: FakeNsHandle;
+  config: Config;
+  buy: (name: "GEN" | "GEN2") => void;
+} {
+  const base = loadBn1Fixture("sf4");
+  const fixture = withSleeveWorld(base, {
+    bitNode: 10,
+    sourceFile10: 0,
+    sleeves: [{ shock: 100 }],
+    factions: [{ name: "CyberSec", member: true, offers: ["hacking"] }],
+  });
+  const fake = createFakeNs({
+    fixture: {
+      ...fixture,
+      servers: [],
+      home: { ...fixture.home, neighbors: [], maxRam: 1024 },
+      player: { ...fixture.player, money: 1e9 },
+      factions: [
+        { name: "CyberSec", rep: 10_000, favor: 0, invited: true, augmentations: ["GEN", "GEN2"] },
+      ],
+      augmentations: [
+        { name: "GEN", price: 1e6, repReq: 100, prereqs: [] },
+        { name: "GEN2", price: 1e6, repReq: 100, prereqs: [] },
+      ],
+    },
+    scriptRam: { [SLEEVES_WORKER_SCRIPT]: WORKER_RAM },
+  });
+  fake.fs.seed(SLEEVES_WORKER_SCRIPT, "// bundled worker");
+  const config: Config = withSleeves(
+    {
+      ...base.config,
+      contracts: { ...base.config.contracts, enabled: false },
+      spending: {
+        ...base.config.spending,
+        reserve: 0,
+        augmentations: { ...base.config.spending.augmentations, cap: 1 },
+      },
+      augmentations: { ...base.config.augmentations, priority: [], keepReserve: 0 },
+      factions: { ...base.config.factions, priority: ["CyberSec"], repTargets: {} },
+    },
+    sleeves,
+  );
+  const buy = (name: "GEN" | "GEN2"): void => {
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 10_000 });
+    expect(fake.ns.singularity.purchaseAugmentation("CyberSec", name)).toBe(true);
+  };
+  return { fake, config, buy };
+}
+
+/**
+ * Seven ticks: 0–2 normal, 3 and 4 install ticks (back to back, so tick 4
+ * follows a tick with no launch result), 5–6 normal. Returns the status file
+ * as written by each tick.
+ */
+async function runPastResets(
+  fake: FakeNsHandle,
+  config: Config,
+  buy: (name: "GEN" | "GEN2") => void,
+): Promise<Status[]> {
+  const byTick: Status[] = [];
+  await run(fake, config, 7, {
+    afterTick: (tick) => {
+      byTick.push(statusFile(fake));
+      if (tick === 3) {
+        buy("GEN");
+      }
+      if (tick === 4) {
+        buy("GEN2");
+      }
+    },
+  });
+  return byTick;
+}
+
+const installCalls = (fake: FakeNsHandle) =>
+  fake.calls.filter((call) => call.method === "singularity.installAugmentations");
+
+describe("the launcher state carries across reset ticks (loop.ts previous.sleevesState)", () => {
+  it("override-false BN10 past two install ticks: one state line, never coordination, disabled, no exec", async () => {
+    const { fake, config, buy } = installWorld({ bitnodeOverrides: { "10": { enabled: false } } });
+
+    const byTick = await runPastResets(fake, config, buy);
+
+    expect(byTick).toHaveLength(7);
+    // Ticks 3 and 4 really were reset ticks: two installs, and no launcher record.
+    expect(installCalls(fake)).toHaveLength(2);
+    expect(byTick[3]?.sleeves).toBeUndefined();
+    expect(byTick[4]?.sleeves).toBeUndefined();
+    // No coordination on any tick, including both reset ticks and after them.
+    expect(byTick.map((status) => status.coordination)).toEqual(Array(7).fill(undefined));
+    // Every tick with a launch check reports disabled with the override reason.
+    const disabled = { state: "disabled", reason: "sleeves.bitnodeOverrides.10.enabled is false" };
+    for (const index of [0, 1, 2, 5, 6]) {
+      expect(byTick[index]?.sleeves).toEqual(disabled);
+    }
+    // Exactly one state line in total: no re-print after the resets.
+    expect(fake.inspect().printLogs.filter((line) => line.startsWith("sleeves:"))).toEqual([
+      "sleeves: disabled — sleeves.bitnodeOverrides.10.enabled is false",
+    ]);
+    expect(workerExecs(fake)).toEqual([]);
+    expect(fake.counters.sleeveCalls).toBe(0);
+  });
+
+  it("override-true BN10 with the base off: coordination is written on both reset ticks and after", async () => {
+    const { fake, config, buy } = installWorld({
+      enabled: false,
+      bitnodeOverrides: { "10": { enabled: true } },
+    });
+
+    const byTick = await runPastResets(fake, config, buy);
+
+    expect(installCalls(fake)).toHaveLength(2);
+    expect(byTick[0]?.sleeves).toMatchObject({ state: "launched" });
+    expect(byTick[2]?.sleeves).toMatchObject({ state: "running" });
+    expect(byTick[3]?.sleeves).toBeUndefined();
+    expect(byTick[4]?.sleeves).toBeUndefined();
+    // The enabled state follows the launcher, not the base `enabled: false`,
+    // on every tick — the second reset tick included.
+    byTick.forEach((status, index) => {
+      expect(status.coordination, `tick ${index}`).toBeDefined();
+      expect(status.coordination?.at, `tick ${index}`).toBe(status.updatedAt);
+    });
+    // Install kills the worker; the first tick after the resets relaunches it.
+    expect(byTick[5]?.sleeves).toMatchObject({ state: "launched" });
+    expect(workerExecs(fake)).toHaveLength(2);
+    expect(
+      fake.inspect().printLogs.filter((line) => /^sleeves: (disabled|unavailable)/.test(line)),
+    ).toEqual([]);
+  });
+});
