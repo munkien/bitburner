@@ -134,4 +134,17 @@ describe("mainRunFailure", () => {
     expect(mainRunFailure({ ...ok, ticks: 4 }, requested, 4)).toBe("main ran 4 of 5 ticks");
     expect(mainRunFailure(ok, requested, 3)).toBe("the worker ran 3 of 4 evaluations");
   });
+
+  it("attributes a worker evaluation failure to the worker, not a main crash", () => {
+    // The loop records the worker's throw as an exception event and the
+    // watchdog may stop the run: the reason still names the worker.
+    const crashed = {
+      ticks: 2,
+      stoppedBecause: "watchdogBudget" as const,
+      events: [{ type: "exception" as const, message: "boom", at: 1 }],
+    };
+    expect(mainRunFailure(crashed, requested, 1, { evaluation: 1, message: "boom" })).toBe(
+      "worker evaluation 1 failed (main did not crash): boom",
+    );
+  });
 });

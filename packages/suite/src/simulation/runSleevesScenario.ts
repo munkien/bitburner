@@ -20,9 +20,10 @@
  * real planner plus `buildCoordination` write it into `/data/status.json`.
  * A requested state the planner could not produce is a driver error, and so
  * is any tick where main did not write exactly the requested coordination for
- * that instant, a main crash (even a watchdog-restarted one), a watchdog or
- * early stop, or a short run: the driver throws with the tick and the reason
- * instead of evaluating on stale coordination (Iron Law 10). A requested
+ * that instant, a main crash (even a watchdog-restarted one), a worker
+ * evaluation failure (reported as the worker's, never as a main crash), a
+ * watchdog or early stop, or a short run: the driver throws with the tick and
+ * the reason instead of evaluating on stale coordination (Iron Law 10). A requested
  * `savingFor` at or below the wallet lowers the wallet to price − 1 (H3 saves
  * only while money < price); every such change is in `walletAdjustments`.
  */
@@ -129,6 +130,11 @@ export interface SleevesScenarioOptions {
   readonly viaMain?: boolean;
   /** `viaMain` only: run main ticks without the worker (for no-access checks). */
   readonly mainTicks?: number;
+  /**
+   * `viaMain` only, tests only: passed to `runOrchestrator`'s `shouldCrash`,
+   * so main's own tick throws (a main crash, never a worker failure).
+   */
+  readonly mainShouldCrash?: (tick: number) => boolean;
 }
 
 export interface SleevesScenarioResult {
@@ -834,15 +840,21 @@ function normalise(field: keyof ExpectedCoordination, value: unknown): unknown {
 
 /**
  * Why a finished viaMain `runOrchestrator` run is not the requested one, or
- * `null`: any exception (a crash, even one the watchdog restarted from), a
- * watchdog stop, an early stop, or fewer ticks or worker evaluations than
- * requested.
+ * `null`. A worker evaluation failure comes first and is attributed to the
+ * worker: the loop records the throw as an `exception` event too (the worker
+ * runs inside its post-tick sleep), but main did not crash. Otherwise any
+ * exception (a main crash, even one the watchdog restarted from), a watchdog
+ * stop, an early stop, or fewer ticks or worker evaluations than requested.
  */
 export function mainRunFailure(
   run: Pick<OrchestratorRun, "ticks" | "stoppedBecause" | "events">,
   requested: { readonly ticks: number; readonly evaluations: number },
   workerEvaluations: number,
+  workerFailure?: WorkerFailure,
 ): string | null {
+  if (workerFailure !== undefined) {
+    return workerFailureReason(workerFailure);
+  }
   const crash = run.events.find((event) => event.type === "exception");
   if (crash !== undefined && crash.type === "exception") {
     return `main crashed: ${crash.message}`;
@@ -857,6 +869,17 @@ export function mainRunFailure(
     return `the worker ran ${workerEvaluations} of ${requested.evaluations} evaluations`;
   }
   return null;
+}
+
+/** A `runSleevesOnce` throw during a viaMain run (the worker's, not main's). */
+export interface WorkerFailure {
+  /** Zero-based worker evaluation index (= the main tick it followed). */
+  readonly evaluation: number;
+  readonly message: string;
+}
+
+export function workerFailureReason(failure: WorkerFailure): string {
+  return `worker evaluation ${failure.evaluation} failed (main did not crash): ${failure.message}`;
 }
 
 /**
@@ -942,6 +965,7 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
   let tick = 0;
   let workerEvaluations = 0;
   let mainException: { tick: number; message: string } | undefined;
+  let workerFailure: WorkerFailure | undefined;
   let mismatch: Error | undefined;
   prepare(0);
   const run = await runOrchestrator({
@@ -952,8 +976,15 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
     maxTicks: ticks,
     tickDelayMs: RUN_EVAL_SEC * MS_PER_SECOND,
     executor: createActionExecutor(recorder.ns, { config }),
+    ...(options.mainShouldCrash === undefined ? {} : { shouldCrash: options.mainShouldCrash }),
     onEvent: (event) => {
-      if (event.type === "exception" && mainException === undefined) {
+      // A worker failure reaches the loop's catch as an `exception` too (the
+      // worker runs in the post-tick sleep); it is the worker's, not main's.
+      if (
+        event.type === "exception" &&
+        mainException === undefined &&
+        workerFailure === undefined
+      ) {
         mainException = { tick, message: event.message };
       }
     },
@@ -971,16 +1002,31 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
     // Called after every tick: the worker evaluates against the status main
     // just wrote, then game time passes until the next tick. The loop also
     // calls it for the watchdog's restart pause after a crash: that is never
-    // game time to evaluate in, so it throws out of `runOrchestrator`.
+    // game time to evaluate in, so it throws out of `runOrchestrator`, naming
+    // whichever side failed: the worker evaluation or main's own tick.
     sleep: async (ms: number): Promise<void> => {
+      if (workerFailure !== undefined) {
+        throw fail(workerFailure.evaluation, workerFailureReason(workerFailure));
+      }
       if (mainException !== undefined) {
         throw fail(mainException.tick, `main crashed: ${mainException.message}`);
       }
       if (tick < evaluations) {
-        const cycle = runSleevesOnce(recorder.ns, config, fake.clock.now(), {
-          ...(state === undefined ? {} : { state }),
-          ...(printedWarnings === undefined ? {} : { printedWarnings }),
-        });
+        let cycle: ReturnType<typeof runSleevesOnce>;
+        try {
+          cycle = runSleevesOnce(recorder.ns, config, fake.clock.now(), {
+            ...(state === undefined ? {} : { state }),
+            ...(printedWarnings === undefined ? {} : { printedWarnings }),
+          });
+        } catch (error) {
+          // Recorded before the loop's catch sees the throw, so its exception
+          // event is not taken for a main crash; no later tick or evaluation runs.
+          workerFailure = {
+            evaluation: tick,
+            message: error instanceof Error ? error.message : String(error),
+          };
+          throw error;
+        }
         state = cycle.state;
         printedWarnings = cycle.printedWarnings;
         recorder.capture();
@@ -998,9 +1044,9 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
   if (mismatch !== undefined) {
     throw mismatch;
   }
-  const failure = mainRunFailure(run, { ticks, evaluations }, workerEvaluations);
+  const failure = mainRunFailure(run, { ticks, evaluations }, workerEvaluations, workerFailure);
   if (failure !== null) {
-    throw fail(mainException?.tick ?? run.ticks, failure);
+    throw fail(workerFailure?.evaluation ?? mainException?.tick ?? run.ticks, failure);
   }
   return recorder.result(walletAdjustments);
 }
