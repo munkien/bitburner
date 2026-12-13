@@ -11,13 +11,19 @@
  *   `status.coordination` (stamped with the tick's `updatedAt`) and
  *   `status.sleeves.state = "launched"` and execs the worker once; the next
  *   tick sees it running. With too little RAM: `not-launched` with need/free.
+ *   Coordination is checked against planner fixtures with real factions, a
+ *   resumed ledger and a saving tick; the expected values are derived by hand
+ *   from each fixture's catalogue and config priority.
+ * - Spec § 5.2: a per-BitNode override of `sleeves.enabled` decides launch,
+ *   status and coordination for the current node.
  */
 import { describe, expect, it } from "vitest";
 import type { Config } from "../../packages/suite/src/config/types";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
-import { STATUS_PATH } from "../../packages/suite/src/orchestrator/ledger";
+import { CONFIG_PATH } from "../../packages/suite/src/config/load";
+import { STATUS_PATH, createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop";
-import type { Status } from "../../packages/suite/src/orchestrator/types";
+import type { Ledger, Status } from "../../packages/suite/src/orchestrator/types";
 import { SLEEVES_WORKER_SCRIPT } from "../../packages/suite/src/sleeves/launch";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture, withSleeveWorld } from "../../packages/suite/src/testing/fixtures";
@@ -47,7 +53,13 @@ function world(options: { bn10: boolean; homeRam: number }): {
   return { fake, config };
 }
 
-async function run(fake: FakeNsHandle, config: Config, ticks: number): Promise<Status> {
+async function run(
+  fake: FakeNsHandle,
+  config: Config,
+  ticks: number,
+  options: { initialLedger?: Ledger; afterTick?: (tick: number) => void } = {},
+): Promise<Status> {
+  let tick = 0;
   const result = await runOrchestrator({
     ns: fake.ns,
     config,
@@ -56,10 +68,77 @@ async function run(fake: FakeNsHandle, config: Config, ticks: number): Promise<S
     maxTicks: ticks,
     tickDelayMs: 1_000,
     executor: createActionExecutor(fake.ns, { config }),
-    sleep: (ms) => fake.clock.advance(ms),
+    sleep: async (ms) => {
+      tick += 1;
+      options.afterTick?.(tick);
+      await fake.clock.advance(ms);
+    },
+    ...(options.initialLedger === undefined ? {} : { initialLedger: options.initialLedger }),
   });
   return result.status;
 }
+
+/**
+ * A BN10 save with Singularity where the planner has real work. `rep`:
+ * NiteSec (member, rep 1k) sells X at 50k rep and CyberSec (member, rep 500)
+ * sells Y at 10k; augmentation priority X, Y; faction priority CyberSec,
+ * NiteSec. `saving`: CyberSec (member, rep 10k) sells GEN at $70m with 10k
+ * rep, and the player has $50m.
+ */
+function plannerWorld(kind: "rep" | "saving"): { fake: FakeNsHandle; config: Config } {
+  const base = loadBn1Fixture("sf4");
+  const saving = kind === "saving";
+  const fixture = withSleeveWorld(base, {
+    bitNode: 10,
+    sourceFile10: 0,
+    sleeves: [{ shock: 100 }],
+    factions: saving
+      ? [{ name: "CyberSec", member: true, offers: ["hacking"] }]
+      : [
+          { name: "NiteSec", member: true, offers: ["hacking"] },
+          { name: "CyberSec", member: true, offers: ["hacking"] },
+        ],
+  });
+  const fake = createFakeNs({
+    fixture: {
+      ...fixture,
+      servers: [],
+      home: { ...fixture.home, neighbors: [], maxRam: 1024 },
+      player: { ...fixture.player, money: saving ? 5e7 : 1e9 },
+      factions: saving
+        ? [{ name: "CyberSec", rep: 10_000, favor: 0, invited: true, augmentations: ["GEN"] }]
+        : [
+            { name: "NiteSec", rep: 1000, favor: 0, invited: true, augmentations: ["X"] },
+            { name: "CyberSec", rep: 500, favor: 0, invited: true, augmentations: ["Y"] },
+          ],
+      augmentations: saving
+        ? [{ name: "GEN", price: 7e7, repReq: 10_000, prereqs: [] }]
+        : [
+            { name: "X", price: 1e8, repReq: 50_000, prereqs: [] },
+            { name: "Y", price: 1e7, repReq: 10_000, prereqs: [] },
+          ],
+    },
+    scriptRam: { [SLEEVES_WORKER_SCRIPT]: WORKER_RAM },
+  });
+  fake.fs.seed(SLEEVES_WORKER_SCRIPT, "// bundled worker");
+  const config: Config = {
+    ...base.config,
+    contracts: { ...base.config.contracts, enabled: false },
+    spending: { ...base.config.spending, reserve: 0 },
+    augmentations: {
+      ...base.config.augmentations,
+      priority: saving ? ["GEN"] : ["X", "Y"],
+      keepReserve: 0,
+    },
+    factions: { ...base.config.factions, priority: ["CyberSec", "NiteSec"], repTargets: {} },
+  };
+  return { fake, config };
+}
+
+const withSleeves = (config: Config, sleeves: Partial<Config["sleeves"]>): Config => ({
+  ...config,
+  sleeves: { ...config.sleeves, ...sleeves },
+});
 
 const statusFile = (fake: FakeNsHandle): Status => JSON.parse(fake.ns.read(STATUS_PATH)) as Status;
 const sleeveNamespaceCalls = (fake: FakeNsHandle) =>
@@ -91,7 +170,7 @@ describe("SC4: no sleeve access is a silent, reasoned no-op", () => {
     expect(fake.inspect().tprintLogs.some((line) => line.includes("sleeves:"))).toBe(false);
   });
 
-  it("sleeves.enabled false: status disabled, no coordination, no access read, no exec", async () => {
+  it("sleeves.enabled false: status disabled, no coordination, no ps/exec", async () => {
     const { fake, config } = world({ bn10: true, homeRam: 1024 });
     const disabled = { ...config, sleeves: { ...config.sleeves, enabled: false } };
 
@@ -100,7 +179,7 @@ describe("SC4: no sleeve access is a silent, reasoned no-op", () => {
     const status = statusFile(fake);
     expect(status.sleeves).toEqual({ state: "disabled", reason: "sleeves.enabled is false" });
     expect(status.coordination).toBeUndefined();
-    expect(fake.calls.some((call) => call.method === "getResetInfo")).toBe(false);
+    expect(fake.calls.some((call) => call.method === "getScriptRam")).toBe(false);
     expect(sleeveNamespaceCalls(fake)).toEqual([]);
     expect(workerExecs(fake)).toEqual([]);
     expect(
@@ -155,5 +234,121 @@ describe("SC8 (main half): launch and coordination in /data/status.json", () => 
           (line) => line === "sleeves: not launched — need 73.40 GB, free 64.00 GB",
         ),
     ).toHaveLength(2);
+  });
+});
+
+describe("SC8 (main half): coordination reflects the planner, the ledger and savingFor", () => {
+  it("rep phase: repFactions in planner order, head = playerFaction, savingFor null", async () => {
+    const { fake, config } = plannerWorld("rep");
+
+    await run(fake, config, 1);
+
+    const status = statusFile(fake);
+    expect(status.sleeves).toMatchObject({ state: "launched" });
+    // Head: X (priority 1) needs 50k rep with NiteSec, which the player works.
+    // Queue in faction priority: CyberSec (Y needs 10k, rep 500), NiteSec (dup).
+    expect(status.coordination).toEqual({
+      at: status.updatedAt,
+      savingFor: null,
+      repFactions: [
+        { faction: "NiteSec", targetRep: 50_000, currentRep: 1000, augmentation: "X" },
+        { faction: "CyberSec", targetRep: 10_000, currentRep: 500, augmentation: "Y" },
+      ],
+      playerFaction: "NiteSec",
+    });
+  });
+
+  it("the run's ledger counts as owned: an aug bought earlier drops its faction's goal", async () => {
+    const { fake, config } = plannerWorld("rep");
+    const ledger: Ledger = {
+      ...createLedger("earlier-run", 0),
+      augmentations: [{ name: "Y", faction: "CyberSec", installedAt: null, purchasedAt: 0 }],
+    };
+
+    await run(fake, config, 1, { initialLedger: ledger });
+
+    // Y is owned through the ledger, so CyberSec has no unmet goal left.
+    expect(statusFile(fake).coordination?.repFactions).toEqual([
+      { faction: "NiteSec", targetRep: 50_000, currentRep: 1000, augmentation: "X" },
+    ]);
+  });
+
+  it("saving tick: savingFor copies the plan's target; no faction work → playerFaction null", async () => {
+    const { fake, config } = plannerWorld("saving");
+
+    await run(fake, config, 1);
+
+    const status = statusFile(fake);
+    // GEN's 10k rep is met at CyberSec; $50m < $70m, so the plan saves for it.
+    expect(status.coordination).toEqual({
+      at: status.updatedAt,
+      savingFor: { name: "GEN", price: 70_000_000 },
+      repFactions: [],
+      playerFaction: null,
+    });
+  });
+});
+
+describe("spec § 5.2: the per-BitNode override of sleeves.enabled", () => {
+  it("override false for BN10: disabled with the override reason, no exec, no coordination", async () => {
+    const { fake, config } = plannerWorld("rep");
+    const overridden = withSleeves(config, { bitnodeOverrides: { "10": { enabled: false } } });
+
+    await run(fake, overridden, 3);
+
+    const status = statusFile(fake);
+    expect(status.sleeves).toEqual({
+      state: "disabled",
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(status.coordination).toBeUndefined();
+    expect(workerExecs(fake)).toEqual([]);
+    expect(fake.counters.sleeveCalls).toBe(0);
+    expect(fake.inspect().printLogs.filter((line) => line.startsWith("sleeves:"))).toEqual([
+      "sleeves: disabled — sleeves.bitnodeOverrides.10.enabled is false",
+    ]);
+  });
+
+  it("override true for BN10 with the base off: launches and writes coordination", async () => {
+    const { fake, config } = plannerWorld("rep");
+    const overridden = withSleeves(config, {
+      enabled: false,
+      bitnodeOverrides: { "10": { enabled: true } },
+    });
+
+    await run(fake, overridden, 1);
+
+    const status = statusFile(fake);
+    expect(status.sleeves).toMatchObject({ state: "launched" });
+    expect(status.coordination?.playerFaction).toBe("NiteSec");
+    expect(workerExecs(fake).map((call) => call.args)).toEqual([
+      [SLEEVES_WORKER_SCRIPT, "home", 1],
+    ]);
+  });
+});
+
+describe("the sleeves state line is printed on change only", () => {
+  it("unavailable → disabled → unavailable prints three lines over nine ticks", async () => {
+    const { fake, config } = world({ bn10: false, homeRam: 1024 });
+    const writeConfig = (enabled: boolean) =>
+      fake.fs.seed(CONFIG_PATH, JSON.stringify(withSleeves(config, { enabled })));
+
+    await run(fake, config, 9, {
+      afterTick: (tick) => {
+        if (tick === 3) {
+          writeConfig(false);
+        }
+        if (tick === 6) {
+          writeConfig(true);
+        }
+      },
+    });
+
+    expect(fake.inspect().printLogs.filter((line) => line.startsWith("sleeves:"))).toEqual([
+      "sleeves: unavailable — no Source-File 10 and not in BitNode 10 (getResetInfo: node=1, SF10=0)",
+      "sleeves: disabled — sleeves.enabled is false",
+      "sleeves: unavailable — no Source-File 10 and not in BitNode 10 (getResetInfo: node=1, SF10=0)",
+    ]);
+    expect(fake.counters.sleeveCalls).toBe(0);
   });
 });

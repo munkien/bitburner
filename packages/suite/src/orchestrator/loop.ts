@@ -208,8 +208,9 @@ export function buildStatus(
  * The sleeves slices of `/data/status.json` (spec § 4.2, § 4.3): the launcher
  * record as `{ state, reason }`, and the coordination block while the module
  * is enabled. Whether it is enabled follows the launcher, which judges the
- * current `/data/config.json`; on a reset tick (no launch check) it follows
- * main's config. `buildCoordination` is pure; a failure there is surfaced as a
+ * current `/data/config.json` and the per-BitNode override; on a reset tick (no
+ * launch check) it follows the previous tick's launcher state, or main's base
+ * config before the first check. `buildCoordination` is pure; a failure there is surfaced as a
  * warning and leaves coordination absent, which the worker reads as "paused".
  */
 export function sleevesStatusSlices(
@@ -218,13 +219,19 @@ export function sleevesStatusSlices(
   ledger: Ledger,
   decision: Decision,
   launch: SleevesLaunchResult | undefined,
+  previousState?: SleevesLaunchState,
 ): {
   readonly coordination?: SleevesCoordination;
   readonly record?: SleevesStatusRecord;
   readonly warning?: string;
 } {
   const record = launch === undefined ? undefined : { state: launch.state, reason: launch.reason };
-  const enabled = launch === undefined ? config.sleeves.enabled : launch.state !== "disabled";
+  const enabled =
+    launch !== undefined
+      ? launch.state !== "disabled"
+      : previousState !== undefined
+        ? previousState !== "disabled"
+        : config.sleeves.enabled;
   if (!enabled) {
     return record === undefined ? {} : { record };
   }
@@ -358,6 +365,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     context.ledger,
     decision,
     execution.sleevesLaunch,
+    context.previous?.sleevesState,
   );
   if (sleevesSlices.warning !== undefined && !warnings.includes(sleevesSlices.warning)) {
     warnings.push(sleevesSlices.warning);

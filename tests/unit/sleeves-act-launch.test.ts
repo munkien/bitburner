@@ -127,4 +127,23 @@ describe("act.ts sleeves launch", () => {
     expect(result.sleevesLaunch).toEqual({ state: "disabled", reason: "sleeves.enabled is false" });
     expect(sleevesExecs(fake)).toEqual([]);
   });
+
+  it("respects a per-BitNode override disabling the current node (spec § 5.2)", async () => {
+    const { fake, config } = setup();
+    fake.fs.seed(
+      CONFIG_PATH,
+      JSON.stringify({
+        ...config,
+        sleeves: { ...config.sleeves, bitnodeOverrides: { "10": { enabled: false } } },
+      }),
+    );
+
+    const result = await executeTick(fake, config, [], "augments");
+
+    expect(result.sleevesLaunch).toEqual({
+      state: "disabled",
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(sleevesExecs(fake)).toEqual([]);
+  });
 });

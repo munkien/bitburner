@@ -15,6 +15,7 @@ import {
   ensureSleevesWorker,
   hasSleeveAccess,
   planSleevesLaunch,
+  sleevesEnablement,
   type SleevesLaunchObservation,
 } from "../../packages/suite/src/sleeves/launch";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
@@ -124,6 +125,49 @@ describe("planSleevesLaunch", () => {
   });
 });
 
+function withOverrides(
+  config: Config,
+  enabled: boolean,
+  bitnodeOverrides: Config["sleeves"]["bitnodeOverrides"],
+): Config {
+  return { ...config, sleeves: { ...config.sleeves, enabled, bitnodeOverrides } };
+}
+
+describe("sleevesEnablement (spec § 5.2 override of sleeves.enabled)", () => {
+  const sleeves = (enabled: boolean, overrides: unknown): Config["sleeves"] =>
+    ({
+      ...loadBn1Fixture("sf4").config.sleeves,
+      enabled,
+      bitnodeOverrides: overrides,
+    }) as Config["sleeves"];
+
+  it("a boolean override for the current node replaces the base value", () => {
+    expect(sleevesEnablement(sleeves(true, { "10": { enabled: false } }), 10)).toEqual({
+      enabled: false,
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(sleevesEnablement(sleeves(false, { "10": { enabled: true } }), 10)).toEqual({
+      enabled: true,
+      reason: "sleeves.bitnodeOverrides.10.enabled is true",
+    });
+  });
+
+  it("falls back to the base value without a usable override", () => {
+    const base = { enabled: false, reason: "sleeves.enabled is false" };
+    expect(sleevesEnablement(sleeves(false, {}), 10)).toEqual(base);
+    expect(sleevesEnablement(sleeves(false, { "8": { enabled: true } }), 10)).toEqual(base);
+    expect(sleevesEnablement(sleeves(false, { "10": { enabled: true } }), null)).toEqual(base);
+    // Malformed overrides are ignored, as the worker's resolver drops them.
+    expect(sleevesEnablement(sleeves(false, { "10": { enabled: "yes" } }), 10)).toEqual(base);
+    expect(sleevesEnablement(sleeves(false, { "10": true }), 10)).toEqual(base);
+    expect(sleevesEnablement(sleeves(false, [{ enabled: true }]), 10)).toEqual(base);
+    expect(sleevesEnablement(sleeves(true, { "10": { reserve: 5 } }), 10)).toEqual({
+      enabled: true,
+      reason: "sleeves.enabled is true",
+    });
+  });
+});
+
 describe("currentSleevesConfig", () => {
   it("prefers /data/config.json over main's startup copy, so a mid-run disable is seen", () => {
     const { fake, config } = setup(BN10);
@@ -189,7 +233,7 @@ describe("ensureSleevesWorker over the fake", () => {
     expect(fake.counters.sleeveCalls).toBe(0);
   });
 
-  it("disabled: no access read at all", () => {
+  it("disabled: only the BitNode read (for its override), no ps/RAM/exec, no sleeve call", () => {
     const { fake, config } = setup(BN10);
     const disabled = { ...config, sleeves: { ...config.sleeves, enabled: false } };
 
@@ -197,8 +241,93 @@ describe("ensureSleevesWorker over the fake", () => {
       state: "disabled",
       reason: "sleeves.enabled is false",
     });
-    expect(fake.calls.some((call) => call.method === "getResetInfo")).toBe(false);
+    expect(fake.calls.map((call) => call.method)).toEqual(["fileExists", "getResetInfo"]);
     expect(workerExecs(fake)).toEqual([]);
+    expect(fake.counters.sleeveCalls).toBe(0);
+  });
+
+  it("override false for the current BitNode: disabled with the override's reason, no exec", () => {
+    const { fake, config } = setup(BN10);
+    const overridden = withOverrides(config, true, { "10": { enabled: false } });
+
+    expect(ensureSleevesWorker(fake.ns, overridden)).toEqual({
+      state: "disabled",
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(fake.calls.map((call) => call.method)).toEqual(["fileExists", "getResetInfo"]);
+    expect(workerExecs(fake)).toEqual([]);
+    expect(fake.inspect().printLogs.some((line) => line.startsWith("sleeves:"))).toBe(false);
+  });
+
+  it("override true for the current BitNode launches even when the base is off", () => {
+    const { fake, config } = setup(BN10);
+    const overridden = withOverrides(config, false, { "10": { enabled: true } });
+
+    expect(ensureSleevesWorker(fake.ns, overridden)).toMatchObject({ state: "launched" });
+    expect(workerExecs(fake).map((call) => call.args)).toEqual([
+      [SLEEVES_WORKER_SCRIPT, "home", 1],
+    ]);
+  });
+
+  it("an override for another BitNode does not apply", () => {
+    const { fake, config } = setup(BN10);
+
+    expect(
+      ensureSleevesWorker(fake.ns, withOverrides(config, true, { "8": { enabled: false } })).state,
+    ).toBe("launched");
+    const other = setup(BN10);
+    expect(
+      ensureSleevesWorker(
+        other.fake.ns,
+        withOverrides(other.config, false, { "8": { enabled: true } }),
+      ),
+    ).toEqual({ state: "disabled", reason: "sleeves.enabled is false" });
+    expect(workerExecs(other.fake)).toEqual([]);
+  });
+
+  it("a mid-run override written to /data/config.json is honoured over main's startup copy", () => {
+    const { fake, config } = setup(BN10);
+    fake.fs.seed(
+      CONFIG_PATH,
+      JSON.stringify(withOverrides(config, true, { "10": { enabled: false } })),
+    );
+
+    expect(ensureSleevesWorker(fake.ns, config)).toEqual({
+      state: "disabled",
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(workerExecs(fake)).toEqual([]);
+  });
+
+  it("exec returning pid 0 is reported as not launched, with the RAM numbers, and logged", () => {
+    const { fake, config } = setup(BN10);
+    const execArgs: unknown[][] = [];
+    const zeroPid = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "exec") {
+          return (...args: unknown[]) => {
+            execArgs.push(args);
+            return 0;
+          };
+        }
+        return Reflect.get(target, prop, receiver) as unknown;
+      },
+    });
+
+    const result = ensureSleevesWorker(zeroPid, config);
+
+    expect(result).toEqual({
+      state: "not-launched",
+      reason: "exec returned 0 (need 73.40 GB, free 128.00 GB)",
+    });
+    expect(result.pid).toBeUndefined();
+    expect(execArgs).toEqual([[SLEEVES_WORKER_SCRIPT, "home", 1]]);
+    expect(fake.inspect().printLogs).toContain(
+      "sleeves: not launched — exec returned 0 (need 73.40 GB, free 128.00 GB)",
+    );
+    expect(fake.inspect().printLogs.some((line) => line.startsWith("sleeves: launched"))).toBe(
+      false,
+    );
   });
 
   it("short home RAM: not-launched with need/free GB, logged on the print channel", () => {
@@ -232,6 +361,13 @@ describe("ensureSleevesWorker over the fake", () => {
       state: "unavailable",
       reason: "getResetInfo failed: getResetInfo boom",
     });
+    // A base-disabled module stays disabled when the BitNode cannot be read.
+    expect(
+      ensureSleevesWorker(throwing("getResetInfo"), {
+        ...config,
+        sleeves: { ...config.sleeves, enabled: false },
+      }),
+    ).toEqual({ state: "disabled", reason: "sleeves.enabled is false" });
     expect(ensureSleevesWorker(throwing("exec"), config)).toEqual({
       state: "not-launched",
       reason: "exec threw: exec boom",

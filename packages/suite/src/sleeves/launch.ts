@@ -118,6 +118,41 @@ export function currentSleevesConfig(
   }
 }
 
+/** Whether sleeves are on for a BitNode, and the `disabled` reason when not. */
+export interface SleevesEnablement {
+  readonly enabled: boolean;
+  readonly reason: string;
+}
+
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Pure: `sleeves.enabled` after the per-BitNode override for `currentNode`
+ * (spec § 5.2, § 7.8). Only a boolean `bitnodeOverrides["<node>"].enabled`
+ * replaces the base value; anything malformed is ignored, as the worker's
+ * resolver drops it. Inlined here instead of importing `sleeves/config.ts`
+ * so the launcher stays small in `main.ts`'s bundle; the disabled reasons
+ * match the worker's (`sleeves/run.ts`). `currentNode === null` (reset info
+ * unreadable) uses the base value.
+ */
+export function sleevesEnablement(
+  sleeves: Config["sleeves"],
+  currentNode: number | null,
+): SleevesEnablement {
+  const overrides: unknown = (sleeves as { readonly bitnodeOverrides?: unknown }).bitnodeOverrides;
+  const override: unknown =
+    currentNode !== null && isRecord(overrides) ? overrides[String(currentNode)] : undefined;
+  const overridden: unknown = isRecord(override) ? override["enabled"] : undefined;
+  if (typeof overridden === "boolean") {
+    return {
+      enabled: overridden,
+      reason: `sleeves.bitnodeOverrides.${currentNode}.enabled is ${overridden}`,
+    };
+  }
+  return { enabled: sleeves.enabled, reason: `sleeves.enabled is ${sleeves.enabled}` };
+}
+
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -141,16 +176,23 @@ export function ensureSleevesWorker(
   startupConfig: Config,
 ): SleevesLaunchResult {
   const sleeves = currentSleevesConfig(ns, startupConfig);
-  if (!sleeves.enabled) {
-    return { state: "disabled", reason: "sleeves.enabled is false" };
-  }
   let access: ResetInfoView;
   try {
     access = ns.getResetInfo();
   } catch (error) {
-    // Fail closed: without a readable reset info, access is unknown and no
-    // sleeve call may be made.
-    return { state: "unavailable", reason: `getResetInfo failed: ${message(error)}` };
+    // Fail closed: without a readable reset info the BitNode (so its
+    // override) and access are unknown, and no sleeve call may be made.
+    const base = sleevesEnablement(sleeves, null);
+    return base.enabled
+      ? { state: "unavailable", reason: `getResetInfo failed: ${message(error)}` }
+      : { state: "disabled", reason: base.reason };
+  }
+  // The per-BitNode override decides (spec § 5.2): an override-false node is
+  // disabled even when the base is on, and an override-true node is enabled
+  // even when the base is off.
+  const enablement = sleevesEnablement(sleeves, access.currentNode);
+  if (!enablement.enabled) {
+    return { state: "disabled", reason: enablement.reason };
   }
   if (!hasSleeveAccess(access)) {
     return { state: "unavailable", reason: sleeveAccessReason(access) };

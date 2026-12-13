@@ -55,10 +55,15 @@ const MEMBER_NAMES = [
   "getGangInformation",
 ];
 
+/**
+ * The only `sleeves/` modules that may be *bundled* into `main.ts`. `types.ts`
+ * is deliberately absent: `main.ts` may import it type-only, which esbuild
+ * erases, so it must never show up as a bundle input. A value import (say of
+ * `GAME_CONSTANTS`) would make it one and fails below.
+ */
 const ALLOWED_FROM_MAIN = [
   path.join("sleeves", "launch.ts"),
   path.join("sleeves", "coordination.ts"),
-  path.join("sleeves", "types.ts"),
 ];
 
 describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
@@ -73,11 +78,11 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(main.inputs).toContain(path.join("sleeves", "launch.ts"));
     expect(main.inputs).toContain(path.join("sleeves", "coordination.ts"));
     expect(main.text).toContain("sleeves/worker.ts");
-    // The import graph from main.ts stops at the launcher and the coordination builder.
+    // The import graph from main.ts stops at the launcher and the coordination
+    // builder; types.ts is reached type-only (erased), never as a runtime input.
     const sleevesInputs = main.inputs.filter((input) => input.startsWith(`sleeves${path.sep}`));
-    for (const input of sleevesInputs) {
-      expect(ALLOWED_FROM_MAIN).toContain(input);
-    }
+    expect([...sleevesInputs].sort()).toEqual([...ALLOWED_FROM_MAIN].sort());
+    expect(main.inputs).not.toContain(path.join("sleeves", "types.ts"));
   }, 30_000);
 
   it("the worker bundle does reference them (the check would catch a leak)", async () => {
