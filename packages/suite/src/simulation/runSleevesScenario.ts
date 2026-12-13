@@ -8,21 +8,34 @@
  * fake clock; a player action or reset at `atSec` is applied before the first
  * evaluation with t ≥ atSec; `worldChanges` apply before their evaluation.
  * With `processModel` the fake advances shock, sync, crime and gym per
- * simulated second between evaluations.
+ * simulated second between evaluations. Coordination is injected into
+ * `/data/status.json` before every evaluation.
  *
- * `viaMain` (driving `runOrchestrator` for launch and real coordination) is
- * job S5's and rejects until then.
+ * `viaMain` (S5) drives `runOrchestrator` (what `main.ts` runs, with the
+ * production executor and launcher) over the same fake and clock, one tick per
+ * evaluation, then the worker evaluation via `runSleevesOnce` at the same
+ * instant. Coordination (`savingFor`, `repFactions`, `playerFaction`) is never
+ * injected: the requested values are turned into planner fixture state
+ * (factions, reputation, augmentation catalogue, config priority), and the
+ * real planner plus `buildCoordination` write it into `/data/status.json`.
+ * A requested state the planner could not produce is a driver error.
  */
 
 import { applyPreset, deepMerge } from "bitburner4-config-schema";
 import { CONFIG_PATH } from "../config/load.ts";
 import type { Config } from "../config/types.ts";
+import { createActionExecutor } from "../orchestrator/act.ts";
 import { STATUS_PATH } from "../orchestrator/ledger.ts";
+import { runOrchestrator } from "../orchestrator/loop.ts";
+import type { NsPort } from "../orchestrator/ns.ts";
+import { SLEEVES_WORKER_SCRIPT } from "../sleeves/launch.ts";
+import { runSleevesOnce } from "../sleeves/run.ts";
 import { SLEEVES_PATH } from "../sleeves/state.ts";
 import type {
   SleevePhase,
   SleevesConfigOverlay,
   SleevesRepFaction,
+  SleevesState,
   SleevesStatus,
   SleeveWorkerPort,
   TaskKey,
@@ -32,9 +45,13 @@ import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs.ts";
 import {
   loadBn1Fixture,
   withSleeveWorld,
+  type Bn1Fixture,
+  type FixtureAugmentation,
+  type FixtureFaction,
   type FixtureSleeve,
   type FixtureSleeveWorld,
 } from "../testing/fixtures.ts";
+import { N } from "../testing/numbers.ts";
 export type { SleevePhase, SleevesConfigOverlay, SleevesRepFaction, SleevesStatus, TaskKey };
 
 export type SkillName =
@@ -52,6 +69,8 @@ export interface SleevesScenarioSleeve {
   readonly purchasableAugs?: readonly { readonly name: string; readonly cost: number }[];
 }
 
+type SavingFor = { readonly name: string; readonly price: number } | null;
+
 export interface SleevesScenarioOptions {
   /** 1..15 */
   readonly bitNode: number;
@@ -68,7 +87,7 @@ export interface SleevesScenarioOptions {
     readonly offers: readonly ("hacking" | "field" | "security")[];
   }[];
   /** Spending pause. Via the real planner when `viaMain`; injected into status.json otherwise. */
-  readonly savingFor?: { readonly name: string; readonly price: number } | null;
+  readonly savingFor?: SavingFor;
   /** Same sourcing rule as `savingFor`. */
   readonly repFactions?: readonly SleevesRepFaction[];
   readonly playerFaction?: string | null;
@@ -90,7 +109,7 @@ export interface SleevesScenarioOptions {
     readonly atEvaluation: number;
     readonly contractCounts?: Readonly<Record<"Tracking" | "Bounty Hunter" | "Retirement", number>>;
     readonly repFactions?: readonly SleevesRepFaction[];
-    readonly savingFor?: { readonly name: string; readonly price: number } | null;
+    readonly savingFor?: SavingFor;
     readonly playerFaction?: string | null;
   }[];
   /** `mutate.setResetInfo` with prestige at this time. */
@@ -152,10 +171,29 @@ export interface SleevesScenarioResult {
     | undefined;
   /** Live TaskKey per sleeve after each evaluation. */
   readonly tasksByEvaluation: readonly (readonly TaskKey[])[];
+  /** Player money at the end of each evaluation (same indices as `tasksByEvaluation`). */
+  readonly moneyByEvaluation: readonly number[];
 }
 
 const RUN_EVAL_SEC = 60;
 const MS_PER_SECOND = 1000;
+const RUN_ID = "sleeves-scenario";
+/** `viaMain` home size when the test does not pin `homeFreeRam` (GB). */
+const DEFAULT_HOME_RAM = N.sleevesScenarioHomeRam;
+/**
+ * Static RAM of the bundled worker as `getScriptRam` reports it for the fake
+ * (spec § 3.1 estimate; the launcher only compares it with free home RAM).
+ */
+const SLEEVES_WORKER_RAM = N.sleevesWorkerRam;
+/**
+ * `viaMain`: `augmentations.keepReserve`, so no configured augmentation is ever
+ * affordable to main. A requested `savingFor` is then the planner's honest
+ * "afford X at P" (the needMoney branch), and main never spends the wallet the
+ * sleeves read.
+ */
+const MAIN_KEEP_RESERVE = N.sleevesScenarioKeepReserve;
+/** Price of a rep-goal augmentation; it is never bought (keepReserve above). */
+const REP_AUG_PRICE = 1;
 
 /** `ns.sleeve` task setters (and travel) the driver records as writes. */
 const WRITE_CALLS: ReadonlySet<string> = new Set([
@@ -224,79 +262,244 @@ function parseJson<T>(fake: FakeNsHandle, path: string): T | undefined {
   }
 }
 
-/**
- * Drive the production worker loop (`runSleevesWorker` → `runSleevesOnce`)
- * over the fail-loud fake for `options.evaluations` evaluations, 60 s apart on
- * the fake clock. Coordination (`savingFor`, `repFactions`, `playerFaction`) is
- * injected into `/data/status.json`, fresh before every evaluation.
- */
-export async function runSleevesScenario(
-  options: SleevesScenarioOptions,
-): Promise<SleevesScenarioResult> {
-  if (options.viaMain === true) {
-    throw new Error("runSleevesScenario: viaMain is not implemented until S5");
-  }
-  const fixture = withSleeveWorld(loadBn1Fixture("fresh"), fixtureWorld(options));
-  const fake = createFakeNs({ fixture });
-  fake.mutate.setMoney(options.money);
-  const preset = applyPreset(fixture.config, "balanced") as Config;
-  const config: Config = {
-    ...preset,
-    sleeves: deepMerge(preset.sleeves, options.config ?? {}),
-  };
-  fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+/** The coordination inputs the scenario asks for at one evaluation. */
+interface WorldInputs {
+  readonly repFactions: readonly SleevesRepFaction[];
+  readonly savingFor: SavingFor;
+  readonly playerFaction: string | null;
+  /** Whether the test pinned `playerFaction` for this evaluation (viaMain validates it). */
+  readonly playerFactionPinned: boolean;
+}
 
+/**
+ * The requested coordination inputs per evaluation, after `worldChanges`
+ * (a change keeps every field it does not name).
+ */
+function inputsByEvaluation(options: SleevesScenarioOptions, count: number): WorldInputs[] {
+  const out: WorldInputs[] = [];
+  let current: WorldInputs = {
+    repFactions: options.repFactions ?? [],
+    savingFor: options.savingFor ?? null,
+    playerFaction: options.playerFaction ?? null,
+    playerFactionPinned: options.playerFaction !== undefined,
+  };
+  for (let index = 0; index < count; index += 1) {
+    let pinned = index === 0 ? current.playerFactionPinned : false;
+    for (const change of options.worldChanges ?? []) {
+      if (change.atEvaluation !== index) continue;
+      const next: Writable<WorldInputs> = { ...current };
+      if (change.repFactions !== undefined) next.repFactions = change.repFactions;
+      if ("savingFor" in change) next.savingFor = change.savingFor ?? null;
+      if ("playerFaction" in change) {
+        next.playerFaction = change.playerFaction ?? null;
+        pinned = true;
+      }
+      current = next;
+    }
+    current = { ...current, playerFactionPinned: pinned };
+    out.push(current);
+  }
+  return out;
+}
+
+/**
+ * `viaMain` planner world: the factions, catalogue and config priorities that
+ * make the real planner (`planProgression` → `decide`) and `buildCoordination`
+ * produce the requested `repFactions`, `savingFor` and `playerFaction`, plus
+ * the per-evaluation fake mutations that move between them.
+ *
+ * - A rep entry with an augmentation: its faction sells that augmentation at
+ *   `targetRep`; the faction's reputation is set to `currentRep` while the
+ *   entry is listed. When it leaves the list the goal is met and the
+ *   augmentation counts as owned (installed), so it never becomes a purchase.
+ * - A rep entry without an augmentation: `factions.repTargets[faction]`; when
+ *   it leaves the list the reputation is raised to the target.
+ * - `savingFor`: a dedicated seller faction (rep requirement 0) that is a
+ *   member only while the saving is requested. The augmentation leads the
+ *   priority and `keepReserve` makes it unaffordable: "afford X at P". H3
+ *   sets `savingFor` only while money < price, so at such an evaluation a
+ *   wallet at or above the price is lowered to price − 1 (`money` is the
+ *   starting wallet).
+ * - Faction priority is the order of first appearance, so the planner's queue
+ *   order is the list order. A requested state outside this model throws.
+ */
+interface PlannerWorld {
+  readonly factions: FixtureFaction[];
+  readonly augmentations: FixtureAugmentation[];
+  readonly augmentationPriority: string[];
+  readonly factionPriority: string[];
+  readonly repTargets: Record<string, number>;
+  readonly apply: (fake: FakeNsHandle, index: number) => void;
+}
+
+const sellerFaction = (augmentation: string): string => `Seller of ${augmentation}`;
+
+function plannerWorld(
+  options: SleevesScenarioOptions,
+  inputs: readonly WorldInputs[],
+): PlannerWorld {
+  const fail = (index: number, why: string): never => {
+    throw new Error(`runSleevesScenario viaMain: evaluation ${index}: ${why}`);
+  };
+  // Rep goals by faction, in order of first appearance.
+  const goals = new Map<string, { augmentation: string | null; targetRep: number }>();
+  const firstSeen = new Map<string, number>();
+  const savings = new Map<string, number>();
+  inputs.forEach((input, index) => {
+    for (const entry of input.repFactions) {
+      const known = goals.get(entry.faction);
+      if (known === undefined) {
+        goals.set(entry.faction, { augmentation: entry.augmentation, targetRep: entry.targetRep });
+        firstSeen.set(entry.faction, index);
+      } else if (known.augmentation !== entry.augmentation || known.targetRep !== entry.targetRep) {
+        fail(index, `rep goal of ${entry.faction} changed; one goal per faction is supported`);
+      }
+      if (entry.currentRep >= entry.targetRep) {
+        fail(index, `${entry.faction} is listed with its goal already met`);
+      }
+    }
+    if (input.savingFor !== null) {
+      const price = savings.get(input.savingFor.name);
+      if (price !== undefined && price !== input.savingFor.price) {
+        fail(index, `price of ${input.savingFor.name} changed`);
+      }
+      savings.set(input.savingFor.name, input.savingFor.price);
+    }
+  });
+  const factionPriority = [...goals.keys()];
+
+  // Every goal is listed from evaluation 0 and, once met, never returns.
+  for (const [faction, first] of firstSeen) {
+    if (first > 0) {
+      fail(first, `${faction} first appears after evaluation 0; goals cannot be added mid-run`);
+    }
+    let met = false;
+    inputs.forEach((input, index) => {
+      const isListed = input.repFactions.some((entry) => entry.faction === faction);
+      if (met && isListed) fail(index, `${faction} returns after its goal was met`);
+      met ||= !isListed;
+    });
+  }
+  inputs.forEach((input, index) => {
+    const listed = new Set(input.repFactions.map((entry) => entry.faction));
+    const order = input.repFactions.map((entry) => entry.faction);
+    const expected = factionPriority.filter((faction) => listed.has(faction));
+    if (order.join("\u0000") !== expected.join("\u0000")) {
+      fail(
+        index,
+        `repFactions order ${order.join(",")} is not planner order ${expected.join(",")}`,
+      );
+    }
+    // The planner's head: with nothing to save for, the first unmet augmentation
+    // goal is worked by the player (rep phase); with only config targets, the
+    // first by priority. Saving puts the plan in its money phase (no work).
+    const head = input.repFactions[0];
+    if (input.savingFor === null && head !== undefined && head.augmentation === null) {
+      if (input.repFactions.some((entry) => entry.augmentation !== null)) {
+        fail(index, "an augmentation goal ranks before a config target; list it first");
+      }
+    }
+    const player = input.savingFor === null && head !== undefined ? head.faction : null;
+    if (input.playerFactionPinned && input.playerFaction !== player) {
+      fail(
+        index,
+        `playerFaction ${String(input.playerFaction)} cannot come from the planner (it works ${String(player)})`,
+      );
+    }
+  });
+
+  const sleeveFactions = new Map((options.factions ?? []).map((f) => [f.name, f]));
+  const initial = new Map((inputs[0]?.repFactions ?? []).map((e) => [e.faction, e.currentRep]));
+  const factions: FixtureFaction[] = [];
+  const augmentations: FixtureAugmentation[] = [];
+  const repTargets: Record<string, number> = {};
+  const repAugmentations: string[] = [];
+  for (const name of new Set([...sleeveFactions.keys(), ...goals.keys()])) {
+    const goal = goals.get(name);
+    const sells: string[] = [];
+    if (goal?.augmentation != null) {
+      sells.push(goal.augmentation);
+      repAugmentations.push(goal.augmentation);
+      augmentations.push({
+        name: goal.augmentation,
+        price: REP_AUG_PRICE,
+        repReq: goal.targetRep,
+        prereqs: [],
+      });
+    } else if (goal !== undefined) {
+      repTargets[name] = goal.targetRep;
+    }
+    factions.push({
+      name,
+      rep: initial.get(name) ?? 0,
+      favor: 0,
+      invited: sleeveFactions.get(name)?.member ?? true,
+      augmentations: sells,
+    });
+  }
+  for (const [name, price] of savings) {
+    factions.push({
+      name: sellerFaction(name),
+      rep: 0,
+      favor: 0,
+      invited: false,
+      augmentations: [name],
+    });
+    augmentations.push({ name, price, repReq: 0, prereqs: [] });
+  }
+
+  const installed = new Set<string>();
+  const apply = (fake: FakeNsHandle, index: number): void => {
+    const input = inputs[index];
+    if (input === undefined) return;
+    const listed = new Map(input.repFactions.map((entry) => [entry.faction, entry]));
+    for (const [faction, goal] of goals) {
+      const entry = listed.get(faction);
+      if (entry !== undefined) {
+        fake.mutate.setFaction(faction, { rep: entry.currentRep });
+      } else if (goal.augmentation === null) {
+        // The goal was met since it was last listed.
+        fake.mutate.setFaction(faction, { rep: goal.targetRep });
+      } else if (!installed.has(goal.augmentation)) {
+        installed.add(goal.augmentation);
+        fake.mutate.setInstalled([goal.augmentation]);
+      }
+    }
+    for (const name of savings.keys()) {
+      const active = input.savingFor?.name === name;
+      fake.mutate.setFaction(sellerFaction(name), { invited: active, member: active });
+    }
+    // The planner saves only while the wallet is below the price (H3,
+    // `decide.ts` `unaffordableAugmentation`): a requested saving lowers the
+    // wallet to just below it.
+    if (input.savingFor !== null && fake.ns.getPlayer().money >= input.savingFor.price) {
+      fake.mutate.setMoney(Math.max(0, input.savingFor.price - 1));
+    }
+  };
+
+  return {
+    factions,
+    augmentations,
+    augmentationPriority: [...savings.keys(), ...repAugmentations],
+    factionPriority,
+    repTargets,
+    apply,
+  };
+}
+
+/** Wrap `fake.ns` so every sleeve write and purchase, and every exec, is recorded. */
+function createRecorder(fake: FakeNsHandle) {
   const start = fake.clock.now();
   const atSec = (): number => (fake.clock.now() - start) / MS_PER_SECOND;
   const money = (): number => fake.ns.getPlayer().money;
-  let evaluation = 0;
   const writes: Writable<SleevesScenarioResult["writes"][number]>[] = [];
   const purchases: Writable<SleevesScenarioResult["purchases"][number]>[] = [];
   const moneyTrace: number[] = [];
+  const execCalls: Writable<SleevesScenarioResult["execCalls"][number]>[] = [];
   const tasksByEvaluation: TaskKey[][] = [];
+  const moneyByEvaluation: number[] = [];
   const statusByEvaluation: SleevesStatus[] = [];
-
-  // World inputs the driver changes over time.
-  let repFactions: readonly SleevesRepFaction[] = options.repFactions ?? [];
-  let savingFor = options.savingFor ?? null;
-  let playerFaction = options.playerFaction ?? null;
-  const pendingActions = [...(options.playerActions ?? [])].sort((a, b) => a.atSec - b.atSec);
-  let resetPending = options.resetAtSec !== undefined;
-
-  const prepare = (index: number): void => {
-    const t = index * RUN_EVAL_SEC;
-    for (const change of options.worldChanges ?? []) {
-      if (change.atEvaluation !== index) continue;
-      if (change.contractCounts !== undefined) {
-        fake.mutate.setSleeveWorld({ contractCounts: { ...change.contractCounts } });
-      }
-      if (change.repFactions !== undefined) repFactions = change.repFactions;
-      if ("savingFor" in change) savingFor = change.savingFor ?? null;
-      if ("playerFaction" in change) playerFaction = change.playerFaction ?? null;
-    }
-    while (pendingActions.length > 0 && (pendingActions[0]?.atSec ?? Infinity) <= t) {
-      const action = pendingActions.shift();
-      if (action !== undefined) fake.mutate.setSleeveTask(action.sleeve, action.task);
-    }
-    if (resetPending && (options.resetAtSec ?? Infinity) <= t) {
-      resetPending = false;
-      fake.mutate.setResetInfo({ lastAugReset: fake.clock.now(), prestige: true });
-    }
-    const now = fake.clock.now();
-    fake.fs.seed(
-      STATUS_PATH,
-      JSON.stringify({
-        updatedAt: now,
-        coordination: { at: now, savingFor, repFactions, playerFaction },
-      }),
-    );
-  };
-  const capture = (): void => {
-    tasksByEvaluation.push(fake.inspect().sleeves.sleeves.map((s) => s.task));
-    const file = parseJson<{ status: SleevesStatus }>(fake, SLEEVES_PATH);
-    if (file !== undefined) statusByEvaluation.push(file.status);
-    moneyTrace.push(money());
-  };
+  const counter = { evaluation: 0 };
 
   const rawSleeve = fake.ns.sleeve as unknown as Record<string, unknown>;
   const sleeve = new Proxy(rawSleeve, {
@@ -312,6 +515,7 @@ export async function runSleevesScenario(
       }
       return (...args: unknown[]): unknown => {
         const before = money();
+        const evaluation = counter.evaluation;
         let result: unknown;
         try {
           result = (member as (...a: unknown[]) => unknown).apply(target, args);
@@ -369,21 +573,126 @@ export async function runSleevesScenario(
       };
     },
   });
-  const ns = new Proxy(fake.ns as unknown as SleeveWorkerPort, {
+  // One proxy serves both main (`NsPort`) and the worker (`SleeveWorkerPort`).
+  const ns = new Proxy(fake.ns as unknown as NsPort & SleeveWorkerPort, {
     get(target, prop, receiver) {
       if (prop === "sleeve") {
         return sleeve;
       }
+      if (prop === "exec") {
+        return (script: string, host: string, threads?: number, ...args: unknown[]): number => {
+          execCalls.push({ script, host, threads: threads ?? 1 });
+          return target.exec(script, host, threads, ...args);
+        };
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+  /** Record the end of one worker evaluation. */
+  const capture = (): void => {
+    tasksByEvaluation.push(fake.inspect().sleeves.sleeves.map((s) => s.task));
+    moneyByEvaluation.push(money());
+    const file = parseJson<{ status: SleevesStatus }>(fake, SLEEVES_PATH);
+    if (file !== undefined) statusByEvaluation.push(file.status);
+    moneyTrace.push(money());
+  };
+  const result = (): SleevesScenarioResult => {
+    const sleevesFile = parseJson<{ state: unknown; status: SleevesStatus }>(fake, SLEEVES_PATH);
+    return {
+      writes,
+      purchases,
+      moneyTrace,
+      sleeveCalls: fake.counters.sleeveCalls,
+      factionWorkThrows: fake.counters.factionWorkThrows,
+      execCalls,
+      printLogs: fake.inspect().printLogs,
+      sleevesFile:
+        sleevesFile === undefined
+          ? undefined
+          : { state: sleevesFile.state, status: sleevesFile.status },
+      statusByEvaluation,
+      statusFile: parseJson(fake, STATUS_PATH),
+      tasksByEvaluation,
+      moneyByEvaluation,
+    };
+  };
+  return { ns, counter, capture, result };
+}
+
+/** Player actions and the prestige reset that fall due by evaluation `index`. */
+function createTimeline(options: SleevesScenarioOptions, fake: FakeNsHandle) {
+  const pendingActions = [...(options.playerActions ?? [])].sort((a, b) => a.atSec - b.atSec);
+  let resetPending = options.resetAtSec !== undefined;
+  return (index: number): void => {
+    const t = index * RUN_EVAL_SEC;
+    for (const change of options.worldChanges ?? []) {
+      if (change.atEvaluation === index && change.contractCounts !== undefined) {
+        fake.mutate.setSleeveWorld({ contractCounts: { ...change.contractCounts } });
+      }
+    }
+    while (pendingActions.length > 0 && (pendingActions[0]?.atSec ?? Infinity) <= t) {
+      const action = pendingActions.shift();
+      if (action !== undefined) fake.mutate.setSleeveTask(action.sleeve, action.task);
+    }
+    if (resetPending && (options.resetAtSec ?? Infinity) <= t) {
+      resetPending = false;
+      fake.mutate.setResetInfo({ lastAugReset: fake.clock.now(), prestige: true });
+    }
+  };
+}
+
+function scenarioConfig(base: Config, overlay: SleevesConfigOverlay | undefined): Config {
+  const preset = applyPreset(base, "balanced") as Config;
+  return { ...preset, sleeves: deepMerge(preset.sleeves, overlay ?? {}) };
+}
+
+/**
+ * Worker mode: drive the production worker loop (`runSleevesWorker` →
+ * `runSleevesOnce`) for `options.evaluations` evaluations, 60 s apart on the
+ * fake clock. Coordination (`savingFor`, `repFactions`, `playerFaction`) is
+ * injected into `/data/status.json`, fresh before every evaluation.
+ */
+async function runWorkerMode(options: SleevesScenarioOptions): Promise<SleevesScenarioResult> {
+  const fixture = withSleeveWorld(loadBn1Fixture("fresh"), fixtureWorld(options));
+  const fake = createFakeNs({ fixture });
+  fake.mutate.setMoney(options.money);
+  const config = scenarioConfig(fixture.config, options.config);
+  fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+
+  const recorder = createRecorder(fake);
+  const timeline = createTimeline(options, fake);
+  const inputs = inputsByEvaluation(options, Math.max(options.evaluations, 1));
+
+  const prepare = (index: number): void => {
+    timeline(index);
+    const input = inputs[Math.min(index, inputs.length - 1)];
+    const now = fake.clock.now();
+    fake.fs.seed(
+      STATUS_PATH,
+      JSON.stringify({
+        updatedAt: now,
+        coordination: {
+          at: now,
+          savingFor: input?.savingFor ?? null,
+          repFactions: input?.repFactions ?? [],
+          playerFaction: input?.playerFaction ?? null,
+        },
+      }),
+    );
+  };
+
+  const ns = new Proxy(recorder.ns as SleeveWorkerPort, {
+    get(target, prop, receiver) {
       if (prop === "sleep") {
         // The worker sleeping between evaluations is game time passing.
         return async (ms: number): Promise<void> => {
-          capture();
-          evaluation += 1;
+          recorder.capture();
+          recorder.counter.evaluation += 1;
           await fake.clock.advance(ms);
           if (options.processModel === true) {
             fake.advanceSleeves(Math.round(ms / MS_PER_SECOND));
           }
-          prepare(evaluation);
+          prepare(recorder.counter.evaluation);
         };
       }
       return Reflect.get(target, prop, receiver);
@@ -393,24 +702,118 @@ export async function runSleevesScenario(
   if (options.evaluations > 0) {
     prepare(0);
     await runSleevesWorker(ns, { maxCycles: options.evaluations, now: () => fake.clock.now() });
-    capture();
+    recorder.capture();
+  }
+  return recorder.result();
+}
+
+/**
+ * `viaMain`: one `runOrchestrator` tick per evaluation (launch, real planner,
+ * `status.coordination`), then the worker evaluation via `runSleevesOnce` at
+ * the same instant, reading the coordination main just wrote. `mainTicks`
+ * extends the run with main-only ticks.
+ */
+async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScenarioResult> {
+  const evaluations = options.evaluations;
+  const ticks = Math.max(evaluations, options.mainTicks ?? 0);
+  const inputs = inputsByEvaluation(options, Math.max(evaluations, 1));
+  const planner = plannerWorld(options, inputs);
+  const base = loadBn1Fixture("sf4");
+  const sleeveAccess = options.bitNode === 10 || (options.sourceFile10 ?? 0) > 0;
+  const quiet: Bn1Fixture = {
+    // A quiet world for main: no servers to root or buy, a home of exactly
+    // `homeFreeRam` GB, and the planner factions and catalogue above.
+    ...base,
+    servers: [],
+    home: { ...base.home, neighbors: [], maxRam: options.homeFreeRam ?? DEFAULT_HOME_RAM },
+    player: { ...base.player, money: options.money },
+    factions: planner.factions,
+    augmentations: planner.augmentations,
+  };
+  // Without SF10 and outside BN10 the save has no sleeve world at all.
+  const fixture =
+    sleeveAccess || options.sleeves.length > 0
+      ? withSleeveWorld(quiet, fixtureWorld(options))
+      : quiet;
+  const fake = createFakeNs({
+    fixture,
+    scriptRam: { [SLEEVES_WORKER_SCRIPT]: SLEEVES_WORKER_RAM },
+  });
+  // The game has the bundled worker on home after a push.
+  fake.fs.seed(SLEEVES_WORKER_SCRIPT, "// bundled sleeves worker");
+  for (const faction of options.factions ?? []) {
+    if (faction.member) fake.mutate.setFaction(faction.name, { invited: true, member: true });
   }
 
-  const sleevesFile = parseJson<{ state: unknown; status: SleevesStatus }>(fake, SLEEVES_PATH);
-  return {
-    writes,
-    purchases,
-    moneyTrace,
-    sleeveCalls: fake.counters.sleeveCalls,
-    factionWorkThrows: fake.counters.factionWorkThrows,
-    execCalls: [],
-    printLogs: fake.inspect().printLogs,
-    sleevesFile:
-      sleevesFile === undefined
-        ? undefined
-        : { state: sleevesFile.state, status: sleevesFile.status },
-    statusByEvaluation,
-    statusFile: parseJson(fake, STATUS_PATH),
-    tasksByEvaluation,
+  const scenario = scenarioConfig(fixture.config, options.config);
+  const config: Config = {
+    ...scenario,
+    // Only sleeves are under test: no contracts worker, no stock or hacknet spending.
+    contracts: { ...scenario.contracts, enabled: false },
+    stocks: { ...scenario.stocks, enabled: false },
+    hacknet: { ...scenario.hacknet, enabled: false },
+    augmentations: {
+      ...scenario.augmentations,
+      priority: planner.augmentationPriority,
+      keepReserve: MAIN_KEEP_RESERVE,
+    },
+    factions: {
+      ...scenario.factions,
+      priority: planner.factionPriority,
+      repTargets: planner.repTargets,
+    },
   };
+  fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+
+  const recorder = createRecorder(fake);
+  const timeline = createTimeline(options, fake);
+  const prepare = (index: number): void => {
+    timeline(index);
+    if (index < evaluations) planner.apply(fake, index);
+  };
+
+  let state: SleevesState | undefined;
+  let printedWarnings: string | undefined;
+  let tick = 0;
+  prepare(0);
+  await runOrchestrator({
+    ns: recorder.ns,
+    config,
+    runId: RUN_ID,
+    now: () => fake.clock.now(),
+    maxTicks: ticks,
+    tickDelayMs: RUN_EVAL_SEC * MS_PER_SECOND,
+    executor: createActionExecutor(recorder.ns, { config }),
+    // Called after every tick: the worker evaluates against the status main
+    // just wrote, then game time passes until the next tick.
+    sleep: async (ms: number): Promise<void> => {
+      if (tick < evaluations) {
+        const cycle = runSleevesOnce(recorder.ns, config, fake.clock.now(), {
+          ...(state === undefined ? {} : { state }),
+          ...(printedWarnings === undefined ? {} : { printedWarnings }),
+        });
+        state = cycle.state;
+        printedWarnings = cycle.printedWarnings;
+        recorder.capture();
+        recorder.counter.evaluation += 1;
+      }
+      tick += 1;
+      await fake.clock.advance(ms);
+      if (options.processModel === true && sleeveAccess) {
+        fake.advanceSleeves(Math.round(ms / MS_PER_SECOND));
+      }
+      prepare(tick);
+    },
+  });
+  return recorder.result();
+}
+
+/**
+ * Run one sleeves scenario: the worker loop alone (default) or main and the
+ * worker together (`viaMain`). See the file header for both contracts.
+ */
+export async function runSleevesScenario(
+  options: SleevesScenarioOptions,
+): Promise<SleevesScenarioResult> {
+  return options.viaMain === true ? runViaMain(options) : runWorkerMode(options);
 }

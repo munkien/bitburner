@@ -486,6 +486,7 @@
               "$ref": "#/definitions/sleevesPhases"
             },
             {
+              "type": "object",
               "required": [
                 "order",
                 "shockThreshold",
@@ -498,12 +499,15 @@
               ],
               "properties": {
                 "sync": {
+                  "type": "object",
                   "required": ["enabled", "target"]
                 },
                 "faction": {
+                  "type": "object",
                   "required": ["enabled", "maxSleeves", "maxSleevesOnPlayerFaction"]
                 },
                 "bladeburner": {
+                  "type": "object",
                   "required": [
                     "enabled",
                     "maxSleeves",
@@ -513,12 +517,15 @@
                   ]
                 },
                 "crime": {
+                  "type": "object",
                   "required": ["karmaGoal"]
                 },
                 "gym": {
+                  "type": "object",
                   "required": ["enabled", "location", "minCrimeSuccess", "maxStatLevel"]
                 },
                 "travel": {
+                  "type": "object",
                   "required": ["enabled"]
                 }
               }
@@ -531,6 +538,7 @@
               "$ref": "#/definitions/sleevesAugs"
             },
             {
+              "type": "object",
               "required": ["enabled"]
             }
           ]
@@ -541,6 +549,7 @@
               "$ref": "#/definitions/sleevesCovenant"
             },
             {
+              "type": "object",
               "required": ["enabled", "buySleeves", "memoryFloor", "memoryCap"]
             }
           ]
