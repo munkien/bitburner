@@ -1,0 +1,14 @@
+{"check": "sleeves acceptance file", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/sleeves.test.ts", "exit_code": 0, "output_excerpt": "Test Files 1 passed (1) Tests 38 passed (38) @22d4532", "recorded_by": "sleeve_manual_coexistence_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "lists sleeves/worker.ts (98364 bytes); exit 0 at HEAD 22d4532", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4); Tests 67 passed (67) at HEAD 22d4532", "recorded_by": "test_critic"}
+{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files 7 passed (7); Tests 15 passed (15)","recorded_by":"sleeve_spend_guard_critic"}
+{"check":"acceptance","command":"npm run test:acceptance","exit_code":0,"output_excerpt":"Test Files 4 passed (4); Tests 67 passed (67)","recorded_by":"sleeve_spend_guard_critic"}
+{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files 5 passed (5); Tests 21 passed (21); Duration 39.94s","recorded_by":"sleeve_spend_guard_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean at 22d4532", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean at 22d4532", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "prettier clean at 22d4532", "recorded_by": "code_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "exit 0 at 22d4532", "recorded_by": "code_critic"}
+{"check": "unit+integration", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 106 passed (106) Tests 1453 passed (1453)", "recorded_by": "code_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Tests 15 passed (15)", "recorded_by": "code_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Tests 21 passed (21) Duration 40.20s", "recorded_by": "code_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4) Tests 67 passed (67)", "recorded_by": "code_critic"}

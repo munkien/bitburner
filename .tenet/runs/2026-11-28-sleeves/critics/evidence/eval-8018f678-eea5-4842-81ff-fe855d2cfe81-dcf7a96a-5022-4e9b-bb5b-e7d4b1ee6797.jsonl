@@ -1,0 +1,8 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
+{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 98 passed (98) Tests 1363 passed (1363)", "recorded_by": "code_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files 7 passed (7) Tests 14 passed (14)", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
+{"check": "sleeves acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts tests/acceptance/sleeves.test.ts", "exit_code": 1, "output_excerpt": "Tests 5 failed | 33 passed (38); failures = Scenario 2 (4) + Scenario 6 (1), viaMain (S5)", "recorded_by": "code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit  ", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": " Test Files  98 passed (98)       Tests  1363 passed (1363) ", "recorded_by": "sleeve_fake_fidelity_critic"}

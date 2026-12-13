@@ -31,7 +31,7 @@
     {
       "id": "stocks-risk",
       "builtin": false,
-      "enabled": false,
+      "enabled": true,
       "stage": "stocks_risk_critic",
       "job_type": "critic_eval",
       "prompt_file": ".tenet/critics/stocks-risk.md",
@@ -41,59 +41,12 @@
     {
       "id": "market-fidelity",
       "builtin": false,
-      "enabled": false,
+      "enabled": true,
       "stage": "market_fidelity_critic",
       "job_type": "critic_eval",
       "prompt_file": ".tenet/critics/market-fidelity.md",
       "full_context": true,
       "parallel_safe": true
-    },
-    {
-      "id": "sleeve-spend-guard",
-      "builtin": false,
-      "enabled": true,
-      "stage": "sleeve_spend_guard_critic",
-      "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-28-sleeves/critics/sleeve-spend-guard.md",
-      "full_context": true,
-      "parallel_safe": false,
-      "applicable_jobs": [
-        "S1",
-        "S2",
-        "S3",
-        "S5"
-      ]
-    },
-    {
-      "id": "sleeve-manual-coexistence",
-      "builtin": false,
-      "enabled": true,
-      "stage": "sleeve_manual_coexistence_critic",
-      "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-28-sleeves/critics/sleeve-manual-coexistence.md",
-      "full_context": true,
-      "parallel_safe": false,
-      "applicable_jobs": [
-        "S2",
-        "S3",
-        "S5"
-      ]
-    },
-    {
-      "id": "sleeve-fake-fidelity",
-      "builtin": false,
-      "enabled": true,
-      "stage": "sleeve_fake_fidelity_critic",
-      "job_type": "critic_eval",
-      "prompt_file": ".tenet/runs/2026-11-28-sleeves/critics/sleeve-fake-fidelity.md",
-      "full_context": true,
-      "parallel_safe": false,
-      "applicable_jobs": [
-        "S1",
-        "S3",
-        "S4",
-        "S5"
-      ]
     }
   ]
 }

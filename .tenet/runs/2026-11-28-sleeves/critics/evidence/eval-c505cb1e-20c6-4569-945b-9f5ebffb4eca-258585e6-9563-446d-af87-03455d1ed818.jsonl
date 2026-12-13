@@ -1,0 +1,16 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": " > bitburner4@0.0.0 typecheck > tsc -b --noEmit  ", "recorded_by": "test_critic"}
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "      Tests  1457 passed (1457)    Start at  09:55:46    Duration  62.96s (tests 51%, import 30%, transform 17%, worker 1%)  ", "recorded_by": "test_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "      Tests  15 passed (15)    Start at  09:56:49    Duration  1.54s (tests 52%, import 33%, transform 15%, worker 1%)  ", "recorded_by": "test_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "      Tests  21 passed (21)    Start at  09:56:51    Duration  44.01s (tests 98%, import 2%, transform 1%)  ", "recorded_by": "test_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "      Tests  67 passed (67)    Start at  09:57:36    Duration  105.75s (tests 99%, import 1%)  ", "recorded_by": "test_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint .  (node:231478) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time (Use `node --trace-warnings ...` to show where the warning was created) ", "recorded_by": "test_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "> prettier --check .  Checking formatting... All matched files use Prettier code style! ", "recorded_by": "test_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "  sleeves/worker.ts (98364 bytes)   data/config.json (3235 bytes) push: dry run - 7 bundles, 366944 bytes (would write game-upload) push: RAM reminder - the entrypoints bundle the whole decision stack; expect ~40-60 GB free on home for one thread. ", "recorded_by": "test_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
+{"check": "unit+all", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 107 passed (107) Tests 1457 passed (1457)", "recorded_by": "code_critic"}
+{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files 7 passed (7) Tests 15 passed (15)", "recorded_by": "code_critic"}
+{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 5 passed (5) Tests 21 passed (21) Duration 44.06s", "recorded_by": "code_critic"}
+{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4) Tests 67 passed (67)", "recorded_by": "code_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint . (only Node ExperimentalWarning)", "recorded_by": "code_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
+{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "sleeves/worker.ts (98364 bytes) ... push: dry run - 7 bundles, 366944 bytes", "recorded_by": "code_critic"}

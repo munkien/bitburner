@@ -1,0 +1,13 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at 851fc63", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint . (no errors) at 851fc63", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style! at 851fc63", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "unit+all", "command": "npm test", "exit_code": 0, "output_excerpt": "Tests  1129 passed (1129) at 851fc63", "recorded_by": "sleeve_spend_guard_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no errors)","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint clean","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"code_critic"}
+{"check":"unit+all","command":"npm test","exit_code":0,"output_excerpt":"Test Files 84 passed (84) Tests 1129 passed (1129)","recorded_by":"code_critic"}
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no errors)", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint . (clean)", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 84 passed (84) Tests 1129 passed (1129)", "recorded_by": "sleeve_fake_fidelity_critic"}
+{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 1, "output_excerpt": "Test Files 1 failed | 3 passed (4); Tests 38 failed | 29 passed (67); sleeves.test.ts red (runSleevesScenario: not implemented until S3/S5)", "recorded_by": "sleeve_fake_fidelity_critic"}

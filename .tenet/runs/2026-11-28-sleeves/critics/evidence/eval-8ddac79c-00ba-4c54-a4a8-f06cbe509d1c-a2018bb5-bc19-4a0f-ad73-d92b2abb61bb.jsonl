@@ -1,0 +1,8 @@
+{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) at d6e0990", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "unit+all", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 88 passed (88) Tests 1243 passed (1243) at d6e0990", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean at d6e0990", "recorded_by": "sleeve_spend_guard_critic"}
+{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style! at d6e0990", "recorded_by": "sleeve_spend_guard_critic"}
+{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no errors) at d6e0990","recorded_by":"code_critic"}
+{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint clean at d6e0990","recorded_by":"code_critic"}
+{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style! at d6e0990","recorded_by":"code_critic"}
+{"check":"unit+all","command":"npm test","exit_code":0,"output_excerpt":"Test Files 88 passed (88) Tests 1243 passed (1243) at d6e0990","recorded_by":"code_critic"}

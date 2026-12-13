@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-11-28T12:58:30.224Z
+Updated: 2026-12-13T09:00:05.702Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -9,6 +9,7 @@ Updated: 2026-11-28T12:58:30.224Z
 - [-] Mock-NS harness and fake Remote API (F1) — 16m 32s !! cancelled by user
 - [-] Mock-NS harness and fake Remote API (F1) — 6m 42s !! cancelled by user
 - [x] Mock-NS harness and fake Remote API (F1) — 16s
+- [x] Final integration: all gates + full acceptance (F1) — 4m 3s
 - [!] Harness eval fixes (F1b) — 36s !! claude exited with code 143
 - [!] Harness eval fixes (clean) (F1c) — 3s !! claude exited with code 1
 - [!] Harness eval fixes (opencode) (F1d) — 3s !! claude exited with code 1
@@ -32,18 +33,24 @@ Updated: 2026-11-28T12:58:30.224Z
 - [x] Contracts runtime: worker, launch, scan, state file, push entry (H5) — 9m 49s
 - [x] Final integration: all gates + full acceptance (H6) — 6m 6s
 - [x] Integration checkpoint: Hacknet (I1) — 2m 38s
+- [x] Integration checkpoint: sleeves worker + main (I1) — 2m 38s
 - [x] Bridge mirror watcher wiring (O1) — 6m 46s
 - [x] Stocks decision observability (O2) — 4m 18s
 - [x] Ops fixes verification (O3) — 3m 11s
 - [-] Automatic supervisor bootstrap for bridge restarts (R1) !! cancelled by user
 - [x] Strengthen restart/install/resource-safety acceptance tests (R2) — 1m 50s
 - [x] Stocks config schema (S1) — 1m 28s
+- [x] Foundations: sleeves config, NsPort.getResetInfo, types + GAME_CONSTANTS, fake sleeve world, pins (S1) — 7m 2s
 - [x] Stock port and fake market (S2) — 2m 46s
+- [x] Pure core: crime formulas, taskKey, resolveSleevesConfig, coordination, decideSleeves (S2) — 9m 19s
 - [x] Fake market refusal fidelity (S2b) — 1m 35s
 - [x] Access ladder (S3) — 4m 21s
+- [x] Worker runtime: observe, execute, state, status, run, worker, scenario driver (worker mode), property test (S3) — 4m 14s
 - [-] Observe and allocate (S4) !! cancelled by user
 - [x] Observe and allocate (S4) — 5m 19s
+- [x] Main integration: launcher, act/loop/status wiring, push entry, RAM boundary (S4) — 2m 39s
 - [x] Exits and risk brakes (S5) — 2m 14s
+- [x] Final assembly: viaMain driver, 24 h sim, end-to-end integration, acceptance green (S5) — 4m 45s
 - [x] Shorts and order-book fallbacks (S6) — 5m 39s
 - [x] Auto-tune persistence (S7) — 1m 8s
 - [-] Orchestrator integration (S8) !! cancelled by user
@@ -374,3 +381,99 @@ ERROR
 - [x] contract_oracle_critic for 70524802 — 4m 18s
 - [x] code_critic for 18a1806a — 4m 58s
 - [x] test_critic for 18a1806a — 4m 41s
+- [x] fix-zero-cost-spend-always-allowed — 12m 38s
+- [x] code_critic for def050eb — 4m 36s
+- [x] test_critic for def050eb — 33s
+- [x] stocks_risk_critic for def050eb — 44s
+- [x] market_fidelity_critic for def050eb — 25s
+- [x] code_critic for fb8b48b0 — 8m 10s
+- [x] test_critic for fb8b48b0 — 54s
+- [x] sleeve_spend_guard_critic for fb8b48b0 — 1m 24s
+- [x] sleeve_fake_fidelity_critic for fb8b48b0 — 4m 43s
+- [x] code_critic for fb8b48b0 — 3m 57s
+- [x] test_critic for fb8b48b0 — 1m 4s
+- [x] sleeve_spend_guard_critic for fb8b48b0 — 2m 19s
+- [x] sleeve_fake_fidelity_critic for fb8b48b0 — 5m 2s
+- [x] code_critic for 8ddac79c — 3m 9s
+- [x] test_critic for 8ddac79c — 2m 3s
+- [x] sleeve_spend_guard_critic for 8ddac79c — 3m 17s
+- [x] sleeve_manual_coexistence_critic for 8ddac79c — 2m 36s
+- [!] code_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] test_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] sleeve_spend_guard_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] sleeve_manual_coexistence_critic for 8ddac79c — 8s !! claude exited with code 1
+- [x] code_critic for 8018f678 — 1m 37s
+- [x] test_critic for 8018f678 — 1m 47s
+- [x] sleeve_spend_guard_critic for 8018f678 — 2m 27s
+- [x] sleeve_manual_coexistence_critic for 8018f678 — 2m 19s
+- [x] sleeve_fake_fidelity_critic for 8018f678 — 2m 7s
+- [x] code_critic for 4d7fd9fc — 54s
+- [x] test_critic for 4d7fd9fc — 55s
+- [x] sleeve_fake_fidelity_critic for 4d7fd9fc — 1m 22s
+- [x] code_critic for 8018f678 — 2m 10s
+- [x] test_critic for 8018f678 — 3m 3s
+- [x] sleeve_spend_guard_critic for 8018f678 — 2m 25s
+- [x] sleeve_manual_coexistence_critic for 8018f678 — 2m 11s
+- [x] sleeve_fake_fidelity_critic for 8018f678 — 1m 41s
+- [x] code_critic for 4d7fd9fc — 1m 56s
+- [x] test_critic for 4d7fd9fc — 1m 14s
+- [x] sleeve_fake_fidelity_critic for 4d7fd9fc — 1m 57s
+- [x] code_critic for 8018f678 — 3m 34s
+- [x] test_critic for 8018f678 — 1m 53s
+- [x] sleeve_spend_guard_critic for 8018f678 — 3m 26s
+- [x] sleeve_manual_coexistence_critic for 8018f678 — 1m 27s
+- [x] sleeve_fake_fidelity_critic for 8018f678 — 34s
+- [x] code_critic for 4d7fd9fc — 1m 50s
+- [x] test_critic for 4d7fd9fc — 1m 53s
+- [x] sleeve_fake_fidelity_critic for 4d7fd9fc — 1m 51s
+- [x] code_critic for 8018f678 — 1m 46s
+- [x] test_critic for 8018f678 — 1m 41s
+- [x] sleeve_spend_guard_critic for 8018f678 — 40s
+- [x] sleeve_manual_coexistence_critic for 8018f678 — 24s
+- [x] sleeve_fake_fidelity_critic for 8018f678 — 1m 34s
+- [x] code_critic for 8018f678 — 2m 47s
+- [x] test_critic for 8018f678 — 36s
+- [x] sleeve_spend_guard_critic for 8018f678 — 39s
+- [x] sleeve_manual_coexistence_critic for 8018f678 — 2m 32s
+- [x] sleeve_fake_fidelity_critic for 8018f678 — 49s
+- [x] code_critic for 4e2d3fde — 3m 38s
+- [x] test_critic for 4e2d3fde — 2m 29s
+- [x] code_critic for 95608fdd — 2m 42s
+- [x] test_critic for 95608fdd — 2m 2s
+- [x] sleeve_spend_guard_critic for 95608fdd — 47s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 1m 17s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 1m 33s
+- [x] code_critic for 95608fdd — 4m 31s
+- [x] test_critic for 95608fdd — 3m 7s
+- [x] sleeve_spend_guard_critic for 95608fdd — 58s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 2m 1s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 4m 23s
+- [x] code_critic for 95608fdd — 4m 31s
+- [x] test_critic for 95608fdd — 2m 42s
+- [x] sleeve_spend_guard_critic for 95608fdd — 1m 4s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 1m 0s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 2m 28s
+- [x] code_critic for 95608fdd — 3m 41s
+- [x] test_critic for 95608fdd — 2m 5s
+- [x] sleeve_spend_guard_critic for 95608fdd — 2m 35s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 42s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 55s
+- [x] code_critic for 95608fdd — 1m 18s
+- [x] test_critic for 95608fdd — 3m 31s
+- [x] sleeve_spend_guard_critic for 95608fdd — 1m 40s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 2m 30s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 40s
+- [x] code_critic for 95608fdd — 4m 8s
+- [x] test_critic for 95608fdd — 2m 18s
+- [x] sleeve_spend_guard_critic for 95608fdd — 1m 50s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 1m 50s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 35s
+- [x] code_critic for 95608fdd — 3m 58s
+- [x] test_critic for 95608fdd — 2m 49s
+- [x] sleeve_spend_guard_critic for 95608fdd — 25s
+- [x] sleeve_manual_coexistence_critic for 95608fdd — 32s
+- [x] sleeve_fake_fidelity_critic for 95608fdd — 51s
+- [~] code_critic for c505cb1e — 4m 43s
+- [x] test_critic for c505cb1e — 4m 18s
+- [x] code_critic for c505cb1e — 4m 33s
+- [x] test_critic for c505cb1e — 4m 40s

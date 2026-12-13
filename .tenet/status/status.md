@@ -1,14 +1,18 @@
 # Tenet Status
 
-Updated: 2026-11-28T12:58:30.224Z
+Updated: 2026-12-13T09:00:05.702Z
 
 | Metric | Count |
 |--------|-------|
-| Completed | 347 / 368 |
-| Running | 0 |
+| Completed | 445 / 471 |
+| Running | 1 |
 | Pending | 0 |
-| Failed | 12 |
+| Failed | 16 |
 | Blocked | 0 |
+
+## Currently Running
+
+- [~] code_critic for c505cb1e — 4m 43s
 
 ## Failed
 
@@ -28,3 +32,7 @@ ERROR
 - [!] code_critic for 5939c085 — 24m 59s !! opencode exited with code 1
 - [!] code_critic for 1cd81c90 — 4m 6s !! opencode exited with code 1
 - [!] suite_invariants_critic for 1cd81c90 — 4m 7s !! opencode exited with code 1
+- [!] code_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] test_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] sleeve_spend_guard_critic for 8ddac79c — 7s !! claude exited with code 1
+- [!] sleeve_manual_coexistence_critic for 8ddac79c — 8s !! claude exited with code 1

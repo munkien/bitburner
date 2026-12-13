@@ -256,8 +256,8 @@ ensureSleevesWorker(ns, startupConfig: Config): SleevesLaunchResult  // { state:
 |---|---|
 | S1 | `packages/config-schema/**`, `packages/suite/src/config/**`, `config.json`, `orchestrator/ns.ts`, `testing/{fakeNs,fixtures}.ts`, `sleeves/types.ts`, `simulation/runSleevesScenario.ts` (type moves only), the C1, safety and coverage test files. `tests/acceptance/sleeves.test.ts` is read-only for every job except a documented, spec-backed correction. |
 | S2 | `sleeves/{crime,tasks,config,coordination,strategy}.ts` + their unit tests |
-| S3 | `sleeves/{observe,execute,state,status,run,worker,index}.ts`, `simulation/runSleevesScenario.ts`, prop and integration tests for the worker; `testing/fakeNs.ts` only for a documented fake defect |
-| S4 | `sleeves/launch.ts`, `orchestrator/{act,loop,types}.ts`, `tools/push.mjs`, launch, act and RAM-boundary tests |
+| S3 | `sleeves/{observe,execute,state,status,run,worker,index}.ts`, `simulation/runSleevesScenario.ts`, prop and integration tests for the worker; `testing/fakeNs.ts` only for a documented fake defect; **ratified 2026-12-13:** additive optional `gangReadError` observation field in `sleeves/types.ts` (S1-owned, additive, no contract break) |
+| S4 | `sleeves/launch.ts`, `orchestrator/{act,loop,types}.ts`, `tools/push.mjs`, launch, act and RAM-boundary tests; **ratified 2026-12-13:** `packages/suite/src/config/load.ts` (the keyed `phases.bladeburner` helper in S4 commit `3b38216` is required for A7/SC9 and is a behaviour-preserving ownership transfer from S1) |
 | S5 | `simulation/runSleevesScenario.ts` (viaMain), `tests/sim/sleeves.sim.test.ts`, integration tests, acceptance-driven fixes in run scope |
 
 ## Critic applicability
