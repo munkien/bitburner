@@ -1,6 +1,6 @@
 # Job Queue
 
-Updated: 2026-12-13T09:00:05.702Z
+Updated: 2026-12-13T09:03:23.025Z
 
 - [!] Repo skeleton and config schema (F0) — 952m 40s !! opencode exited with code 1
 - [x] Repo skeleton and config schema (F0) — 20m 41s !! cancelled by user
@@ -473,7 +473,7 @@ ERROR
 - [x] sleeve_spend_guard_critic for 95608fdd — 25s
 - [x] sleeve_manual_coexistence_critic for 95608fdd — 32s
 - [x] sleeve_fake_fidelity_critic for 95608fdd — 51s
-- [~] code_critic for c505cb1e — 4m 43s
+- [x] code_critic for c505cb1e — 8m 0s
 - [x] test_critic for c505cb1e — 4m 18s
 - [x] code_critic for c505cb1e — 4m 33s
 - [x] test_critic for c505cb1e — 4m 40s

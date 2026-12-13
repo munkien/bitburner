@@ -1,18 +1,14 @@
 # Tenet Status
 
-Updated: 2026-12-13T09:00:05.702Z
+Updated: 2026-12-13T09:03:23.025Z
 
 | Metric | Count |
 |--------|-------|
-| Completed | 445 / 471 |
-| Running | 1 |
+| Completed | 446 / 471 |
+| Running | 0 |
 | Pending | 0 |
 | Failed | 16 |
 | Blocked | 0 |
-
-## Currently Running
-
-- [~] code_critic for c505cb1e — 4m 43s
 
 ## Failed
 
