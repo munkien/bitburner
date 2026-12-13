@@ -95,6 +95,12 @@ export interface SleeveExecution {
   readonly assignments: readonly SleeveAssignment[];
   /** The pause in force for spending: the live re-read's if it ran, else the plan's. */
   readonly paused: { readonly reason: string } | null;
+  /**
+   * The coordination snapshot `paused` was derived from. Status builds its
+   * `coordination` block from this, so `paused`, `pauseReason` and
+   * `coordination` always describe the same read (spec § 7.10).
+   */
+  readonly coordination: SleevesCoordination | null;
   /** Why positive-cost spending stopped this evaluation, if it did. */
   readonly spendStop: string | null;
 }
@@ -185,16 +191,29 @@ export function executeSleeves(
   let spendStop: string | null = null;
   let purchasesStopped: string | null = null;
   let pause: string | null | undefined;
+  /**
+   * The one coordination snapshot `pause` was derived from (single source of
+   * truth for status): the evaluation-start read until the live re-read runs,
+   * then the re-read's — unless the re-read found no pause and the plan's
+   * (evaluation-start) pause still applies, which keeps the start snapshot.
+   */
+  let pauseCoordination: SleevesCoordination | null = context.coordination;
 
   const pauseReason = (): string | null => {
     if (pause === undefined) {
       const fresh = context.rereadCoordination();
-      pause =
-        fresh.coordination === null
-          ? `paused: coordination unavailable (${fresh.why ?? "no coordination"})`
-          : fresh.coordination.savingFor !== null
-            ? `paused: saving for ${fresh.coordination.savingFor.name} at ${fmt(fresh.coordination.savingFor.price)}`
-            : (decision.paused?.reason ?? null);
+      if (fresh.coordination === null) {
+        pause = `paused: coordination unavailable (${fresh.why ?? "no coordination"})`;
+        pauseCoordination = null;
+      } else if (fresh.coordination.savingFor !== null) {
+        pause = `paused: saving for ${fresh.coordination.savingFor.name} at ${fmt(fresh.coordination.savingFor.price)}`;
+        pauseCoordination = fresh.coordination;
+      } else if (decision.paused !== null) {
+        pause = decision.paused.reason;
+      } else {
+        pause = null;
+        pauseCoordination = fresh.coordination;
+      }
     }
     return pause;
   };
@@ -569,6 +588,7 @@ export function executeSleeves(
     gymReservations,
     assignments: [...byIndex.values()].sort((x, y) => x.sleeve - y.sleeve),
     paused: typeof pause === "string" ? { reason: pause } : decision.paused,
+    coordination: pauseCoordination,
     spendStop: purchasesStopped ?? spendStop,
   };
 }

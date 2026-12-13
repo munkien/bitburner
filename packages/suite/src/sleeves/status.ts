@@ -18,8 +18,8 @@ export interface SleevesStatusInput {
   readonly evalIntervalSec: number;
   readonly obs: SleeveObservationAvailable;
   readonly decision: SleeveDecision;
+  /** Also the source of `coordination`: the snapshot backing `paused` (spec § 7.10). */
   readonly execution: SleeveExecution;
-  readonly coordination: SleevesCoordination | null;
   readonly configWarnings: readonly string[];
   readonly lastError: string | null;
 }
@@ -79,7 +79,7 @@ export function sleevesStatusSummary(input: SleevesStatusInput): SleevesStatus {
       ok: p.ok,
     })),
     configWarnings: [...input.configWarnings],
-    coordination: coordinationStatus(input.coordination, now),
+    coordination: coordinationStatus(execution.coordination, now),
     lastError: input.lastError,
   };
 }

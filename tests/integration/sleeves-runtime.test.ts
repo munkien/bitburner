@@ -551,3 +551,121 @@ describe("Spec § 7.9/§ 7.10: the persisted status matches what was executed", 
     expect(prints(h).at(-1)).toMatch(/^sleeves: decision sleeves=1 writes=1 buys=0 paused=yes /);
   });
 });
+
+describe("Spec § 7.10: paused, pauseReason and coordination come from one coordination snapshot", () => {
+  /**
+   * A fresh sleeve (stats 1) plans the Powerhouse gym, so the executor makes
+   * its one coordination re-read before admitting the reservation. `change`
+   * rewrites `/data/status.json` between the evaluation-start read (1st) and
+   * that re-read (2nd); the persisted status must describe the re-read.
+   */
+  function rereadRun(change: (h: SleeveHarness, now: number) => void): {
+    readonly h: SleeveHarness;
+    readonly reads: number;
+    readonly status: {
+      paused: boolean;
+      pauseReason: string | null;
+      coordination: {
+        fresh: boolean;
+        ageSec: number | null;
+        savingFor: string | null;
+        repFactions: string[];
+        playerFaction: string | null;
+      };
+    };
+  } {
+    const h = sleeveHarness(
+      { bitNode: 10, sourceFile10: 0, sleeves: [{ shock: 0, sync: 100 }] },
+      1e9,
+    );
+    const now = h.fake.clock.now();
+    seedCoordination(h.fake, { at: now });
+    let reads = 0;
+    const ns = new Proxy(h.ns, {
+      get(target, prop, receiver) {
+        if (prop === "read") {
+          return (path: string): string => {
+            if (path === "/data/status.json" && ++reads === 2) change(h, now);
+            return target.read(path);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    runSleevesOnce(ns, sleevesConfig(), now);
+    const file = JSON.parse(h.fake.fs.read("/data/sleeves.json")) as {
+      status: ReturnType<typeof rereadRun>["status"];
+    };
+    return { h, reads, status: file.status };
+  }
+
+  it("savingFor set between the start read and the re-read: coordination.savingFor names the paused-for aug", () => {
+    const r = rereadRun((h, now) =>
+      seedCoordination(h.fake, { at: now, savingFor: { name: "NeuroFlux", price: 5e9 } }),
+    );
+    expect(r.reads).toBe(2);
+    expect(r.status.paused).toBe(true);
+    expect(r.status.pauseReason).toBe("paused: saving for NeuroFlux at 5e9");
+    // Before the fix this was savingFor: null with fresh: true (the start read).
+    expect(r.status.coordination).toEqual({
+      fresh: true,
+      ageSec: 0,
+      savingFor: "NeuroFlux",
+      repFactions: [],
+      playerFaction: null,
+    });
+  });
+
+  it("coordination goes stale before the re-read: paused 'coordination unavailable' and coordination.fresh false", () => {
+    const r = rereadRun((h, now) => seedCoordination(h.fake, { at: now - 600_000 }));
+    expect(r.reads).toBe(2);
+    expect(r.status.paused).toBe(true);
+    expect(r.status.pauseReason).toMatch(/^paused: coordination unavailable \(/);
+    expect(r.status.coordination).toEqual({
+      fresh: false,
+      ageSec: null,
+      savingFor: null,
+      repFactions: [],
+      playerFaction: null,
+    });
+  });
+
+  it("re-read not paused but changed: not paused, and coordination is the re-read's (repFactions, playerFaction)", () => {
+    const r = rereadRun((h, now) =>
+      seedCoordination(h.fake, {
+        at: now,
+        repFactions: [{ faction: "NiteSec", targetRep: 1e4, currentRep: 0, augmentation: null }],
+        playerFaction: "NiteSec",
+      }),
+    );
+    expect(r.reads).toBe(2);
+    expect(r.status.paused).toBe(false);
+    expect(r.status.pauseReason).toBeNull();
+    expect(r.status.coordination).toEqual({
+      fresh: true,
+      ageSec: 0,
+      savingFor: null,
+      repFactions: ["NiteSec"],
+      playerFaction: "NiteSec",
+    });
+  });
+
+  it("no re-read (nothing to spend): coordination is the evaluation-start read, matching its pause", () => {
+    const h = sleeveHarness({ bitNode: 10, sourceFile10: 0, sleeves: [{ ...READY }] }, 1e9);
+    const now = h.fake.clock.now();
+    seedCoordination(h.fake, { at: now - 30_000, savingFor: { name: "QLink", price: 2e10 } });
+    runSleevesOnce(h.ns, sleevesConfig(), now);
+    const file = JSON.parse(h.fake.fs.read("/data/sleeves.json")) as {
+      status: ReturnType<typeof rereadRun>["status"];
+    };
+    expect(file.status.paused).toBe(true);
+    expect(file.status.pauseReason).toBe("paused: saving for QLink at 2e10");
+    expect(file.status.coordination).toEqual({
+      fresh: true,
+      ageSec: 30,
+      savingFor: "QLink",
+      repFactions: [],
+      playerFaction: null,
+    });
+  });
+});

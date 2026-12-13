@@ -204,7 +204,6 @@ export function runSleevesOnce(
       obs,
       decision: { ...decision, configWarnings: warnings },
       execution,
-      coordination: read.coordination,
       configWarnings: allWarnings,
       lastError: null,
     });

@@ -15,6 +15,7 @@ import type {
   SleeveObservationAvailable,
   SleevePurchase,
   SleevesConfigOverlay,
+  SleeveWorkerPort,
 } from "../../packages/suite/src/sleeves/types.ts";
 import type {
   FixtureSleeve,
@@ -37,7 +38,11 @@ interface Setup {
   execute(
     purchases: readonly SleevePurchase[],
     assignments?: readonly SleeveAssignment[],
-    options?: { paused?: boolean; obs?: Partial<SleeveObservationAvailable> },
+    options?: {
+      paused?: boolean;
+      obs?: Partial<SleeveObservationAvailable>;
+      ns?: SleeveWorkerPort;
+    },
   ): ReturnType<typeof executeSleeves>;
 }
 
@@ -76,7 +81,7 @@ function setup(
           reason: "test",
           events: [],
         },
-        h.ns,
+        options.ns ?? h.ns,
         config,
         {
           obs: { ...obs, ...options.obs },
@@ -580,6 +585,44 @@ describe("executeSleeves: cumulative reserve headroom across admissions (Iron La
     expect(augBuys(s.h)).toEqual(["A"]);
     expect(s.h.money() - RESERVATION).toBe(1.1e7 - 800_000 - RESERVATION);
     expect(s.h.money() - RESERVATION).toBeGreaterThanOrEqual(1e7);
+  });
+
+  it("starting-money headroom (obs.money − charged − uncharged) binds when live money lags a charge", () => {
+    // Observed $1.2e7, reserve $1e7. maxSpendShare 2 is out of schema bounds,
+    // so the cap (2 × 2e6 = 4e6) does not bind here: only the starting-money
+    // term can stop the second buy. getPlayer() keeps reporting $1.2e7 after
+    // the first charge (a stale live read). A: 1.2e7 − 1.5e6 = 1.05e7 ≥ 1e7,
+    // bought. B by live money alone: 1.2e7 − 1e6 ≥ 1e7; by starting money:
+    // 1.2e7 − 1.5e6 − 1e6 = 9.5e6 < 1e7 → refused.
+    const s = setup(
+      [
+        { shock: 0, purchasableAugs: [{ name: "A", cost: 1.5e6 }] },
+        { shock: 0, purchasableAugs: [{ name: "B", cost: 1e6 }] },
+      ],
+      1.2e7,
+      { maxSpendShare: 2 },
+    );
+    const real = s.h.ns;
+    const stale = new Proxy(real, {
+      get(target, prop, receiver) {
+        if (prop === "getPlayer") {
+          return () => ({ ...target.getPlayer(), money: 1.2e7 });
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const result = s.execute(
+      [
+        { kind: "aug", sleeve: 0, aug: "A", cost: 1.5e6 },
+        { kind: "aug", sleeve: 1, aug: "B", cost: 1e6 },
+      ],
+      [],
+      { ns: stale },
+    );
+    expect(augBuys(s.h)).toEqual(["A"]);
+    expect(result.budget.spent).toBe(1.5e6);
+    expect(s.h.money()).toBe(1.05e7);
+    expect(s.lines.some((l) => l.includes('aug "B"') && l.includes("not bought"))).toBe(true);
   });
 
   it("a $0 aug is still bought after the gyms used up the headroom (zero-cost rule)", () => {
