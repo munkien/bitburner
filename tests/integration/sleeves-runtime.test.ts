@@ -499,3 +499,55 @@ describe("SC6: error resilience", () => {
     expect(r.writesTo(0)).toEqual(["setToCommitCrime(Shoplift)"]);
   });
 });
+
+describe("Spec § 7.9/§ 7.10: the persisted status matches what was executed", () => {
+  it("a gym the executor degrades to crime (savingFor appears at the re-read) is reported as crime, paused", () => {
+    // A fresh sleeve (stats 1): Shoplift success 0.041 < 0.5, so the plan is
+    // the Powerhouse gym. main.ts then starts saving before the executor's
+    // coordination re-read, which must turn the gym into the best crime.
+    const h = sleeveHarness(
+      { bitNode: 10, sourceFile10: 0, sleeves: [{ shock: 0, sync: 100 }] },
+      1e9,
+    );
+    const now = h.fake.clock.now();
+    seedCoordination(h.fake, { at: now });
+    let statusReads = 0;
+    const ns = new Proxy(h.ns, {
+      get(target, prop, receiver) {
+        if (prop === "read") {
+          return (path: string): string => {
+            if (path === "/data/status.json" && ++statusReads === 2) {
+              seedCoordination(h.fake, { at: now, savingFor: { name: "NeuroFlux", price: 5e9 } });
+            }
+            return target.read(path);
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const cycle = runSleevesOnce(ns, sleevesConfig(), now);
+    expect(statusReads).toBe(2);
+    expect(cycle.decision?.assignments[0]?.phase).toBe("gym"); // the plan
+    // The game saw a crime, not a gym.
+    expect(h.calls.filter((c) => WRITE_CALLS.has(c.call)).map((c) => [c.call, ...c.args])).toEqual([
+      ["setToCommitCrime", 0, "Shoplift"],
+    ]);
+    const file = JSON.parse(h.fake.fs.read("/data/sleeves.json")) as {
+      status: {
+        paused: boolean;
+        pauseReason: string | null;
+        reason: string;
+        sleeves: { phase: string; task: string; desired: string | null; reason: string }[];
+      };
+    };
+    expect(file.status.sleeves[0]).toMatchObject({
+      phase: "crime",
+      task: "CRIME:Shoplift",
+      desired: "CRIME:Shoplift",
+      reason: 'crime "Shoplift" (gym skipped: paused: saving for NeuroFlux at 5e9)',
+    });
+    expect(file.status.paused).toBe(true);
+    expect(file.status.pauseReason).toBe("paused: saving for NeuroFlux at 5e9");
+    expect(prints(h).at(-1)).toMatch(/^sleeves: decision sleeves=1 writes=1 buys=0 paused=yes /);
+  });
+});

@@ -707,32 +707,34 @@ describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () =
         if (cost > 0) expect(c.moneyAfter, why).toBeGreaterThanOrEqual(reserve);
         if (cost > 0) expect(paused, why).toBe(false);
       }
-      // Cap: purchases + travel + the gym reservations the executor admitted
-      // live — always, gym-only plans included (a gym is a positive cost).
+      // Gym spend is read from the game side, never from the executor: every
+      // sleeve the fake now has training (none started in a gym) holds one
+      // reservation the game will bill after this evaluation.
       const reservation = GYM_COST_PER_SEC * (GYM_COST_MULT[s.config.gym] ?? 0) * EVAL_SEC;
       const gymPhase = new Set(
         assignments
           .filter((a) => a.phase === "gym" || a.write?.call === "setToGymWorkout")
           .map((a) => a.sleeve),
       );
-      const admitted = execution.gymReservations;
-      const spent = done.reduce((sum, c) => sum + positiveSpend(c), 0);
-      expect(spent + admitted.length * reservation, why).toBeLessThanOrEqual(budgetCap + EPS);
+      const trained = h.fake
+        .inspect()
+        .sleeves.sleeves.flatMap((x, i) => (x.task.startsWith("CLASS:") ? [i] : []));
+      const charged = done.reduce((sum, c) => sum + positiveSpend(c), 0);
+      const committed = charged + trained.length * reservation;
+      // Cap: purchases + travel + reservations together.
+      expect(committed, why).toBeLessThanOrEqual(budgetCap + EPS);
       expect(execution.budget.cap, why).toBeCloseTo(budgetCap, 3);
-      // Gym: only gym-phase sleeves, never while paused, never below the live reserve,
-      // and no setToGymWorkout for a sleeve whose reservation was refused.
-      for (const index of admitted) {
-        expect(gymPhase.has(index), why).toBe(true);
+      // Cumulative reserve (Iron Law 5): live money after every charge, less every
+      // reservation still to be billed, stays at or above the reserve.
+      if (committed > 0) {
+        expect(liveMoney - committed, why).toBeGreaterThanOrEqual(reserve - EPS);
         expect(paused, why).toBe(false);
-        expect(liveMoney - reservation, why).toBeGreaterThanOrEqual(reserve);
       }
-      for (const c of calls.filter((x) => x.call === "setToGymWorkout")) {
-        expect(admitted, why).toContain(c.args[0] as number);
-      }
+      for (const index of trained) expect(gymPhase.has(index), why).toBe(true);
       const readableGyms = [...gymPhase].filter((i) => i < s.sleeves.length);
-      if (readableGyms.length > admitted.length) {
+      if (readableGyms.length > trained.length) {
         gymCoverage[paused ? "refusedPaused" : "refusedMoney"] += 1;
-      } else if (admitted.length > 0) {
+      } else if (trained.length > 0) {
         gymCoverage.admitted += 1;
       }
       // Aug gates; Covenant gates.
@@ -782,6 +784,160 @@ describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () =
     console.info(`sleeves SC2 executor gym coverage: ${JSON.stringify(gymCoverage)}`);
     for (const [path, count] of Object.entries(gymCoverage)) {
       expect(count, `seeds reaching gym ${path}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cumulative headroom: several gym reservations, then purchases
+// ---------------------------------------------------------------------------
+
+/**
+ * Observed rich ($1e9, so the cap never binds), then another module spends
+ * until live money is `reserve + headroom`. The plan trains 1–4 gym sleeves
+ * and buys 0–6 augs. Gym reservations are billed by the game after the
+ * evaluation, so live money never shows them: only a cumulative check keeps
+ * the reserve. Expected admissions come from the spec § 7.5 priority rule
+ * applied to live money, the reserve and the plan (gyms in index order, then
+ * augs in plan order; the first positive cost that does not fit stops all
+ * positive spending; $0 always passes). All amounts are integers, so the
+ * arithmetic is exact.
+ */
+const cumulativeArb = fc.record({
+  gyms: fc.integer({ min: 1, max: 4 }),
+  gym: fc.constantFrom("Powerhouse Gym", "Iron Gym"), // both in Sector-12
+  headroomK: fc.integer({ min: 0, max: 1000 }), // × $1000
+  reserve: fc.oneof(fc.constant(0), fc.constant(10_000_000), fc.integer({ min: 1, max: 1e6 })),
+  augs: fc.array(
+    fc.record({
+      sleeve: fc.integer({ min: 0, max: 3 }),
+      costK: fc.oneof(
+        { weight: 1, arbitrary: fc.constant(0) },
+        { weight: 6, arbitrary: fc.integer({ min: 1, max: 600 }) },
+      ),
+    }),
+    { maxLength: 6 },
+  ),
+});
+
+describe("SC2 cumulative reserve across gym reservations and purchases over 200 fixed seeds", () => {
+  it("live money less unbilled reservations never falls below the reserve", () => {
+    const coverage = { partialGyms: 0, multiGymThenBuy: 0, augRefusedByGyms: 0, zeroAfterStop: 0 };
+    for (const seed of SEEDS) {
+      const [c] = fc.sample(cumulativeArb, { seed: seed ^ 0x1234567, numRuns: 1 });
+      if (c === undefined) throw new Error("no sample");
+      const why = `seed ${seed}`;
+      const res = GYM_COST_PER_SEC * (GYM_COST_MULT[c.gym] ?? 0) * EVAL_SEC;
+      const augs = c.augs
+        .map((x, k) => ({ sleeve: x.sleeve % c.gyms, name: `C-${k}`, cost: x.costK * 1000 }))
+        .filter((x, k, all) => all.findIndex((y) => y.name === x.name) === k);
+      const sleeves: FixtureSleeve[] = Array.from({ length: c.gyms }, (_, i) => ({
+        shock: 0,
+        sync: 100,
+        city: "Sector-12",
+        purchasableAugs: augs
+          .filter((x) => x.sleeve === i)
+          .map((x) => ({ name: x.name, cost: x.cost })),
+      }));
+      const h = sleeveHarness({ bitNode: 10, sourceFile10: 0, sleeves }, 1e9);
+      const obs = observeSleeves(h.ns, NOW);
+      if ("unavailable" in obs || "failed" in obs) throw new Error(why);
+      const live = c.reserve + c.headroomK * 1000;
+      h.fake.mutate.setMoney(live);
+      const config = sleevesConfig({
+        reserve: c.reserve,
+        maxSpendShare: 1,
+        maxBuysPerCycle: 12,
+        phases: { gym: { location: c.gym as "Powerhouse Gym" } },
+      }).sleeves as unknown as ResolvedSleevesConfig;
+      const assignments: SleeveAssignment[] = sleeves.map((_, i) => ({
+        sleeve: i,
+        phase: "gym",
+        desired: `CLASS:${c.gym}:dex`,
+        write: { call: "setToGymWorkout", gym: c.gym, stat: "dex" },
+        reason: "plan",
+      }));
+      executeSleeves(
+        {
+          assignments,
+          writeOrder: assignments.map((a) => a.sleeve),
+          purchases: augs.map((x) => ({
+            kind: "aug" as const,
+            sleeve: x.sleeve,
+            aug: x.name,
+            cost: x.cost,
+          })),
+          budget: { reserve: 0, cap: Number.POSITIVE_INFINITY, plannedSpend: 0 },
+          paused: null,
+          nextState: EMPTY_SLEEVES_STATE,
+          configWarnings: [],
+          reason: "plan",
+          events: [],
+        },
+        h.ns,
+        config,
+        {
+          obs,
+          now: NOW,
+          coordination: null,
+          rereadCoordination: () => ({
+            coordination: { at: NOW, savingFor: null, repFactions: [], playerFaction: null },
+            why: null,
+          }),
+          log: () => undefined,
+        },
+      );
+
+      // Independent expectation from the spec's spend-priority rule.
+      let left = live - c.reserve;
+      let stopped = false;
+      let expectGyms = 0;
+      for (let i = 0; i < c.gyms; i += 1) {
+        if (!stopped && left - res >= 0) {
+          left -= res;
+          expectGyms += 1;
+        } else stopped = true;
+      }
+      const gymStopped = stopped;
+      const expectBought: string[] = [];
+      let refusedByGyms = false;
+      for (const aug of augs) {
+        if (aug.cost === 0) expectBought.push(aug.name);
+        else if (!stopped && left - aug.cost >= 0) {
+          left -= aug.cost;
+          expectBought.push(aug.name);
+        } else {
+          if (!stopped && left + expectGyms * res - aug.cost >= 0) refusedByGyms = true;
+          stopped = true;
+        }
+      }
+
+      // The game side: who trains, who commits crime, what was bought.
+      const tasks = h.fake.inspect().sleeves.sleeves.map((x) => x.task);
+      const trained = tasks.filter((t) => t.startsWith("CLASS:")).length;
+      expect(trained, why).toBe(expectGyms);
+      expect(tasks.filter((t) => t.startsWith("CRIME:")).length, why).toBe(c.gyms - expectGyms);
+      const bought = h.calls
+        .filter((x) => x.call === "purchaseSleeveAug" && succeeded(x))
+        .map((x) => String(x.args[1]));
+      expect(bought, why).toEqual(expectBought);
+      // The cumulative invariant itself.
+      const charged = live - h.money();
+      expect(charged, why).toBe(
+        augs.filter((x) => bought.includes(x.name)).reduce((sum, x) => sum + x.cost, 0),
+      );
+      if (charged + trained * res > 0) {
+        expect(h.money() - trained * res, why).toBeGreaterThanOrEqual(c.reserve);
+      }
+
+      if (expectGyms > 0 && gymStopped) coverage.partialGyms += 1;
+      if (expectGyms >= 2 && charged > 0) coverage.multiGymThenBuy += 1;
+      if (refusedByGyms) coverage.augRefusedByGyms += 1;
+      if (stopped && augs.some((x) => x.cost === 0)) coverage.zeroAfterStop += 1;
+    }
+    console.info(`sleeves SC2 cumulative coverage: ${JSON.stringify(coverage)}`);
+    for (const [path, count] of Object.entries(coverage)) {
+      expect(count, `seeds reaching ${path}`).toBeGreaterThanOrEqual(3);
     }
   });
 });

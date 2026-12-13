@@ -536,3 +536,102 @@ describe("executeSleeves: write guards", () => {
     );
   });
 });
+
+describe("executeSleeves: cumulative reserve headroom across admissions (Iron Law 5)", () => {
+  // Observed at $1e9 (cap = 0.1 × (1e9 − 1e7) = 9.9e7, never binding here);
+  // another module then spends, so live money is just above the $1e7 reserve.
+  // Gym reservations are not charged by the game during the evaluation, so
+  // live money alone never shows them: headroom must be cumulative.
+  const fresh = (augCost: number): FixtureSleeve[] => [
+    { shock: 0, purchasableAugs: [{ name: "A", cost: augCost }] },
+    { shock: 0 },
+  ];
+
+  it("live 1.02e7: two $144k gyms + a $100k aug (388k) never all pass a 200k headroom", () => {
+    const s = setup(fresh(100_000), 1e9);
+    s.h.fake.mutate.setMoney(1.02e7);
+    const result = s.execute(
+      [{ kind: "aug", sleeve: 0, aug: "A", cost: 100_000 }],
+      [gymWrite(0), gymWrite(1)],
+    );
+    // Gym 0: 1.02e7 − 144k = 1.0056e7 ≥ 1e7. Gym 1: 1.0056e7 − 144k < 1e7 → crime.
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([[0, "Powerhouse Gym", "dex"]]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[1, "Shoplift"]]);
+    // Aug: 1.0056e7 − 100k < 1e7 → not bought (the old per-item check bought it).
+    expect(augBuys(s.h)).toEqual([]);
+    expect(result.budget.spent).toBe(RESERVATION);
+    expect(s.h.money() - RESERVATION).toBeGreaterThanOrEqual(1e7);
+  });
+
+  it("live 1.1e7: a $144k gym then a $900k aug would end at 9.956e6 < reserve, so the aug is refused", () => {
+    const s = setup(fresh(900_000), 1e9);
+    s.h.fake.mutate.setMoney(1.1e7);
+    s.execute([{ kind: "aug", sleeve: 0, aug: "A", cost: 900_000 }], [gymWrite(1)]);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([[1, "Powerhouse Gym", "dex"]]);
+    expect(augBuys(s.h)).toEqual([]);
+    expect(s.h.money()).toBe(1.1e7);
+  });
+
+  it("live 1.1e7: a $144k gym then an $800k aug fits (1.0056e7 left) and both go through", () => {
+    const s = setup(fresh(800_000), 1e9);
+    s.h.fake.mutate.setMoney(1.1e7);
+    s.execute([{ kind: "aug", sleeve: 0, aug: "A", cost: 800_000 }], [gymWrite(1)]);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([[1, "Powerhouse Gym", "dex"]]);
+    expect(augBuys(s.h)).toEqual(["A"]);
+    expect(s.h.money() - RESERVATION).toBe(1.1e7 - 800_000 - RESERVATION);
+    expect(s.h.money() - RESERVATION).toBeGreaterThanOrEqual(1e7);
+  });
+
+  it("a $0 aug is still bought after the gyms used up the headroom (zero-cost rule)", () => {
+    const s = setup(fresh(0), 1e9);
+    s.h.fake.mutate.setMoney(1.02e7);
+    s.execute([{ kind: "aug", sleeve: 0, aug: "A", cost: 0 }], [gymWrite(0), gymWrite(1)]);
+    expect(augBuys(s.h)).toEqual(["A"]);
+  });
+});
+
+describe("executeSleeves: the result carries the assignments as executed", () => {
+  it("a refused gym reservation reports the sleeve as crime, with the live pause", () => {
+    const s = setup([{ shock: 0 }], 2e7);
+    const result = s.execute([], [gymWrite(0)], { paused: true });
+    expect(result.assignments).toEqual([
+      expect.objectContaining({
+        sleeve: 0,
+        phase: "crime",
+        desired: "CRIME:Shoplift",
+        reason: expect.stringContaining("gym skipped: paused: coordination unavailable"),
+      }),
+    ]);
+    expect(result.paused?.reason).toMatch(/^paused: coordination unavailable/);
+    expect(result.liveTasks[0]).toBe("CRIME:Shoplift");
+  });
+
+  it("a refused travel (paused at the re-read) commits the best crime instead, as the single write", () => {
+    const s = setup([{ shock: 0, city: "Aevum" }], 2e7);
+    const result = s.execute(
+      [],
+      [
+        {
+          sleeve: 0,
+          phase: "travel",
+          desired: "CLASS:Powerhouse Gym:dex",
+          write: { call: "travel", city: "Sector-12" },
+          reason: "test",
+        },
+      ],
+      { paused: true },
+    );
+    expect(callsOf(s.h, "travel")).toEqual([]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+    expect(result.assignments[0]).toMatchObject({ phase: "crime", desired: "CRIME:Shoplift" });
+    expect(result.purchases).toEqual([]);
+  });
+
+  it("a plan that is not changed is reported unchanged, with no pause", () => {
+    const s = setup([{ shock: 0 }], 2e7);
+    const plan = gymWrite(0);
+    const result = s.execute([], [plan]);
+    expect(result.assignments).toEqual([plan]);
+    expect(result.paused).toBeNull();
+  });
+});

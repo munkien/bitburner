@@ -87,6 +87,14 @@ export interface SleeveExecution {
   readonly budget: { readonly reserve: number; readonly cap: number; readonly spent: number };
   /** Sleeves whose gym reservation was admitted live (counted in `budget.spent`). */
   readonly gymReservations: readonly number[];
+  /**
+   * The assignments as actually executed: `decision.assignments` with every
+   * executor rewrite applied (a refused gym reservation or travel degrades the
+   * sleeve to its best crime). Status is built from this, never from the plan.
+   */
+  readonly assignments: readonly SleeveAssignment[];
+  /** The pause in force for spending: the live re-read's if it ran, else the plan's. */
+  readonly paused: { readonly reason: string } | null;
   /** Why positive-cost spending stopped this evaluation, if it did. */
   readonly spendStop: string | null;
 }
@@ -164,6 +172,14 @@ export function executeSleeves(
   const reservation =
     GAME_CONSTANTS.GYM_BASE_COST_PER_SEC * gymConst.costMult * config.evalIntervalSec;
   let spent = 0;
+  /**
+   * Spend admitted this evaluation that the game has not charged yet (gym
+   * reservations: the gym bills per second, after this evaluation). Live
+   * money does not show it, so every later admission subtracts it.
+   */
+  let uncharged = 0;
+  /** Spend the game charges at once (travel, purchases); also counted in `spent`. */
+  let charged = 0;
   let buys = 0;
   let covenantBuys = 0;
   let spendStop: string | null = null;
@@ -223,7 +239,11 @@ export function executeSleeves(
       purchasesStopped = `getPlayer failed: ${errorText(error)}`;
       return purchasesStopped;
     }
-    const verdict = evaluateSpend({ label, balance, cost, reserve });
+    // Cumulative headroom (Iron Law 5): live money less every admitted but
+    // uncharged reservation, and never more than the starting money less all
+    // spend admitted so far (in case a charge is not yet visible live).
+    const effective = Math.min(balance - uncharged, obs.money - charged - uncharged);
+    const verdict = evaluateSpend({ label, balance: effective, cost, reserve });
     if (!verdict.allowed) {
       if (cost !== 0) {
         spendStop = `hold: ${verdict.reason}`;
@@ -283,6 +303,24 @@ export function executeSleeves(
     config.phases.crime.karmaGoal !== null && obs.karma > config.phases.crime.karmaGoal
       ? "karma"
       : "money";
+  /** Rewrite a sleeve whose gym or travel spend was refused to its best crime. */
+  const degradeToCrime = (
+    a: SleeveAssignment,
+    what: "gym" | "travel",
+    verdict: string,
+  ): (SleeveAssignment & { readonly write: SleeveWrite }) | null => {
+    const snap = readable(obs, a.sleeve);
+    if (snap === null) {
+      return null;
+    }
+    const crime = bestCrime(snap.person, objective, obs.bitNode).crime.name;
+    const write: SleeveWrite = { call: "setToCommitCrime", crime };
+    const reason = `crime "${crime}" (${what} skipped: ${verdict})`;
+    log(`sleeves: sleeve=${a.sleeve} ${what} skipped: ${verdict}`);
+    const next = { ...a, phase: "crime" as const, desired: crimeTask(crime), write, reason };
+    byIndex.set(a.sleeve, next);
+    return next;
+  };
   const degraded: number[] = [];
   const gymReservations: number[] = [];
   for (const a of [...decision.assignments].sort((x, y) => x.sleeve - y.sleeve)) {
@@ -295,19 +333,11 @@ export function executeSleeves(
     const verdict = admit(reservation, `gym reservation sleeve=${a.sleeve}`, false);
     if (verdict === "ok") {
       spent += reservation;
+      uncharged += reservation;
       gymReservations.push(a.sleeve);
       continue;
     }
-    const snap = readable(obs, a.sleeve);
-    if (snap === null) {
-      continue;
-    }
-    const crime = bestCrime(snap.person, objective, obs.bitNode).crime.name;
-    const write: SleeveWrite = { call: "setToCommitCrime", crime };
-    const reason = `crime "${crime}" (gym skipped: ${verdict})`;
-    log(`sleeves: sleeve=${a.sleeve} gym skipped: ${verdict}`);
-    byIndex.set(a.sleeve, { ...a, phase: "crime", desired: crimeTask(crime), write, reason });
-    if (!decision.writeOrder.includes(a.sleeve)) {
+    if (degradeToCrime(a, "gym", verdict) !== null && !decision.writeOrder.includes(a.sleeve)) {
       degraded.push(a.sleeve);
     }
   }
@@ -330,43 +360,56 @@ export function executeSleeves(
     log(`sleeves: sleeve=${a.sleeve} ${write.call} skipped: ${why}`);
   };
   for (const i of writeOrder) {
-    const a = byIndex.get(i);
-    const write = a?.write ?? null;
-    if (a === undefined || write === null || written.has(i)) {
+    const planned = byIndex.get(i);
+    const plannedWrite = planned?.write ?? null;
+    if (planned === undefined || plannedWrite === null || written.has(i)) {
       continue;
     }
     const current = live.get(i);
     if (
-      a.phase === "manual" ||
-      a.phase === "skipped" ||
+      planned.phase === "manual" ||
+      planned.phase === "skipped" ||
       current === undefined ||
       current === null
     ) {
-      skip(a, write, `sleeve is ${current === null ? "unreadable" : a.phase}`);
+      skip(planned, plannedWrite, `sleeve is ${current === null ? "unreadable" : planned.phase}`);
       continue;
     }
-    if (write.call !== "travel" && writeTaskKey(write) === current) {
+    if (plannedWrite.call !== "travel" && writeTaskKey(plannedWrite) === current) {
       continue;
     }
-    if (write.call === "setToFactionWork") {
-      const conflict = factionConflict(i, write.faction);
+    if (plannedWrite.call === "setToFactionWork") {
+      const conflict = factionConflict(i, plannedWrite.faction);
       if (conflict !== null) {
-        skip(a, write, `faction conflict: ${conflict}`);
+        skip(planned, plannedWrite, `faction conflict: ${conflict}`);
         continue;
       }
     }
-    if (write.call === "setToBladeburnerAction" && !obs.bladeburner.inBladeburner) {
-      skip(a, write, "not in Bladeburner");
+    if (plannedWrite.call === "setToBladeburnerAction" && !obs.bladeburner.inBladeburner) {
+      skip(planned, plannedWrite, "not in Bladeburner");
       continue;
     }
-    if (write.call === "travel") {
-      const label = `travel sleeve=${i}`;
-      const verdict = admit(GAME_CONSTANTS.TRAVEL_COST, label);
+    let effective: { readonly a: SleeveAssignment; readonly write: SleeveWrite } = {
+      a: planned,
+      write: plannedWrite,
+    };
+    if (plannedWrite.call === "travel") {
+      const verdict = admit(GAME_CONSTANTS.TRAVEL_COST, `travel sleeve=${i}`);
       if (verdict !== "ok") {
-        skip(a, write, verdict);
-        continue;
+        // The travel was for the gym: a sleeve that cannot travel commits its
+        // best crime instead (spec § 7.4.5), still as its single write.
+        const crimeA = degradeToCrime(planned, "travel", verdict);
+        if (crimeA === null) {
+          skip(planned, plannedWrite, verdict);
+          continue;
+        }
+        if (writeTaskKey(crimeA.write) === current) {
+          continue;
+        }
+        effective = { a: crimeA, write: crimeA.write };
       }
     }
+    const { a, write } = effective;
     written.add(i);
     let result: boolean;
     try {
@@ -412,6 +455,7 @@ export function executeSleeves(
     writes.push({ sleeve: i, call: write.call, outcome: "ok", detail: "" });
     if (write.call === "travel") {
       spent += GAME_CONSTANTS.TRAVEL_COST;
+      charged += GAME_CONSTANTS.TRAVEL_COST;
       buys += 1;
       purchases.push({
         kind: "travel",
@@ -509,6 +553,7 @@ export function executeSleeves(
       continue;
     }
     spent += price;
+    charged += price;
     buys += 1;
     log(
       `sleeves: ${p.kind === "sleeve" ? "buy sleeve" : `buy ${p.kind} "${what}" sleeve=${sleeve}`} cost=${fmt(price)} ${budgetText()}`,
@@ -522,6 +567,8 @@ export function executeSleeves(
     liveTasks: obs.sleeves.map((snap) => live.get(snap.index) ?? null),
     budget: { reserve, cap, spent },
     gymReservations,
+    assignments: [...byIndex.values()].sort((x, y) => x.sleeve - y.sleeve),
+    paused: typeof pause === "string" ? { reason: pause } : decision.paused,
     spendStop: purchasesStopped ?? spendStop,
   };
 }

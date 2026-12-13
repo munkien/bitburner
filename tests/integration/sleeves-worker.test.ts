@@ -72,6 +72,31 @@ describe("sleeves worker: exits", () => {
     expect(prints(h)).toContain("sleeves: worker exiting (disabled: sleeves.enabled is false)");
   });
 
+  it("base disabled but the current node's override enables it: the worker runs, writes, and does not exit", async () => {
+    // The launcher resolves the same override and keeps the worker launched;
+    // a worker that still exited on the base value would be relaunched each tick.
+    const h = harness(
+      world(),
+      sleevesConfig({ enabled: false, bitnodeOverrides: { "10": { enabled: true } } }),
+    );
+    const result = await runSleevesWorker(h.ns, { maxCycles: 3, now: () => h.fake.clock.now() });
+    expect(result).toMatchObject({ cycles: 3, exit: "maxCycles" });
+    expect(readFile(h).status.state).toBe("running");
+    expect(h.calls.filter((c) => WRITE_CALLS.has(c.call)).length).toBeGreaterThan(0);
+    expect(prints(h).some((l) => l.startsWith("sleeves: worker exiting"))).toBe(false);
+  });
+
+  it("base enabled but the current node's override disables it: disabled with the override reason", async () => {
+    const h = harness(world(), sleevesConfig({ bitnodeOverrides: { "10": { enabled: false } } }));
+    const result = await runSleevesWorker(h.ns, { maxCycles: 5, now: () => h.fake.clock.now() });
+    expect(result).toMatchObject({ cycles: 1, exit: "disabled" });
+    expect(readFile(h).status).toMatchObject({
+      state: "disabled",
+      reason: "sleeves.bitnodeOverrides.10.enabled is false",
+    });
+    expect(h.fake.counters.sleeveCalls).toBe(0);
+  });
+
   it("disabled mid-run through /data/config.json: the next evaluation writes disabled and exits", async () => {
     const h = harness(world());
     let sleeps = 0;

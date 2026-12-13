@@ -41,7 +41,8 @@ function coordinationStatus(
 export function sleevesStatusSummary(input: SleevesStatusInput): SleevesStatus {
   const { now, obs, decision, execution } = input;
   const records = execution.state.sleeves;
-  const sleeves = decision.assignments.map((a) => {
+  // What was executed (degrades applied), never the plan (spec § 7.10).
+  const sleeves = execution.assignments.map((a) => {
     const snap = obs.sleeves.find((s) => s.index === a.sleeve);
     const person = snap === undefined || "readError" in snap ? null : snap.person;
     const manual = a.phase === "manual" ? (records[a.sleeve]?.manual ?? null) : null;
@@ -61,12 +62,13 @@ export function sleevesStatusSummary(input: SleevesStatusInput): SleevesStatus {
   return {
     at: now,
     state: "running",
-    reason: obs.sleeves.length === 0 ? "no sleeves owned" : decision.reason,
+    reason:
+      obs.sleeves.length === 0 ? "no sleeves owned" : (execution.paused?.reason ?? decision.reason),
     bitNode: obs.bitNode,
     numSleeves: obs.sleeves.length,
     nextEvalAt: now + input.evalIntervalSec * MS_PER_SECOND,
-    paused: decision.paused !== null,
-    pauseReason: decision.paused?.reason ?? null,
+    paused: execution.paused !== null,
+    pauseReason: execution.paused?.reason ?? null,
     budget: execution.budget,
     sleeves,
     purchases: execution.purchases.map((p) => ({

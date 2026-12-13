@@ -128,7 +128,9 @@ export function runSleevesOnce(
       };
     };
 
-    if (!config.sleeves.enabled || !resolution.config.enabled) {
+    // The resolved value alone decides (a node override may turn sleeves on
+    // over a disabled base); S4's launcher resolves the same override.
+    if (!resolution.config.enabled) {
       const reason = config.sleeves.enabled
         ? `sleeves.bitnodeOverrides.${bitNode}.enabled is false`
         : "sleeves.enabled is false";
