@@ -7,6 +7,8 @@
  */
 
 import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hacknet/types.ts";
+import type { SleevesStatusRecord } from "../sleeves/launch.ts";
+import type { SleevesCoordination } from "../sleeves/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
   StockDecision,
@@ -178,6 +180,13 @@ export interface Status {
   readonly stocks?: StocksStatus;
   /** Hacknet summary (spec § 7.7). Absent when the module is disabled. */
   readonly hacknet?: HacknetStatusRecord;
+  /**
+   * The main → sleeves-worker coordination signal (spec § 4.3), written every
+   * tick while `sleeves.enabled`. Absent when the module is disabled.
+   */
+  readonly coordination?: SleevesCoordination;
+  /** The sleeves worker launcher's state and reason (spec § 4.2, § 7.1). */
+  readonly sleeves?: SleevesStatusRecord;
 }
 
 /**

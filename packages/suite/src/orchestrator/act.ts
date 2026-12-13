@@ -12,6 +12,7 @@ import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.t
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
 import { executeHacknet, type HacknetExecution } from "../hacknet/execute.ts";
 import { ensureContractsWorker, type ContractsLaunchResult } from "../contracts/launch.ts";
+import { ensureSleevesWorker, type SleevesLaunchResult } from "../sleeves/launch.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
 import { purchaseAccess } from "../stocks/access.ts";
 import { executeStocks, type StockExecution } from "../stocks/execute.ts";
@@ -110,6 +111,8 @@ export interface ExecutionResult {
   readonly hacknet?: HacknetExecution;
   /** The contracts worker launch check this tick (absent on a game-reset tick). */
   readonly contractsLaunch?: ContractsLaunchResult;
+  /** The sleeves worker launch check this tick (absent on a game-reset tick). */
+  readonly sleevesLaunch?: SleevesLaunchResult;
 }
 
 export interface ActionExecutor {
@@ -558,6 +561,10 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       // Whether the module is enabled is judged against the current
       // `/data/config.json` (as the worker does), not main's startup copy.
       const contractsLaunch = resetThisTick ? undefined : ensureContractsWorker(ns, options.config);
+      // The sleeves worker follows the same rule (spec § 4.2, § 14.7): checked
+      // right after contracts, never on a reset tick. Without sleeve access
+      // the launcher makes no sleeve call and never execs the worker.
+      const sleevesLaunch = resetThisTick ? undefined : ensureSleevesWorker(ns, options.config);
       return {
         ledger,
         results,
@@ -567,6 +574,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ...(stockAccess === undefined ? {} : { stockAccess }),
         ...(hacknetExecution === undefined ? {} : { hacknet: hacknetExecution }),
         ...(contractsLaunch === undefined ? {} : { contractsLaunch }),
+        ...(sleevesLaunch === undefined ? {} : { sleevesLaunch }),
       };
     },
   };

@@ -16,6 +16,13 @@ import {
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
 import { hacknetDecisionLine, hacknetStatusSummary } from "../hacknet/status.ts";
 import type { HacknetExecution } from "../hacknet/execute.ts";
+import { buildCoordination } from "../sleeves/coordination.ts";
+import type {
+  SleevesLaunchResult,
+  SleevesLaunchState,
+  SleevesStatusRecord,
+} from "../sleeves/launch.ts";
+import type { SleevesCoordination } from "../sleeves/types.ts";
 import { stockStatusSummary } from "../stocks/status.ts";
 import { stocksLedgerOrEmpty } from "../stocks/types.ts";
 import type { AccessTier, StockDecision, StocksStatus } from "../stocks/types.ts";
@@ -36,6 +43,8 @@ export interface PreviousTick {
   readonly money: number;
   readonly at: number;
   readonly phase: Phase;
+  /** The last `status.sleeves.state`, so a state line is printed on change only. */
+  readonly sleevesState?: SleevesLaunchState;
 }
 
 export interface TickContext {
@@ -171,6 +180,10 @@ export function buildStatus(
   incomePerSec: number,
   stocks?: StocksStatus,
   hacknet?: HacknetStatusRecord,
+  sleeves?: {
+    readonly coordination?: SleevesCoordination;
+    readonly record?: SleevesStatusRecord;
+  },
 ): Status {
   return {
     updatedAt: now,
@@ -186,7 +199,63 @@ export function buildStatus(
     runState,
     ...(stocks === undefined ? {} : { stocks }),
     ...(hacknet === undefined ? {} : { hacknet }),
+    ...(sleeves?.coordination === undefined ? {} : { coordination: sleeves.coordination }),
+    ...(sleeves?.record === undefined ? {} : { sleeves: sleeves.record }),
   };
+}
+
+/**
+ * The sleeves slices of `/data/status.json` (spec § 4.2, § 4.3): the launcher
+ * record as `{ state, reason }`, and the coordination block while the module
+ * is enabled. Whether it is enabled follows the launcher, which judges the
+ * current `/data/config.json`; on a reset tick (no launch check) it follows
+ * main's config. `buildCoordination` is pure; a failure there is surfaced as a
+ * warning and leaves coordination absent, which the worker reads as "paused".
+ */
+export function sleevesStatusSlices(
+  observation: Observation,
+  config: Config,
+  ledger: Ledger,
+  decision: Decision,
+  launch: SleevesLaunchResult | undefined,
+): {
+  readonly coordination?: SleevesCoordination;
+  readonly record?: SleevesStatusRecord;
+  readonly warning?: string;
+} {
+  const record = launch === undefined ? undefined : { state: launch.state, reason: launch.reason };
+  const enabled = launch === undefined ? config.sleeves.enabled : launch.state !== "disabled";
+  if (!enabled) {
+    return record === undefined ? {} : { record };
+  }
+  try {
+    const coordination = buildCoordination(observation, config, ledger, decision);
+    return { coordination, ...(record === undefined ? {} : { record }) };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ...(record === undefined ? {} : { record }),
+      warning: `sleeves: coordination unavailable: ${message}`,
+    };
+  }
+}
+
+/**
+ * The one `sleeves: <state> — <reason>` line for `disabled`/`unavailable`,
+ * printed only when the state changes (spec § 7.1 case 2). `not-launched` and
+ * `launched` are printed by the launcher itself; `running` is quiet.
+ */
+export function sleevesStateLine(
+  launch: SleevesLaunchResult | undefined,
+  previousState: SleevesLaunchState | undefined,
+): string | undefined {
+  if (launch === undefined || launch.state === previousState) {
+    return undefined;
+  }
+  if (launch.state !== "unavailable" && launch.state !== "disabled") {
+    return undefined;
+  }
+  return `sleeves: ${launch.state} — ${launch.reason}`;
 }
 
 /** Write `/data/status.json`. Returns false rather than throwing. */
@@ -283,6 +352,20 @@ export async function runTick(context: TickContext): Promise<TickResult> {
           stockReason,
         )
       : undefined;
+  const sleevesSlices = sleevesStatusSlices(
+    observation,
+    context.config,
+    context.ledger,
+    decision,
+    execution.sleevesLaunch,
+  );
+  if (sleevesSlices.warning !== undefined && !warnings.includes(sleevesSlices.warning)) {
+    warnings.push(sleevesSlices.warning);
+  }
+  const sleevesLine = sleevesStateLine(execution.sleevesLaunch, context.previous?.sleevesState);
+  if (sleevesLine !== undefined) {
+    context.ns.print(sleevesLine);
+  }
   const status = buildStatus(
     context.runId,
     context.now,
@@ -293,6 +376,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     incomeSince(observation, context.previous),
     stockStatus,
     hacknetStatusRecord(observation, decision, execution.hacknet),
+    sleevesSlices,
   );
   const written = writeStatus(context.ns, status);
   const finalStatus = written
@@ -639,10 +723,12 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
           writeSummarySafely(recorder, buildSummary(now(), tick + 1));
         }
       }
+      const sleevesState = result.status.sleeves?.state ?? previous?.sleevesState;
       previous = {
         money: result.observation.player.money,
         at: result.observation.now,
         phase: result.decision.phase,
+        ...(sleevesState === undefined ? {} : { sleevesState }),
       };
       tick += 1;
       if (options.stopWhen?.({ ledger, status }) === true) {

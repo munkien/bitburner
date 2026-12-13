@@ -1,0 +1,104 @@
+/**
+ * SC9 (spec § 4.4, § 9.9) / anti-scenario 7: `main.ts` must not pay the
+ * sleeve, Bladeburner or gang RAM cost (every sleeve function is 4 GB). The
+ * game charges static RAM for every namespace member reference it finds, so
+ * the bundled `main.ts` — exactly what `tools/push.mjs` uploads — must contain
+ * none, while the worker bundle must. `main.ts` reaches `sleeves/` only
+ * through `launch.ts`, `coordination.ts` and type-only `types.ts`.
+ */
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { describe, expect, it } from "vitest";
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const suiteSrc = path.join(root, "packages/suite/src");
+
+/** The same esbuild options `tools/push.mjs` uses, plus a metafile for the import graph. */
+async function bundle(entry: string): Promise<{ text: string; inputs: string[] }> {
+  const result = await build({
+    entryPoints: [path.join(suiteSrc, entry)],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    legalComments: "none",
+    logLevel: "silent",
+    metafile: true,
+  });
+  return {
+    text: result.outputFiles[0]?.text ?? "",
+    inputs: Object.keys(result.metafile.inputs).map((input) =>
+      path.relative(suiteSrc, path.resolve(input)),
+    ),
+  };
+}
+
+/** Namespace references plus the sleeve-unique member names (spec § 9.9). */
+const NAMESPACE_REFERENCE = /\.sleeve\b|\.bladeburner\b|\.gang\b/;
+const MEMBER_NAMES = [
+  "getSleeve",
+  "setToShockRecovery",
+  "setToSynchronize",
+  "setToCommitCrime",
+  "setToGymWorkout",
+  "setToBladeburnerAction",
+  "getSleevePurchasableAugs",
+  "purchaseSleeveAug",
+  "getSleeveCost",
+  "purchaseSleeve",
+  "getMemoryUpgradeCost",
+  "upgradeMemory",
+  "getActionCountRemaining",
+  "getGangInformation",
+];
+
+const ALLOWED_FROM_MAIN = [
+  path.join("sleeves", "launch.ts"),
+  path.join("sleeves", "coordination.ts"),
+  path.join("sleeves", "types.ts"),
+];
+
+describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
+  it("the bundled main.ts contains no sleeve/bladeburner/gang reference but does include the launcher", async () => {
+    const main = await bundle("main.ts");
+
+    expect(main.text).not.toMatch(NAMESPACE_REFERENCE);
+    for (const name of MEMBER_NAMES) {
+      expect(main.text, name).not.toContain(name);
+    }
+    // Non-vacuity: main bundles the launch path, which names the worker script.
+    expect(main.inputs).toContain(path.join("sleeves", "launch.ts"));
+    expect(main.inputs).toContain(path.join("sleeves", "coordination.ts"));
+    expect(main.text).toContain("sleeves/worker.ts");
+    // The import graph from main.ts stops at the launcher and the coordination builder.
+    const sleevesInputs = main.inputs.filter((input) => input.startsWith(`sleeves${path.sep}`));
+    for (const input of sleevesInputs) {
+      expect(ALLOWED_FROM_MAIN).toContain(input);
+    }
+  }, 30_000);
+
+  it("the worker bundle does reference them (the check would catch a leak)", async () => {
+    const worker = await bundle(path.join("sleeves", "worker.ts"));
+
+    expect(worker.text).toMatch(NAMESPACE_REFERENCE);
+    expect(worker.text).toMatch(/\.sleeve\.setToCommitCrime\(|setToCommitCrime/);
+    expect(worker.text).toContain("getSleevePurchasableAugs");
+    expect(worker.inputs).not.toContain("main.ts");
+  }, 30_000);
+
+  it("push --dry-run bundles sleeves/worker.ts as an entrypoint", () => {
+    const output = execFileSync(
+      process.execPath,
+      [path.join(root, "tools/push.mjs"), "--dry-run"],
+      {
+        cwd: root,
+        encoding: "utf8",
+      },
+    );
+
+    expect(output).toContain("sleeves/worker.ts");
+  }, 60_000);
+});

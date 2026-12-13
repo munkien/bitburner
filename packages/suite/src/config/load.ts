@@ -35,6 +35,13 @@ function mergeSleeves(raw: unknown): Config["sleeves"] {
   const base = DEFAULTS.sleeves;
   const candidate: Partial<Config["sleeves"]> = plain(raw);
   const phases: Partial<Config["sleeves"]["phases"]> = plain(candidate.phases);
+  // Keyed access, not `phases.<name>`: this module is in `main.ts`'s bundle,
+  // and a `.bladeburner` member reference there reads as a namespace
+  // reference to the RAM-boundary checks (spec § 9.9, acceptance A7).
+  const nested = <K extends Exclude<keyof Config["sleeves"]["phases"], "order">>(
+    key: K,
+  ): Config["sleeves"]["phases"][K] =>
+    ({ ...(base.phases[key] as object), ...plain(phases[key]) }) as Config["sleeves"]["phases"][K];
   return {
     ...base,
     ...candidate,
@@ -42,12 +49,12 @@ function mergeSleeves(raw: unknown): Config["sleeves"] {
       ...base.phases,
       ...phases,
       order: phases.order ?? base.phases.order,
-      sync: { ...base.phases.sync, ...plain(phases.sync) },
-      faction: { ...base.phases.faction, ...plain(phases.faction) },
-      bladeburner: { ...base.phases.bladeburner, ...plain(phases.bladeburner) },
-      crime: { ...base.phases.crime, ...plain(phases.crime) },
-      gym: { ...base.phases.gym, ...plain(phases.gym) },
-      travel: { ...base.phases.travel, ...plain(phases.travel) },
+      sync: nested("sync"),
+      faction: nested("faction"),
+      bladeburner: nested("bladeburner"),
+      crime: nested("crime"),
+      gym: nested("gym"),
+      travel: nested("travel"),
     },
     augs: { ...base.augs, ...plain(candidate.augs) },
     covenant: { ...base.covenant, ...plain(candidate.covenant) },
