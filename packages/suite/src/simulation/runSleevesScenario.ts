@@ -839,21 +839,82 @@ function normalise(field: keyof ExpectedCoordination, value: unknown): unknown {
 }
 
 /**
+ * The three sides of a viaMain run that can throw, each wrapped once at its
+ * boundary:
+ * - `main_tick`: main's own tick inside `runOrchestrator` (its crash hook,
+ *   `runTick`, the coordination check);
+ * - `worker_evaluation`: the `runSleevesOnce` call in the post-tick sleep;
+ * - `driver_after_tick`: the rest of the post-tick sleep (trace capture, game
+ *   time, the process model, the next instant's timeline and planner world).
+ *   Also the driver's preparation of instant 0, before main's first tick.
+ */
+export type ViaMainPhase = "main_tick" | "worker_evaluation" | "driver_after_tick";
+
+/** Where and why a viaMain run failed, tagged with the phase that threw. */
+export interface ViaMainPhaseFailure {
+  readonly phase: ViaMainPhase;
+  /** The main tick the phase belongs to (for the driver: the instant it prepared). */
+  readonly tick: number;
+  /** `worker_evaluation`: the failing evaluation; otherwise the last completed one, or `null`. */
+  readonly evaluation: number | null;
+  readonly message: string;
+}
+
+/** The reason text of a phase failure; only `main_tick` says "main crashed". */
+export function viaMainPhaseReason(failure: ViaMainPhaseFailure): string {
+  switch (failure.phase) {
+    case "main_tick":
+      return `main crashed: ${failure.message}`;
+    case "worker_evaluation":
+      return `worker evaluation ${failure.evaluation ?? failure.tick} failed (main did not crash): ${failure.message}`;
+    case "driver_after_tick": {
+      const after =
+        failure.evaluation === null
+          ? `before any worker evaluation`
+          : `after evaluation ${failure.evaluation}`;
+      return `scenario driver failed ${after} (main did not crash): ${failure.message}`;
+    }
+  }
+}
+
+/**
+ * An error crossing a viaMain phase boundary, carrying its phase tag. Its
+ * message is the full `runSleevesScenario viaMain: tick N: <reason>` text.
+ */
+export class ViaMainPhaseError extends Error {
+  readonly failure: ViaMainPhaseFailure;
+
+  constructor(failure: ViaMainPhaseFailure, options?: { readonly cause?: unknown }) {
+    super(
+      `runSleevesScenario viaMain: tick ${failure.tick}: ${viaMainPhaseReason(failure)}`,
+      options,
+    );
+    this.name = "ViaMainPhaseError";
+    this.failure = failure;
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
  * Why a finished viaMain `runOrchestrator` run is not the requested one, or
- * `null`. A worker evaluation failure comes first and is attributed to the
- * worker: the loop records the throw as an `exception` event too (the worker
- * runs inside its post-tick sleep), but main did not crash. Otherwise any
- * exception (a main crash, even one the watchdog restarted from), a watchdog
+ * `null`. A phase-tagged failure comes first and is reported with its own
+ * phase's wording: the loop records a worker or driver throw as an
+ * `exception` event too (both run inside its post-tick sleep), but main did
+ * not crash. An exception event without a tag (only possible outside
+ * `runViaMain`, which tags every exception) is main's. Otherwise a watchdog
  * stop, an early stop, or fewer ticks or worker evaluations than requested.
  */
 export function mainRunFailure(
   run: Pick<OrchestratorRun, "ticks" | "stoppedBecause" | "events">,
   requested: { readonly ticks: number; readonly evaluations: number },
   workerEvaluations: number,
-  workerFailure?: WorkerFailure,
+  failure?: ViaMainPhaseFailure,
 ): string | null {
-  if (workerFailure !== undefined) {
-    return workerFailureReason(workerFailure);
+  if (failure !== undefined) {
+    return viaMainPhaseReason(failure);
   }
   const crash = run.events.find((event) => event.type === "exception");
   if (crash !== undefined && crash.type === "exception") {
@@ -871,17 +932,6 @@ export function mainRunFailure(
   return null;
 }
 
-/** A `runSleevesOnce` throw during a viaMain run (the worker's, not main's). */
-export interface WorkerFailure {
-  /** Zero-based worker evaluation index (= the main tick it followed). */
-  readonly evaluation: number;
-  readonly message: string;
-}
-
-export function workerFailureReason(failure: WorkerFailure): string {
-  return `worker evaluation ${failure.evaluation} failed (main did not crash): ${failure.message}`;
-}
-
 /**
  * `viaMain`: one `runOrchestrator` tick per evaluation (launch, real planner,
  * `status.coordination`), then the worker evaluation via `runSleevesOnce` at
@@ -890,9 +940,14 @@ export function workerFailureReason(failure: WorkerFailure): string {
  *
  * Fail loud (Iron Law 10): after every evaluation tick the coordination main
  * wrote must be this tick's and equal the requested one, or the run stops
- * before the worker evaluates; a main exception (even one the watchdog would
+ * before the worker evaluates; any exception (even one the watchdog would
  * restart from), a watchdog stop, an early stop or a short run throws with
  * the tick and the reason instead of returning a partial trace.
+ *
+ * Attribution is by phase, set at each boundary: `phase` names the side that
+ * is running, and every throw inside the post-tick sleep is wrapped once in a
+ * `ViaMainPhaseError` for its own phase. An `exception` event from the loop
+ * is therefore main's only when it arrives while the main-tick phase runs.
  */
 async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScenarioResult> {
   const evaluations = options.evaluations;
@@ -964,10 +1019,44 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
   let printedWarnings: string | undefined;
   let tick = 0;
   let workerEvaluations = 0;
-  let mainException: { tick: number; message: string } | undefined;
-  let workerFailure: WorkerFailure | undefined;
+  // The side running right now; the loop's `exception` events are classified by it.
+  let phase: ViaMainPhase = "driver_after_tick";
+  // The first failure of the run, tagged with its phase; nothing runs after it.
+  let failure: ViaMainPhaseError | undefined;
   let mismatch: Error | undefined;
-  prepare(0);
+  const lastEvaluation = (): number | null =>
+    workerEvaluations === 0 ? null : workerEvaluations - 1;
+
+  /**
+   * Run one boundary's body under its phase tag: a throw is wrapped once in
+   * a `ViaMainPhaseError` for that phase (an already-tagged error passes
+   * through), recorded as the run's failure, and rethrown.
+   */
+  const inPhase = <T>(tagged: Exclude<ViaMainPhase, "main_tick">, body: () => T): T => {
+    phase = tagged;
+    try {
+      return body();
+    } catch (error) {
+      const wrapped =
+        error instanceof ViaMainPhaseError
+          ? error
+          : new ViaMainPhaseError(
+              {
+                phase: tagged,
+                tick,
+                evaluation: tagged === "worker_evaluation" ? tick : lastEvaluation(),
+                message: errorMessage(error),
+              },
+              { cause: error },
+            );
+      failure ??= wrapped;
+      throw wrapped;
+    }
+  };
+
+  // Instant 0 is prepared before main's first tick: a throw here is the driver's.
+  inPhase("driver_after_tick", () => prepare(0));
+  phase = "main_tick";
   const run = await runOrchestrator({
     ns: recorder.ns,
     config,
@@ -978,15 +1067,16 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
     executor: createActionExecutor(recorder.ns, { config }),
     ...(options.mainShouldCrash === undefined ? {} : { shouldCrash: options.mainShouldCrash }),
     onEvent: (event) => {
-      // A worker failure reaches the loop's catch as an `exception` too (the
-      // worker runs in the post-tick sleep); it is the worker's, not main's.
-      if (
-        event.type === "exception" &&
-        mainException === undefined &&
-        workerFailure === undefined
-      ) {
-        mainException = { tick, message: event.message };
-      }
+      if (event.type !== "exception" || failure !== undefined) return;
+      // A throw from the worker or the driver is already tagged by `inPhase`
+      // before the loop's catch emits this; one arriving while the main-tick
+      // phase runs is main's own crash.
+      failure = new ViaMainPhaseError({
+        phase,
+        tick,
+        evaluation: phase === "worker_evaluation" ? tick : lastEvaluation(),
+        message: event.message,
+      });
     },
     // After every completed tick, before the worker runs: main must have
     // written exactly the requested coordination for this instant.
@@ -1002,51 +1092,53 @@ async function runViaMain(options: SleevesScenarioOptions): Promise<SleevesScena
     // Called after every tick: the worker evaluates against the status main
     // just wrote, then game time passes until the next tick. The loop also
     // calls it for the watchdog's restart pause after a crash: that is never
-    // game time to evaluate in, so it throws out of `runOrchestrator`, naming
-    // whichever side failed: the worker evaluation or main's own tick.
+    // game time to evaluate in, so it throws the tagged failure out of
+    // `runOrchestrator`, worded for whichever phase failed.
     sleep: async (ms: number): Promise<void> => {
-      if (workerFailure !== undefined) {
-        throw fail(workerFailure.evaluation, workerFailureReason(workerFailure));
-      }
-      if (mainException !== undefined) {
-        throw fail(mainException.tick, `main crashed: ${mainException.message}`);
-      }
+      if (failure !== undefined) throw failure;
       if (tick < evaluations) {
-        let cycle: ReturnType<typeof runSleevesOnce>;
-        try {
-          cycle = runSleevesOnce(recorder.ns, config, fake.clock.now(), {
+        const cycle = inPhase("worker_evaluation", () =>
+          runSleevesOnce(recorder.ns, config, fake.clock.now(), {
             ...(state === undefined ? {} : { state }),
             ...(printedWarnings === undefined ? {} : { printedWarnings }),
-          });
-        } catch (error) {
-          // Recorded before the loop's catch sees the throw, so its exception
-          // event is not taken for a main crash; no later tick or evaluation runs.
-          workerFailure = {
-            evaluation: tick,
-            message: error instanceof Error ? error.message : String(error),
-          };
-          throw error;
-        }
+          }),
+        );
         state = cycle.state;
         printedWarnings = cycle.printedWarnings;
-        recorder.capture();
-        recorder.counter.evaluation += 1;
         workerEvaluations += 1;
+        inPhase("driver_after_tick", () => {
+          recorder.capture();
+          recorder.counter.evaluation += 1;
+        });
       }
+      phase = "driver_after_tick";
       tick += 1;
-      await fake.clock.advance(ms);
-      if (options.processModel === true && sleeveAccess) {
-        fake.advanceSleeves(Math.round(ms / MS_PER_SECOND));
+      try {
+        await fake.clock.advance(ms);
+      } catch (error) {
+        inPhase("driver_after_tick", () => {
+          throw error;
+        });
       }
-      prepare(tick);
+      inPhase("driver_after_tick", () => {
+        if (options.processModel === true && sleeveAccess) {
+          fake.advanceSleeves(Math.round(ms / MS_PER_SECOND));
+        }
+        prepare(tick);
+      });
+      // Back in the loop: the next throw before the next sleep is main's.
+      phase = "main_tick";
     },
   });
+  if (failure !== undefined) {
+    throw failure;
+  }
   if (mismatch !== undefined) {
     throw mismatch;
   }
-  const failure = mainRunFailure(run, { ticks, evaluations }, workerEvaluations, workerFailure);
-  if (failure !== null) {
-    throw fail(workerFailure?.evaluation ?? mainException?.tick ?? run.ticks, failure);
+  const reason = mainRunFailure(run, { ticks, evaluations }, workerEvaluations);
+  if (reason !== null) {
+    throw fail(run.ticks, reason);
   }
   return recorder.result(walletAdjustments);
 }

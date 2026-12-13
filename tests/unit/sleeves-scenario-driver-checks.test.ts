@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import {
   coordinationMismatch,
   mainRunFailure,
+  ViaMainPhaseError,
+  viaMainPhaseReason,
   type ExpectedCoordination,
 } from "../../packages/suite/src/simulation/runSleevesScenario";
 
@@ -143,8 +145,50 @@ describe("mainRunFailure", () => {
       stoppedBecause: "watchdogBudget" as const,
       events: [{ type: "exception" as const, message: "boom", at: 1 }],
     };
-    expect(mainRunFailure(crashed, requested, 1, { evaluation: 1, message: "boom" })).toBe(
-      "worker evaluation 1 failed (main did not crash): boom",
+    expect(
+      mainRunFailure(crashed, requested, 1, {
+        phase: "worker_evaluation",
+        tick: 1,
+        evaluation: 1,
+        message: "boom",
+      }),
+    ).toBe("worker evaluation 1 failed (main did not crash): boom");
+  });
+
+  it("attributes a post-tick driver failure to the driver, never a main crash", () => {
+    const crashed = {
+      ticks: 1,
+      stoppedBecause: "watchdogBudget" as const,
+      events: [{ type: "exception" as const, message: "boom", at: 1 }],
+    };
+    const reason = mainRunFailure(crashed, requested, 1, {
+      phase: "driver_after_tick",
+      tick: 1,
+      evaluation: 0,
+      message: "boom",
+    });
+    expect(reason).toBe("scenario driver failed after evaluation 0 (main did not crash): boom");
+    expect(reason).not.toMatch(/main crashed/);
+  });
+});
+
+describe("viaMainPhaseReason / ViaMainPhaseError", () => {
+  it("words each phase distinctly and puts the tick in the error message", () => {
+    const base = { tick: 2, evaluation: 1, message: "boom" };
+    const main = viaMainPhaseReason({ ...base, phase: "main_tick" });
+    const worker = viaMainPhaseReason({ ...base, phase: "worker_evaluation" });
+    const driver = viaMainPhaseReason({ ...base, phase: "driver_after_tick" });
+    expect(main).toBe("main crashed: boom");
+    expect(worker).toBe("worker evaluation 1 failed (main did not crash): boom");
+    expect(driver).toBe("scenario driver failed after evaluation 1 (main did not crash): boom");
+    expect(new Set([main, worker, driver]).size).toBe(3);
+    expect(viaMainPhaseReason({ ...base, evaluation: null, phase: "driver_after_tick" })).toBe(
+      "scenario driver failed before any worker evaluation (main did not crash): boom",
+    );
+    const error = new ViaMainPhaseError({ ...base, phase: "driver_after_tick" });
+    expect(error.failure.phase).toBe("driver_after_tick");
+    expect(error.message).toBe(
+      "runSleevesScenario viaMain: tick 2: scenario driver failed after evaluation 1 (main did not crash): boom",
     );
   });
 });
