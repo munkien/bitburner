@@ -137,6 +137,32 @@ describe("sleeves worker: exits", () => {
     expect(callsBefore()).toBe(firstEvaluationCalls);
   });
 
+  it("a transient getPlayer throw does not end the worker: the evaluation is skipped with lastError and the loop continues", async () => {
+    const h = harness(world());
+    let playerReads = 0;
+    const ns = new Proxy(h.ns, {
+      get(target, prop, receiver) {
+        if (prop === "getPlayer") {
+          return () => {
+            playerReads += 1;
+            if (playerReads === 1) throw new Error("transient");
+            return target.getPlayer();
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as SleeveWorkerPort;
+    const result = await runSleevesWorker(ns, { maxCycles: 3, now: () => h.fake.clock.now() });
+    expect(result).toMatchObject({ cycles: 3, exit: "maxCycles" });
+    expect(prints(h)).toContain("WARN sleeves: evaluation skipped: getPlayer failed: transient");
+    expect(prints(h).some((l) => l.startsWith("sleeves: worker exiting"))).toBe(false);
+    // The skipped first evaluation wrote nothing; the second assigned the crime.
+    expect(h.calls.filter((c) => WRITE_CALLS.has(c.call)).map((c) => c.call)).toEqual([
+      "setToCommitCrime",
+    ]);
+    expect(readFile(h).status).toMatchObject({ state: "running", lastError: null });
+  });
+
   it("zero sleeves: running, `no sleeves owned`, and no per-sleeve call", async () => {
     const h = harness(world({ sleeves: [] }));
     const result = await runSleevesWorker(h.ns, { maxCycles: 2, now: () => h.fake.clock.now() });

@@ -277,6 +277,12 @@ export interface SleeveObservationAvailable {
   };
   /** `getGangInformation().faction` when `inGang()`, else `null`. */
   readonly gangFaction: string | null;
+  /**
+   * Set when `inGang()` or `getGangInformation()` threw: the gang faction is
+   * unknown, so `gangFaction: null` must not be trusted and no faction work is
+   * assigned or written this evaluation (fail safe, Iron Laws 9/10).
+   */
+  readonly gangReadError?: string;
 }
 
 /** A global read failed (`getNumSleeves`, `getResetInfo`, `getPlayer`): no decision is made. */

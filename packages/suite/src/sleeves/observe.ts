@@ -3,13 +3,16 @@
  *
  * `observeSleeves` never throws:
  *
- * - a failed global read (`getResetInfo`, `getPlayer`, `getNumSleeves`, or
- *   no Sleeve API access) yields `{ unavailable: reason }` and no further
- *   sleeve call is made;
+ * - no Sleeve API access (by `getResetInfo`, or `getNumSleeves` throwing the
+ *   access error) yields `{ unavailable: reason }`; any other failed global
+ *   read (`getResetInfo`, `getPlayer`, `getNumSleeves`) is transient and
+ *   yields `{ failed: reason }`; either way no further sleeve call is made;
+ * - a throwing `inGang`/`getGangInformation` sets `gangReadError` (gang
+ *   faction unknown), so callers fail safe instead of trusting `null`;
  * - a failed per-sleeve read (`getTask`, `getSleeve`) marks that sleeve
  *   `{ readError }`;
  * - an optional read (`getSleevePurchasableAugs`, `getMemoryUpgradeCost`,
- *   `getSleeveCost`, Bladeburner counts, gang faction) that throws becomes
+ *   `getSleeveCost`, Bladeburner counts) that throws becomes
  *   `null` (unknown), never a fabricated value.
  *
  * The Covenant cost reads are made only in BitNode 10 with The Covenant
@@ -70,11 +73,28 @@ function readContractCounts(
   return counts;
 }
 
+/**
+ * A transient global read failure (`getResetInfo`, `getPlayer`, or a
+ * `getNumSleeves` throw that is not the access error): this evaluation is
+ * skipped and recorded in `lastError`, but access is not known to be lost, so
+ * the worker keeps running (spec § 7.1 allows exit only on lost access).
+ */
+export interface SleeveObservationFailed {
+  readonly at: number;
+  readonly failed: string;
+}
+
+/** The v3.0.1 access-error text (`NetscriptFunctions/Sleeve.ts` checkSleeveAPIAccess). */
+const SLEEVE_ACCESS_ERROR = /do not have access to the Sleeve API/;
+
 /** Read everything one evaluation needs. Never throws. */
-export function observeSleeves(ns: SleeveWorkerPort, now: number): SleeveObservation {
+export function observeSleeves(
+  ns: SleeveWorkerPort,
+  now: number,
+): SleeveObservation | SleeveObservationFailed {
   const reset = tryRead(() => ns.getResetInfo());
   if (!reset.ok) {
-    return { at: now, unavailable: `getResetInfo failed: ${reset.error}` };
+    return { at: now, failed: `getResetInfo failed: ${reset.error}` };
   }
   const info = reset.value;
   if (!sleeveAccess(info)) {
@@ -82,11 +102,15 @@ export function observeSleeves(ns: SleeveWorkerPort, now: number): SleeveObserva
   }
   const player = tryRead(() => ns.getPlayer());
   if (!player.ok) {
-    return { at: now, unavailable: `getPlayer failed: ${player.error}` };
+    return { at: now, failed: `getPlayer failed: ${player.error}` };
   }
   const count = tryRead(() => ns.sleeve.getNumSleeves());
   if (!count.ok) {
-    return { at: now, unavailable: `getNumSleeves failed: ${count.error}` };
+    const reason = `getNumSleeves failed: ${count.error}`;
+    // Only the game's access error means access is lost (spec § 7.1 case 4).
+    return SLEEVE_ACCESS_ERROR.test(count.error)
+      ? { at: now, unavailable: reason }
+      : { at: now, failed: reason };
   }
   const factions = [...player.value.factions];
   const covenantMember = factions.includes(GAME_CONSTANTS.COVENANT_FACTION);
@@ -125,6 +149,11 @@ export function observeSleeves(ns: SleeveWorkerPort, now: number): SleeveObserva
   const inGang = tryRead(() => ns.gang.inGang());
   const gang =
     inGang.ok && inGang.value ? tryRead(() => ns.gang.getGangInformation().faction) : null;
+  const gangReadError = !inGang.ok
+    ? `gang.inGang failed: ${inGang.error}`
+    : gang !== null && !gang.ok
+      ? `gang.getGangInformation failed: ${gang.error}`
+      : null;
 
   return {
     at: now,
@@ -141,5 +170,6 @@ export function observeSleeves(ns: SleeveWorkerPort, now: number): SleeveObserva
       contractCounts: bladeburnerMember ? readContractCounts(ns) : null,
     },
     gangFaction: gang !== null && gang.ok ? gang.value : null,
+    ...(gangReadError === null ? {} : { gangReadError }),
   };
 }

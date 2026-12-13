@@ -598,6 +598,7 @@ const hostileArb = fc.record({
       })),
       fc.constant<SleeveWrite>({ call: "setToBladeburnerAction", action: "Field Analysis" }),
       fc.constant<SleeveWrite>({ call: "travel", city: "Aevum" }),
+      fc.constant<SleeveWrite>({ call: "setToGymWorkout", gym: "Powerhouse Gym", stat: "dex" }),
     ),
     { minLength: 8, maxLength: 8 },
   ),
@@ -633,6 +634,7 @@ const hostileArb = fc.record({
 
 describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () => {
   it("never breaks a guard whatever the decision says", { timeout: 120_000 }, () => {
+    const gymCoverage = { admitted: 0, refusedPaused: 0, refusedMoney: 0 };
     for (const seed of SEEDS) {
       const s = sample(seed);
       const [hostile] = fc.sample(hostileArb, { seed: seed ^ 0x5a5a5a5a, numRuns: 1 });
@@ -640,7 +642,7 @@ describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () =
       const { h, config } = build(s);
       const why = `seed ${seed}`;
       const obs = observeSleeves(h.ns, NOW);
-      if ("unavailable" in obs) continue;
+      if ("unavailable" in obs || "failed" in obs) continue;
       const callsBeforeExecute = h.calls.length;
       // Another module spends between observe and execute.
       const liveMoney =
@@ -705,12 +707,34 @@ describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () =
         if (cost > 0) expect(c.moneyAfter, why).toBeGreaterThanOrEqual(reserve);
         if (cost > 0) expect(paused, why).toBe(false);
       }
-      // Cap: purchases + travel + gym reservations claimed by the plan.
+      // Cap: purchases + travel + the gym reservations the executor admitted
+      // live — always, gym-only plans included (a gym is a positive cost).
       const reservation = GYM_COST_PER_SEC * (GYM_COST_MULT[s.config.gym] ?? 0) * EVAL_SEC;
-      const gyms = assignments.filter((a) => a.phase === "gym").length;
+      const gymPhase = new Set(
+        assignments
+          .filter((a) => a.phase === "gym" || a.write?.call === "setToGymWorkout")
+          .map((a) => a.sleeve),
+      );
+      const admitted = execution.gymReservations;
       const spent = done.reduce((sum, c) => sum + positiveSpend(c), 0);
-      if (spent > 0) expect(spent + gyms * reservation, why).toBeLessThanOrEqual(budgetCap + EPS);
+      expect(spent + admitted.length * reservation, why).toBeLessThanOrEqual(budgetCap + EPS);
       expect(execution.budget.cap, why).toBeCloseTo(budgetCap, 3);
+      // Gym: only gym-phase sleeves, never while paused, never below the live reserve,
+      // and no setToGymWorkout for a sleeve whose reservation was refused.
+      for (const index of admitted) {
+        expect(gymPhase.has(index), why).toBe(true);
+        expect(paused, why).toBe(false);
+        expect(liveMoney - reservation, why).toBeGreaterThanOrEqual(reserve);
+      }
+      for (const c of calls.filter((x) => x.call === "setToGymWorkout")) {
+        expect(admitted, why).toContain(c.args[0] as number);
+      }
+      const readableGyms = [...gymPhase].filter((i) => i < s.sleeves.length);
+      if (readableGyms.length > admitted.length) {
+        gymCoverage[paused ? "refusedPaused" : "refusedMoney"] += 1;
+      } else if (admitted.length > 0) {
+        gymCoverage.admitted += 1;
+      }
       // Aug gates; Covenant gates.
       for (const c of calls.filter((x) => x.call === "purchaseSleeveAug")) {
         const index = c.args[0] as number;
@@ -752,6 +776,12 @@ describe("SC2 executor guards against a hostile plan over 200 fixed seeds", () =
           why,
         ).toHaveLength(0);
       }
+    }
+    // The gym paths must actually be exercised: admitted, refused while
+    // paused, refused on money (cap or live reserve).
+    console.info(`sleeves SC2 executor gym coverage: ${JSON.stringify(gymCoverage)}`);
+    for (const [path, count] of Object.entries(gymCoverage)) {
+      expect(count, `seeds reaching gym ${path}`).toBeGreaterThanOrEqual(3);
     }
   });
 });

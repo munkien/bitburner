@@ -27,8 +27,9 @@
  */
 import { evaluateSpend } from "../orchestrator/budget.ts";
 import { errorText, MEMORY_STEP } from "./observe.ts";
+import { bestCrime, type CrimeObjective } from "./crime.ts";
 import { recordWriteOutcome } from "./strategy.ts";
-import { formatSleevesNumber as fmt, taskFaction, writeTaskKey } from "./tasks.ts";
+import { crimeTask, formatSleevesNumber as fmt, taskFaction, writeTaskKey } from "./tasks.ts";
 import type {
   ResolvedSleevesConfig,
   SleeveAssignment,
@@ -84,6 +85,8 @@ export interface SleeveExecution {
   /** Live TaskKey per sleeve after the writes; `null` for an unreadable sleeve. */
   readonly liveTasks: readonly (TaskKey | null)[];
   readonly budget: { readonly reserve: number; readonly cap: number; readonly spent: number };
+  /** Sleeves whose gym reservation was admitted live (counted in `budget.spent`). */
+  readonly gymReservations: readonly number[];
   /** Why positive-cost spending stopped this evaluation, if it did. */
   readonly spendStop: string | null;
 }
@@ -160,7 +163,7 @@ export function executeSleeves(
   const gymConst = GAME_CONSTANTS.GYMS[config.phases.gym.location];
   const reservation =
     GAME_CONSTANTS.GYM_BASE_COST_PER_SEC * gymConst.costMult * config.evalIntervalSec;
-  let spent = decision.assignments.filter((a) => a.phase === "gym").length * reservation;
+  let spent = 0;
   let buys = 0;
   let covenantBuys = 0;
   let spendStop: string | null = null;
@@ -181,15 +184,19 @@ export function executeSleeves(
   };
   let abortLogged = false;
 
-  /** "ok" or the refusal reason; a refused positive cost on money grounds stops positive spending. */
-  const admit = (cost: number, label: string): "ok" | string => {
+  /**
+   * "ok" or the refusal reason; a refused positive cost on money grounds stops
+   * positive spending. A gym reservation (`purchase: false`) is not a buy, so
+   * `maxBuysPerCycle` does not apply to it; every other gate does.
+   */
+  const admit = (cost: number, label: string, purchase = true): "ok" | string => {
     if (purchasesStopped !== null) {
       return purchasesStopped;
     }
     if (!Number.isFinite(cost) || cost < 0) {
       return `refuse ${label}: invalid cost ${String(cost)}`;
     }
-    if (buys >= config.maxBuysPerCycle) {
+    if (purchase && buys >= config.maxBuysPerCycle) {
       return `maxBuysPerCycle ${config.maxBuysPerCycle} reached`;
     }
     if (cost !== 0) {
@@ -236,6 +243,9 @@ export function executeSleeves(
   const byIndex = new Map(decision.assignments.map((a) => [a.sleeve, a]));
 
   const factionConflict = (i: number, faction: string): string | null => {
+    if (obs.gangReadError !== undefined) {
+      return `gang faction unknown (${obs.gangReadError})`;
+    }
     if (!obs.playerFactions.includes(faction)) {
       return `${faction} is not a member faction`;
     }
@@ -263,12 +273,63 @@ export function executeSleeves(
     return null;
   };
 
+  // --- gym reservations, first in spend priority (spec § 7.5 item 1) ------
+  // The plan admitted them against the money and coordination it saw; here
+  // each is re-admitted against the live pause, live money (`evaluateSpend`
+  // on `sleeves.reserve`) and the cycle cap. A refused reservation degrades
+  // the sleeve to its best crime, which is written instead (incumbent gym
+  // sleeves included: a sleeve must not keep training while paused).
+  const objective: CrimeObjective =
+    config.phases.crime.karmaGoal !== null && obs.karma > config.phases.crime.karmaGoal
+      ? "karma"
+      : "money";
+  const degraded: number[] = [];
+  const gymReservations: number[] = [];
+  for (const a of [...decision.assignments].sort((x, y) => x.sleeve - y.sleeve)) {
+    if (a.phase === "manual" || a.phase === "skipped") {
+      continue; // never written, never trained by the suite
+    }
+    if (a.phase !== "gym" && a.write?.call !== "setToGymWorkout") {
+      continue;
+    }
+    const verdict = admit(reservation, `gym reservation sleeve=${a.sleeve}`, false);
+    if (verdict === "ok") {
+      spent += reservation;
+      gymReservations.push(a.sleeve);
+      continue;
+    }
+    const snap = readable(obs, a.sleeve);
+    if (snap === null) {
+      continue;
+    }
+    const crime = bestCrime(snap.person, objective, obs.bitNode).crime.name;
+    const write: SleeveWrite = { call: "setToCommitCrime", crime };
+    const reason = `crime "${crime}" (gym skipped: ${verdict})`;
+    log(`sleeves: sleeve=${a.sleeve} gym skipped: ${verdict}`);
+    byIndex.set(a.sleeve, { ...a, phase: "crime", desired: crimeTask(crime), write, reason });
+    if (!decision.writeOrder.includes(a.sleeve)) {
+      degraded.push(a.sleeve);
+    }
+  }
+  // Degraded sleeves are non-faction writes: they go before the faction writes.
+  const firstFaction = decision.writeOrder.findIndex(
+    (i) => byIndex.get(i)?.write?.call === "setToFactionWork",
+  );
+  const writeOrder =
+    firstFaction < 0
+      ? [...decision.writeOrder, ...degraded]
+      : [
+          ...decision.writeOrder.slice(0, firstFaction),
+          ...degraded,
+          ...decision.writeOrder.slice(firstFaction),
+        ];
+
   const written = new Set<number>();
   const skip = (a: SleeveAssignment, write: SleeveWrite, why: string): void => {
     writes.push({ sleeve: a.sleeve, call: write.call, outcome: "skipped", detail: why });
     log(`sleeves: sleeve=${a.sleeve} ${write.call} skipped: ${why}`);
   };
-  for (const i of decision.writeOrder) {
+  for (const i of writeOrder) {
     const a = byIndex.get(i);
     const write = a?.write ?? null;
     if (a === undefined || write === null || written.has(i)) {
@@ -460,6 +521,7 @@ export function executeSleeves(
     purchases,
     liveTasks: obs.sleeves.map((snap) => live.get(snap.index) ?? null),
     budget: { reserve, cap, spent },
+    gymReservations,
     spendStop: purchasesStopped ?? spendStop,
   };
 }

@@ -27,6 +27,7 @@ function world(overrides: Partial<FixtureSleeveWorld> = {}): FixtureSleeveWorld 
 
 function available(obs: ReturnType<typeof observeSleeves>): SleeveObservationAvailable {
   if ("unavailable" in obs) throw new Error(`unavailable: ${obs.unavailable}`);
+  if ("failed" in obs) throw new Error(`failed: ${obs.failed}`);
   return obs;
 }
 
@@ -95,11 +96,41 @@ describe("observeSleeves", () => {
     expect(obs.bladeburner).toEqual({ inBladeburner: true, contractCounts: null });
   });
 
-  it("a global failure (getNumSleeves throws) is unavailable with the reason, and no per-sleeve call follows", () => {
+  it("a transient global failure (getNumSleeves throws a non-access error) is failed, not unavailable, and no per-sleeve call follows", () => {
     const h = sleeveHarness(world(), 1e9);
     h.fake.mutate.injectSleeveFault({ method: "getNumSleeves", message: "kaput" });
-    expect(observeSleeves(h.ns, 7)).toEqual({ at: 7, unavailable: "getNumSleeves failed: kaput" });
+    expect(observeSleeves(h.ns, 7)).toEqual({ at: 7, failed: "getNumSleeves failed: kaput" });
     expect(h.calls.map((c) => c.call)).toEqual(["getNumSleeves"]);
+  });
+
+  it("getNumSleeves throwing the v3.0.1 access error means access is lost: unavailable", () => {
+    const h = sleeveHarness(world(), 1e9);
+    const message =
+      "You do not have access to the Sleeve API. This is either because you are not in BitNode-10 or because you do not have Source-File 10.";
+    h.fake.mutate.injectSleeveFault({ method: "getNumSleeves", message });
+    expect(observeSleeves(h.ns, 7)).toEqual({
+      at: 7,
+      unavailable: `getNumSleeves failed: ${message}`,
+    });
+  });
+
+  it.each([
+    ["gang.inGang", { gangFaction: null }],
+    ["gang.getGangInformation", { gangFaction: "Slum Snakes" }],
+  ])(
+    "a throwing %s marks the gang faction unknown (gangReadError), never a silent null",
+    (method, overrides) => {
+      const h = sleeveHarness(world(overrides), 1e9);
+      h.fake.mutate.injectSleeveFault({ method, message: "gang boom" });
+      const obs = available(observeSleeves(h.ns, 0));
+      expect(obs.gangReadError).toBe(`${method} failed: gang boom`);
+      expect(obs.gangFaction).toBeNull();
+    },
+  );
+
+  it("a healthy gang read sets no gangReadError", () => {
+    const h = sleeveHarness(world({ gangFaction: "Slum Snakes" }), 1e9);
+    expect(available(observeSleeves(h.ns, 0)).gangReadError).toBeUndefined();
   });
 
   it("without access makes zero ns.sleeve calls and names the BitNode and SF10 level", () => {

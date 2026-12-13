@@ -16,7 +16,10 @@ import type {
   SleevePurchase,
   SleevesConfigOverlay,
 } from "../../packages/suite/src/sleeves/types.ts";
-import type { FixtureSleeve } from "../../packages/suite/src/testing/fixtures.ts";
+import type {
+  FixtureSleeve,
+  FixtureSleeveFaction,
+} from "../../packages/suite/src/testing/fixtures.ts";
 import { sleeveHarness, sleevesConfig, type SleeveHarness } from "./sleeves-runtime-harness.ts";
 
 const RESERVATION = 144_000;
@@ -42,11 +45,16 @@ function setup(
   sleeves: FixtureSleeve[],
   money: number,
   overlay: SleevesConfigOverlay = {},
-  world: { covenantMember?: boolean; covenantSleevesBought?: number } = {},
+  world: {
+    covenantMember?: boolean;
+    covenantSleevesBought?: number;
+    factions?: FixtureSleeveFaction[];
+  } = {},
 ): Setup {
   const h = sleeveHarness({ bitNode: 10, sourceFile10: 0, sleeves, ...world }, money);
   const obs = observeSleeves(h.ns, 0);
   if ("unavailable" in obs) throw new Error(obs.unavailable);
+  if ("failed" in obs) throw new Error(obs.failed);
   const config = sleevesConfig(overlay).sleeves as unknown as ResolvedSleevesConfig;
   const lines: string[] = [];
   const result: Setup = {
@@ -289,5 +297,242 @@ describe("executeSleeves: Covenant guards", () => {
     expect(
       s.lines.some((l) => l.startsWith("WARN sleeves: buy sleeve failed: You already have")),
     ).toBe(true);
+  });
+});
+
+const gymWrite = (sleeve: number): SleeveAssignment => ({
+  sleeve,
+  phase: "gym",
+  desired: "CLASS:Powerhouse Gym:dex",
+  write: { call: "setToGymWorkout", gym: "Powerhouse Gym", stat: "dex" },
+  reason: "test",
+});
+const callsOf = (h: SleeveHarness, call: string): (readonly unknown[])[] =>
+  h.calls.filter((c) => c.call === call).map((c) => c.args);
+
+describe("executeSleeves: gym reservations are re-admitted live (Iron Law 6)", () => {
+  // A fresh sleeve (stats 1, money objective): the best crime is Shoplift
+  // (`Crimes.ts:6-21`, highest money/s at stats 1), its degrade target.
+  it("paused at the re-read (plan not paused): no setToGymWorkout; the sleeve commits its best crime", () => {
+    const s = setup([{ shock: 0 }], 2e7);
+    const result = s.execute([], [gymWrite(0)], { paused: true });
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+    expect(result.gymReservations).toEqual([]);
+    expect(result.budget.spent).toBe(0);
+    expect(s.lines).toContain(
+      "sleeves: sleeve=0 gym skipped: paused: coordination unavailable (coordination stale (age 600s > 120s))",
+    );
+  });
+
+  it("saving for an augmentation at the re-read: an incumbent gym sleeve (no planned write) stops training", () => {
+    const s = setup([{ shock: 0, task: "CLASS:Powerhouse Gym:dex" }], 2e7);
+    const saving = {
+      coordination: {
+        at: 0,
+        savingFor: { name: "NeuroFlux", price: 5e9 },
+        repFactions: [],
+        playerFaction: null,
+      },
+      why: null,
+    };
+    const result = executeSleeves(
+      {
+        assignments: [gym(0)],
+        writeOrder: [],
+        purchases: [],
+        budget: { reserve: 0, cap: Number.POSITIVE_INFINITY, plannedSpend: 0 },
+        paused: null,
+        nextState: EMPTY_SLEEVES_STATE,
+        configWarnings: [],
+        reason: "test",
+        events: [],
+      },
+      s.h.ns,
+      s.config,
+      {
+        obs: s.obs,
+        now: 0,
+        coordination: null,
+        rereadCoordination: () => saving,
+        log: (line) => s.lines.push(line),
+      },
+    );
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+    expect(result.gymReservations).toEqual([]);
+    expect(s.lines).toContain("sleeves: sleeve=0 gym skipped: paused: saving for NeuroFlux at 5e9");
+  });
+
+  it("over the cap (gym-only plan): money 1.1e7, reserve 1e7, share 0.1 → cap 1e5 < 144,000", () => {
+    const s = setup([{ shock: 0 }], 1.1e7);
+    const result = s.execute([], [gymWrite(0)]);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+    expect(result.budget).toEqual({ reserve: 1e7, cap: 1e5, spent: 0 });
+  });
+
+  it("live money fell after observe: the reservation would leave less than the reserve", () => {
+    const s = setup([{ shock: 0 }], 1e9);
+    s.h.fake.mutate.setMoney(1e7 + 1e5); // 1.01e7 − 144,000 < 1e7
+    s.execute([], [gymWrite(0)]);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+  });
+
+  it("admitted: the gym write is made and the reservation counts toward spent", () => {
+    const s = setup([{ shock: 0 }], 2e7);
+    const result = s.execute([], [gymWrite(0)]);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([[0, "Powerhouse Gym", "dex"]]);
+    expect(result.gymReservations).toEqual([0]);
+    expect(result.budget.spent).toBe(RESERVATION);
+  });
+});
+
+describe("executeSleeves: spend accounting and strict stop", () => {
+  // money 2e7, reserve 1e7, share 0.1 → cap = 1e6.
+  it("a successful travel counts $200k toward the cap: a later $900k aug no longer fits", () => {
+    const s = setup(
+      [
+        { shock: 0, city: "Aevum" },
+        { shock: 0, purchasableAugs: [{ name: "A", cost: 900_000 }] },
+      ],
+      2e7,
+    );
+    const result = s.execute(
+      [{ kind: "aug", sleeve: 1, aug: "A", cost: 900_000 }],
+      [
+        {
+          sleeve: 0,
+          phase: "travel",
+          desired: "CLASS:Powerhouse Gym:dex",
+          write: { call: "travel", city: "Sector-12" },
+          reason: "test",
+        },
+      ],
+    );
+    expect(callsOf(s.h, "travel")).toEqual([[0, "Sector-12"]]);
+    expect(augBuys(s.h)).toEqual([]); // 200,000 + 900,000 > 1,000,000
+    expect(result.budget.spent).toBe(200_000);
+    expect(result.purchases.map((p) => [p.kind, p.cost, p.ok])).toEqual([
+      ["travel", 200_000, true],
+    ]);
+  });
+
+  it("strict priority: once a buy is over the cap, a cheaper later buy is not substituted", () => {
+    const s = setup(
+      [
+        {
+          shock: 0,
+          purchasableAugs: [
+            { name: "Big", cost: 1.5e6 },
+            { name: "Small", cost: 1e5 },
+          ],
+        },
+      ],
+      2e7,
+    );
+    const result = s.execute([
+      { kind: "aug", sleeve: 0, aug: "Big", cost: 1.5e6 },
+      { kind: "aug", sleeve: 0, aug: "Small", cost: 1e5 },
+    ]);
+    expect(augBuys(s.h)).toEqual([]);
+    expect(result.spendStop).toMatch(/^hold: buy aug "Big" sleeve=0 cost .* over cap/);
+    expect(
+      s.lines.filter((l) => l.includes('buy aug "Small"') && l.includes("over cap")),
+    ).toHaveLength(1);
+  });
+
+  it("a positive cost refused on the live reserve stops later positive buys, but a $0 buy still goes through", () => {
+    const s = setup(
+      [
+        {
+          shock: 0,
+          purchasableAugs: [
+            { name: "A", cost: 1e6 },
+            { name: "B", cost: 1e5 },
+            { name: "Free", cost: 0 },
+          ],
+        },
+      ],
+      1e9,
+    );
+    s.h.fake.mutate.setMoney(1.05e7); // A would leave 9.5e6 < 1e7; B alone would fit (1.04e7)
+    const result = s.execute([
+      { kind: "aug", sleeve: 0, aug: "A", cost: 1e6 },
+      { kind: "aug", sleeve: 0, aug: "B", cost: 1e5 },
+      { kind: "aug", sleeve: 0, aug: "Free", cost: 0 },
+    ]);
+    expect(augBuys(s.h)).toEqual(["Free"]);
+    expect(result.spendStop).toMatch(/^hold: .*would fall below reserve 10000000/);
+  });
+
+  it.each([0.5, 1])(
+    "shock %s (> 0, however small) blocks an aug; shock exactly 0 allows it",
+    (shock) => {
+      const s = setup(
+        [
+          { shock, purchasableAugs: [{ name: "A", cost: 0 }] },
+          { shock: 0, purchasableAugs: [{ name: "B", cost: 0 }] },
+        ],
+        1e9,
+      );
+      s.execute([
+        { kind: "aug", sleeve: 0, aug: "A", cost: 0 },
+        { kind: "aug", sleeve: 1, aug: "B", cost: 0 },
+      ]);
+      expect(augBuys(s.h)).toEqual(["B"]);
+      expect(s.lines).toContain(`sleeves: buy aug "A" sleeve=0 refused: shock ${shock} > 0`);
+    },
+  );
+});
+
+describe("executeSleeves: write guards", () => {
+  it("writes only on change: a desired task equal to the live task makes no call", () => {
+    const s = setup(
+      [
+        { shock: 0, task: "CRIME:Shoplift" },
+        { shock: 0, task: "CRIME:Mug" },
+      ],
+      1e9,
+    );
+    const crime = (sleeve: number): SleeveAssignment => ({
+      sleeve,
+      phase: "crime",
+      desired: "CRIME:Shoplift",
+      write: { call: "setToCommitCrime", crime: "Shoplift" },
+      reason: "test",
+    });
+    s.execute([], [crime(0), crime(1)]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[1, "Shoplift"]]);
+  });
+
+  const cyberSec: FixtureSleeveFaction[] = [
+    { name: "CyberSec", member: true, offers: ["hacking"] },
+  ];
+  const factionWrite = (sleeve: number): SleeveAssignment => ({
+    sleeve,
+    phase: "faction",
+    desired: "FACTION:CyberSec:hacking",
+    write: { call: "setToFactionWork", faction: "CyberSec", workType: "hacking" },
+    reason: "test",
+  });
+
+  it("pre-check: a faction another sleeve is decided onto (not yet live) is never written", () => {
+    const s = setup([{ shock: 0 }, { shock: 0 }], 1e9, {}, { factions: cyberSec });
+    s.execute([], [factionWrite(0), factionWrite(1)]);
+    expect(callsOf(s.h, "setToFactionWork")).toEqual([]);
+    expect(s.h.fake.counters.factionWorkThrows).toBe(0);
+    expect(s.lines).toContain(
+      "sleeves: sleeve=0 setToFactionWork skipped: faction conflict: sleeve 1 is assigned CyberSec",
+    );
+  });
+
+  it("gang faction unknown (gangReadError): no setToFactionWork at all", () => {
+    const s = setup([{ shock: 0 }], 1e9, {}, { factions: cyberSec });
+    s.execute([], [factionWrite(0)], { obs: { gangReadError: "gang.inGang failed: x" } });
+    expect(callsOf(s.h, "setToFactionWork")).toEqual([]);
+    expect(s.lines).toContain(
+      "sleeves: sleeve=0 setToFactionWork skipped: faction conflict: gang faction unknown (gang.inGang failed: x)",
+    );
   });
 });

@@ -136,7 +136,33 @@ export function runSleevesOnce(
       return inactive("disabled", reason);
     }
 
-    const obs = observeSleeves(ns, now);
+    const observed = observeSleeves(ns, now);
+    if ("failed" in observed) {
+      // Transient (spec § 7.1 permits exit only on lost access): skip this
+      // evaluation, record it, keep the state and keep the worker running.
+      log(`WARN sleeves: evaluation skipped: ${observed.failed}`);
+      const status = sleevesInactiveStatus({
+        now,
+        state: "running",
+        reason: `evaluation skipped: ${observed.failed}`,
+        bitNode,
+        evalIntervalSec: resolution.config.evalIntervalSec,
+        reserve: resolution.config.reserve,
+        configWarnings: allWarnings,
+        lastError: observed.failed,
+      });
+      finish(status, state);
+      return {
+        state,
+        status,
+        observation,
+        decision: null,
+        execution: null,
+        config: resolution.config,
+        printedWarnings,
+      };
+    }
+    const obs = observed;
     observation = obs;
     if ("unavailable" in obs) {
       log(`sleeves: unavailable — ${obs.unavailable}`);
@@ -145,10 +171,19 @@ export function runSleevesOnce(
 
     const maxAge = resolution.config.coordinationMaxAgeSec;
     const read = readCoordination(readStatusText(ns), now, maxAge);
+    // Gang faction unknown (a gang read threw): fail safe — no faction phase
+    // this evaluation, rather than trusting `gangFaction: null` (Iron Law 9).
+    let decideCoordination = read.coordination;
+    if (obs.gangReadError !== undefined) {
+      log(`WARN sleeves: faction phase skipped: gang faction unknown (${obs.gangReadError})`);
+      if (decideCoordination !== null) {
+        decideCoordination = { ...decideCoordination, repFactions: [] };
+      }
+    }
     const decision = decideSleeves(
       obs,
       resolution.config,
-      { now, money: obs.money, coordination: read.coordination, coordinationWhy: read.why },
+      { now, money: obs.money, coordination: decideCoordination, coordinationWhy: read.why },
       state,
     );
     for (const event of decision.events) {

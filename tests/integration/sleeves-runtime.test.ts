@@ -271,6 +271,79 @@ describe("SC5: conflicts never reach the game", () => {
     expect(lines).toContain("sleeves: faction skipped: Slum Snakes is the gang faction");
     expect(lines).toContain("sleeves: faction skipped: Sector-12 is occupied by sleeve 2");
   });
+
+  it.each(["gang.inGang", "gang.getGangInformation"])(
+    "a throwing %s fails safe: gang faction unknown, no faction phase, no setToFactionWork",
+    (method) => {
+      const r = run({
+        sleeves: [{ ...READY }],
+        factions: [{ name: "Slum Snakes", member: true, offers: ["field", "security"] }],
+        gangFaction: "Slum Snakes",
+        inBladeburner: false,
+      });
+      r.h.fake.mutate.injectSleeveFault({ method, message: "gang boom" });
+      const cycle = r.evaluate({
+        repFactions: [
+          { faction: "Slum Snakes", targetRep: 1e5, currentRep: 1, augmentation: null },
+        ],
+      });
+      expect(cycle.status.sleeves[0]?.phase).toBe("crime");
+      expect(r.h.calls.filter((c) => c.call === "setToFactionWork")).toHaveLength(0);
+      expect(r.h.fake.counters.factionWorkThrows).toBe(0);
+      expect(prints(r.h)).toContain(
+        `WARN sleeves: faction phase skipped: gang faction unknown (${method} failed: gang boom)`,
+      );
+      // Next evaluation with a healthy gang read still excludes the gang faction by name.
+      r.advance(MIN);
+      r.evaluate({
+        repFactions: [
+          { faction: "Slum Snakes", targetRep: 1e5, currentRep: 1, augmentation: null },
+        ],
+      });
+      expect(r.h.calls.filter((c) => c.call === "setToFactionWork")).toHaveLength(0);
+    },
+  );
+});
+
+describe("Spec § 7.2/§ 7.6: setToFactionWork returning false", () => {
+  it("appends the work type to rejectedWork[faction], persists it, and the next evaluation tries the next type", () => {
+    // Combat and charisma 100, hacking 1, int 0 (simplified scores, spec § 7.4.3):
+    // field = 0.9×501/5.5 ≈ 82.0 > security = 0.9×401/4.5 ≈ 80.2 > hacking = 1.
+    // an unlisted faction (all three assumed by the planner) offering only hacking on the fake, so the game returns false for field, then security.
+    const strong = {
+      ...READY,
+      skills: { strength: 100, defense: 100, dexterity: 100, agility: 100, charisma: 100 },
+    };
+    const r = run({
+      sleeves: [strong],
+      factions: [{ name: "Shadowbrokers", member: true, offers: ["hacking"] }],
+    });
+    const cyberSec = {
+      repFactions: [
+        { faction: "Shadowbrokers", targetRep: 1e5, currentRep: 1, augmentation: null },
+      ],
+    };
+    const first = r.evaluate(cyberSec);
+    expect(r.writesTo(0)).toEqual(["setToFactionWork(Shadowbrokers,field)"]);
+    expect(first.state.sleeves[0]?.rejectedWork).toEqual({ Shadowbrokers: ["field"] });
+    expect(first.state.sleeves[0]?.lastSet).not.toBe("FACTION:Shadowbrokers:field");
+    const persisted = JSON.parse(r.h.fake.fs.read("/data/sleeves.json")) as {
+      state: SleevesState;
+    };
+    expect(persisted.state.sleeves[0]?.rejectedWork).toEqual({ Shadowbrokers: ["field"] });
+    expect(prints(r.h)).toContain("WARN sleeves: setToFactionWork sleeve=0 failed: returned false");
+    r.advance(MIN);
+    const second = r.evaluate(cyberSec);
+    expect(second.state.sleeves[0]?.rejectedWork).toEqual({ Shadowbrokers: ["field", "security"] });
+    r.advance(MIN);
+    r.evaluate(cyberSec);
+    expect(r.writesTo(0)).toEqual([
+      "setToFactionWork(Shadowbrokers,field)",
+      "setToFactionWork(Shadowbrokers,security)",
+      "setToFactionWork(Shadowbrokers,hacking)",
+    ]);
+    expect(r.h.fake.inspect().sleeves.sleeves[0]?.task).toBe("FACTION:Shadowbrokers:hacking");
+  });
 });
 
 describe("Spec § 14.5: vacate before take", () => {
@@ -364,23 +437,33 @@ describe("SC6: error resilience", () => {
     ]);
   });
 
-  it("a failed getResetInfo is reported unavailable with zero sleeve calls", () => {
-    const r = run({ sleeves: [{ ...READY }] });
-    const brokenNs = new Proxy(r.h.ns, {
-      get(target, prop, receiver) {
-        if (prop === "getResetInfo") {
-          return () => {
-            throw new Error("boom");
-          };
-        }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
-    const cycle = runSleevesOnce(brokenNs, sleevesConfig(), r.h.fake.clock.now());
-    expect(cycle.status.state).toBe("unavailable");
-    expect(cycle.status.reason).toBe("getResetInfo failed: boom");
-    expect(r.h.calls).toHaveLength(0);
-  });
+  it.each(["getResetInfo", "getPlayer"])(
+    "a transient %s throw skips the evaluation (running, lastError set, zero sleeve calls) and the next evaluation recovers",
+    (method) => {
+      const r = run({ sleeves: [{ ...READY }] });
+      const brokenNs = new Proxy(r.h.ns, {
+        get(target, prop, receiver) {
+          if (prop === method) {
+            return () => {
+              throw new Error("boom");
+            };
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      seedCoordination(r.h.fake, { at: r.h.fake.clock.now() });
+      const cycle = runSleevesOnce(brokenNs, sleevesConfig(), r.h.fake.clock.now());
+      expect(cycle.status.state).toBe("running");
+      expect(cycle.status.reason).toBe(`evaluation skipped: ${method} failed: boom`);
+      expect(cycle.status.lastError).toBe(`${method} failed: boom`);
+      expect(r.h.calls).toHaveLength(0);
+      expect(prints(r.h)).toContain(`WARN sleeves: evaluation skipped: ${method} failed: boom`);
+      // Next evaluation on a healthy port does the work.
+      const next = r.evaluate();
+      expect(next.status.lastError).toBeNull();
+      expect(r.writesTo(0)).toEqual(["setToCommitCrime(Shoplift)"]);
+    },
+  );
 
   it("an unexpected exception is logged at error, stored as lastError, never thrown, and the next evaluation recovers", () => {
     const r = run({ sleeves: [{ ...READY }] });
