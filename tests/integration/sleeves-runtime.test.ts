@@ -557,7 +557,8 @@ describe("Spec § 7.10: paused, pauseReason and coordination come from one coord
    * A fresh sleeve (stats 1) plans the Powerhouse gym, so the executor makes
    * its one coordination re-read before admitting the reservation. `change`
    * rewrites `/data/status.json` between the evaluation-start read (1st) and
-   * that re-read (2nd); the persisted status must describe the re-read.
+   * that re-read (2nd); the persisted status must describe the re-read when
+   * the re-read is what pauses, and the start read otherwise.
    */
   function rereadRun(change: (h: SleeveHarness, now: number) => void): {
     readonly h: SleeveHarness;
@@ -630,7 +631,10 @@ describe("Spec § 7.10: paused, pauseReason and coordination come from one coord
     });
   });
 
-  it("re-read not paused but changed: not paused, and coordination is the re-read's (repFactions, playerFaction)", () => {
+  it("re-read not paused but changed: not paused, and coordination stays the read the decision used", () => {
+    // The re-read names a new rep target (NiteSec) the decision never saw:
+    // the sleeve was assigned against the start read (repFactions [], so no
+    // faction phase). Status must describe that read, not the re-read.
     const r = rereadRun((h, now) =>
       seedCoordination(h.fake, {
         at: now,
@@ -639,14 +643,18 @@ describe("Spec § 7.10: paused, pauseReason and coordination come from one coord
       }),
     );
     expect(r.reads).toBe(2);
+    expect(r.h.calls.filter((c) => c.call === "setToGymWorkout").map((c) => c.args)).toEqual([
+      [0, "Powerhouse Gym", "dex"],
+    ]);
+    expect(r.h.calls.filter((c) => c.call === "setToFactionWork")).toEqual([]);
     expect(r.status.paused).toBe(false);
     expect(r.status.pauseReason).toBeNull();
     expect(r.status.coordination).toEqual({
       fresh: true,
       ageSec: 0,
       savingFor: null,
-      repFactions: ["NiteSec"],
-      playerFaction: "NiteSec",
+      repFactions: [],
+      playerFaction: null,
     });
   });
 

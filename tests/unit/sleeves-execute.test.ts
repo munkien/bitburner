@@ -15,6 +15,7 @@ import type {
   SleeveObservationAvailable,
   SleevePurchase,
   SleevesConfigOverlay,
+  SleevesCoordination,
   SleeveWorkerPort,
 } from "../../packages/suite/src/sleeves/types.ts";
 import type {
@@ -366,6 +367,89 @@ describe("executeSleeves: gym reservations are re-admitted live (Iron Law 6)", (
     expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
     expect(result.gymReservations).toEqual([]);
     expect(s.lines).toContain("sleeves: sleeve=0 gym skipped: paused: saving for NeuroFlux at 5e9");
+  });
+
+  /** Executes one gym plan with a given decision pause, start coordination and re-read. */
+  function runCoordinationCase(
+    decisionPaused: { reason: string } | null,
+    start: SleevesCoordination | null,
+    reread: SleevesCoordination,
+  ): { s: Setup; result: ReturnType<typeof executeSleeves> } {
+    const s = setup([{ shock: 0 }], 2e7);
+    const result = executeSleeves(
+      {
+        assignments: [gymWrite(0)],
+        writeOrder: [0],
+        purchases: [],
+        budget: { reserve: 0, cap: Number.POSITIVE_INFINITY, plannedSpend: 0 },
+        paused: decisionPaused,
+        nextState: EMPTY_SLEEVES_STATE,
+        configWarnings: [],
+        reason: "test",
+        events: [],
+      },
+      s.h.ns,
+      s.config,
+      {
+        obs: s.obs,
+        now: 0,
+        coordination: start,
+        rereadCoordination: () => {
+          s.rereads += 1;
+          return { coordination: reread, why: null };
+        },
+        log: (line) => s.lines.push(line),
+      },
+    );
+    return { s, result };
+  }
+
+  it("re-read unpaused, plan unpaused but re-read changed: coordination is the start read the decision used", () => {
+    const start: SleevesCoordination = {
+      at: 0,
+      savingFor: null,
+      repFactions: [{ faction: "CyberSec", targetRep: 5e3, currentRep: 0, augmentation: null }],
+      playerFaction: null,
+    };
+    const reread: SleevesCoordination = {
+      at: 1,
+      savingFor: null,
+      repFactions: [{ faction: "NiteSec", targetRep: 1e4, currentRep: 0, augmentation: null }],
+      playerFaction: "NiteSec",
+    };
+    const { s, result } = runCoordinationCase(null, start, reread);
+    expect(s.rereads).toBe(1);
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([[0, "Powerhouse Gym", "dex"]]);
+    expect(result.paused).toBeNull();
+    expect(result.coordination).toBe(start);
+  });
+
+  it("re-read unpaused while the plan was paused: stays paused with the plan's reason and the plan's coordination", () => {
+    const start: SleevesCoordination = {
+      at: 0,
+      savingFor: { name: "NeuroFlux", price: 5e9 },
+      repFactions: [],
+      playerFaction: null,
+    };
+    const reread: SleevesCoordination = {
+      at: 1,
+      savingFor: null,
+      repFactions: [],
+      playerFaction: null,
+    };
+    const { s, result } = runCoordinationCase(
+      { reason: "paused: saving for NeuroFlux at 5e9" },
+      start,
+      reread,
+    );
+    expect(s.rereads).toBe(1);
+    // The plan's pause still governs: the gym degrades to the best crime.
+    expect(callsOf(s.h, "setToGymWorkout")).toEqual([]);
+    expect(callsOf(s.h, "setToCommitCrime")).toEqual([[0, "Shoplift"]]);
+    expect(result.paused).toEqual({ reason: "paused: saving for NeuroFlux at 5e9" });
+    // paused, pauseReason and coordination describe the same (start) snapshot.
+    expect(result.coordination).toBe(start);
+    expect(result.coordination?.savingFor?.name).toBe("NeuroFlux");
   });
 
   it("over the cap (gym-only plan): money 1.1e7, reserve 1e7, share 0.1 → cap 1e5 < 144,000", () => {

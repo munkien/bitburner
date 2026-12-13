@@ -193,9 +193,9 @@ export function executeSleeves(
   let pause: string | null | undefined;
   /**
    * The one coordination snapshot `pause` was derived from (single source of
-   * truth for status): the evaluation-start read until the live re-read runs,
-   * then the re-read's — unless the re-read found no pause and the plan's
-   * (evaluation-start) pause still applies, which keeps the start snapshot.
+   * truth for status): the evaluation-start read (the one decideSleeves used),
+   * replaced by the live re-read only when the re-read itself is the source
+   * of the pause (coordination unavailable, or saving for an augmentation).
    */
   let pauseCoordination: SleevesCoordination | null = context.coordination;
 
@@ -211,8 +211,10 @@ export function executeSleeves(
       } else if (decision.paused !== null) {
         pause = decision.paused.reason;
       } else {
+        // No pause either way: keep the evaluation-start snapshot — the exact
+        // coordination decideSleeves assigned against — so status describes
+        // the rep targets the decision actually considered.
         pause = null;
-        pauseCoordination = fresh.coordination;
       }
     }
     return pause;
