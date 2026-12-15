@@ -297,6 +297,34 @@ export interface Sleeves {
   readonly bitnodeOverrides: Readonly<Record<string, SleevesOverride>>;
 }
 
+export type GangAggressiveness = "conservative" | "balanced" | "aggressive";
+
+export interface Gang {
+  readonly enabled: boolean;
+  /** Seconds between worker evaluations. */
+  readonly evalIntervalSec: number;
+  /** The only reserve binding gang equipment spending. */
+  readonly reserve: number;
+  /** Share of spare money (money - reserve) gang may spend in one evaluation. */
+  readonly maxSpendShare: number;
+  /** Hard ceiling on equipment purchases in one evaluation. */
+  readonly maxBuysPerCycle: number;
+  /** Task-selection and territory-warfare posture. */
+  readonly aggressiveness: GangAggressiveness;
+  /** Maximum gang size; capped by the game at 12. */
+  readonly maxMembers: number;
+  /** Territory share the strategy tries to reach (0..1). */
+  readonly territoryTarget: number;
+  /** Buy gang-member equipment and augmentations inside the budget. */
+  readonly equipmentEnabled: boolean;
+  /** Ascend members whose best multiplier gain meets the threshold. */
+  readonly ascendEnabled: boolean;
+  /** Minimum best stat multiplier gain (new/old) required to ascend. */
+  readonly ascendMinGain: number;
+  /** Ascension may spend at most this share of the gang's current respect. */
+  readonly ascendMaxRespectShare: number;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -310,4 +338,5 @@ export interface Config {
   readonly hacknet: Hacknet;
   readonly contracts: Contracts;
   readonly sleeves: Sleeves;
+  readonly gang: Gang;
 }

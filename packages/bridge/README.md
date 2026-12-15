@@ -250,7 +250,7 @@ run supervisor.ts
 
 `main.ts` does **not** auto-start it: zero-touch auto-spawn was considered on
 2026-11-22 and declined by the operator (see
-`.tenet/runs/2026-11-20-bn1-suite/file-sync-watch.md`). Running only `main.ts`
+`docs/specs/bn1-suite-file-sync-watch.md`). Running only `main.ts`
 means a bridge push will not restart it.
 
 Known gap: the bridge writes the restart request but does not yet read the ack,

@@ -1,9 +1,0 @@
-{"check": "test:props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files  7 passed (7) | Tests  15 passed (15)", "recorded_by": "sleeve_spend_guard_critic"}
-{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Tests  1427 passed (1427) (an earlier run in this round saw 1 transient failure in sleeves-execute.test.ts while the shared checkout was apparently being mutated; clean rerun at HEAD fbd6778 passed)", "recorded_by": "sleeve_manual_coexistence_critic"}
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean", "recorded_by": "sleeve_manual_coexistence_critic"}
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
-{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean", "recorded_by": "code_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
-{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  99 passed (99) Tests  1427 passed (1427)", "recorded_by": "code_critic"}
-{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Tests  15 passed (15)", "recorded_by": "code_critic"}
-{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 1, "output_excerpt": "Tests 5 failed | 62 passed (67); failures: Scenario 2 x4, Scenario 6 x1 (viaMain, S5)", "recorded_by": "code_critic"}

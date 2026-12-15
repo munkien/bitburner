@@ -29,7 +29,14 @@
     "stealLimit": 0.5
   },
   "factions": {
-    "priority": ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
+    "priority": [
+      "Daedalus",
+      "Aevum",
+      "Chongqing",
+      "Sector-03",
+      "Bachman Industries",
+      "ECorp"
+    ],
     "repTargets": {
       "Daedalus": 10000000,
       "Aevum": 8000000,
@@ -40,7 +47,12 @@
     }
   },
   "augmentations": {
-    "priority": ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
+    "priority": [
+      "The Red Pill",
+      "Buffer Overflow",
+      "Deep Dive",
+      "Enhanced Processing"
+    ],
     "keepReserve": 10000000000
   },
   "watchdog": {
@@ -85,7 +97,11 @@
     "maxBuysPerCycle": 50,
     "projectionDriftTolerance": 0.01,
     "hashSellThreshold": 0.9,
-    "hashSpend": [{ "upgrade": "Sell for Money" }]
+    "hashSpend": [
+      {
+        "upgrade": "Sell for Money"
+      }
+    ]
   },
   "contracts": {
     "enabled": true,
@@ -101,7 +117,11 @@
     "maxSpendShare": 0.1,
     "maxBuysPerCycle": 10,
     "phases": {
-      "order": ["faction", "bladeburner", "crime"],
+      "order": [
+        "faction",
+        "bladeburner",
+        "crime"
+      ],
       "shockThreshold": 0,
       "sync": {
         "enabled": true,
@@ -142,5 +162,19 @@
       "memoryCap": 100
     },
     "bitnodeOverrides": {}
+  },
+  "gang": {
+    "enabled": true,
+    "evalIntervalSec": 60,
+    "reserve": 10000000,
+    "maxSpendShare": 0.25,
+    "maxBuysPerCycle": 20,
+    "aggressiveness": "balanced",
+    "maxMembers": 12,
+    "territoryTarget": 0.8,
+    "equipmentEnabled": true,
+    "ascendEnabled": true,
+    "ascendMinGain": 1.25,
+    "ascendMaxRespectShare": 0.1
   }
 }

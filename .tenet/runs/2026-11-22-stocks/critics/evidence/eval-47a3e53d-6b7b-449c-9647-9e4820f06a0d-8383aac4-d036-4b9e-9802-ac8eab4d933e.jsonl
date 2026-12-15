@@ -1,7 +1,0 @@
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit\n(no errors)", "recorded_by": "market_fidelity_critic"}
-{"check": "unit+integration+sim+prop+bridge", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files  62 passed (62)\nTests  747 passed (747)", "recorded_by": "market_fidelity_critic"}
-{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files  5 passed (5)\nTests  11 passed (11)", "recorded_by": "market_fidelity_critic"}
-{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files  3 passed (3)\nTests  15 passed (15)", "recorded_by": "market_fidelity_critic"}
-{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files  2 passed (2)\nTests  17 passed (17)", "recorded_by": "market_fidelity_critic"}
-{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "> eslint .\n(no findings)", "recorded_by": "market_fidelity_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "Checking formatting...\nAll matched files use Prettier code style!", "recorded_by": "market_fidelity_critic"}

@@ -3,7 +3,7 @@
  *
  * `HacknetPort` is the only `ns.hacknet` surface the suite may use. It mirrors
  * the exact v3.0.1 names in
- * `.tenet/runs/2026-11-26-hacknet-contracts/research/hacknet-and-contracts-api-v3.md`
+ * `docs/research/hacknet-and-contracts-api-v3.md`
  * § 3. Both the real game namespace and the deterministic fake satisfy it.
  *
  * `GAME_CONSTANTS` below is a transcription of the game's own rule table, not

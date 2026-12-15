@@ -374,7 +374,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   if (sleevesLine !== undefined) {
     context.ns.print(sleevesLine);
   }
-  const status = buildStatus(
+  const baseStatus = buildStatus(
     context.runId,
     context.now,
     observation,
@@ -386,6 +386,13 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     hacknetStatusRecord(observation, decision, execution.hacknet),
     sleevesSlices,
   );
+  const status: Status =
+    execution.gangLaunch === undefined
+      ? baseStatus
+      : {
+          ...baseStatus,
+          gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason },
+        };
   const written = writeStatus(context.ns, status);
   const finalStatus = written
     ? status

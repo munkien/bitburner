@@ -1,3 +1,0 @@
-{"check": "S4 sleeves tests", "command": "npx vitest run tests/unit/sleeves-worker-launch.test.ts tests/unit/sleeves-act-launch.test.ts tests/integration/sleeves-orchestrator.test.ts tests/unit/sleeves-ram-boundary.test.ts tests/unit/sleeves-config-merge.test.ts", "exit_code": 0, "output_excerpt": "Test Files  5 passed (5) Tests  31 passed (31)", "recorded_by": "test_critic"}
-{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "main.ts (223757 bytes) ... sleeves/worker.ts (94116 bytes)", "recorded_by": "sleeve_fake_fidelity_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "sleeve_fake_fidelity_critic"}

@@ -11,6 +11,8 @@ export type {
   Config,
   Contracts,
   FactionPriorities,
+  Gang,
+  GangAggressiveness,
   Hacknet,
   HashSpendEntry,
   HashUpgradeName,

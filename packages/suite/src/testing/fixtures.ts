@@ -143,6 +143,8 @@ export interface Bn1Fixture {
   stock: StockFixture;
   /** Sleeve world overlay; absent on the BN1 kinds (no sleeve access). */
   sleeveWorld?: FixtureSleeveWorld;
+  /** Gang world overlay (A6); absent means no gang and a clean no-op. */
+  gangWorld?: FixtureGangWorld;
 }
 
 /** One sleeve seeded into the fake sleeve world (spec § 13). */
@@ -180,6 +182,7 @@ export interface FixtureSleeveFaction {
  */
 export interface FixtureSleeveWorld {
   bitNode: number;
+  sourceFile2?: number;
   sourceFile10: number;
   /** A BitNode-option override of the **active** SF10 level (access uses it; the count does not). */
   sourceFile10Override?: number;
@@ -254,7 +257,61 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
   };
 }
 
+/** One gang member seeded into the fake gang world. */
+export interface FixtureGangMember {
+  name: string;
+  task?: string;
+  earnedRespect?: number;
+  /** Skill levels (default 1 each); experience is derived from the level. */
+  skills?: Partial<Record<"hack" | "str" | "def" | "dex" | "agi" | "cha", number>>;
+  upgrades?: readonly string[];
+  augmentations?: readonly string[];
+  ascPoints?: Partial<Record<"hack" | "str" | "def" | "dex" | "agi" | "cha", number>>;
+}
+
+/** A rival gang seeded into the fake territory map. */
+export interface FixtureRivalGang {
+  name: string;
+  power: number;
+  territory: number;
+}
+
+/** The fake gang overlay (A6). Absent means the player has no gang. */
+export interface FixtureGangWorld {
+  faction?: string | null;
+  isHacking?: boolean;
+  respect?: number;
+  wanted?: number;
+  territory?: number;
+  power?: number;
+  territoryWarfareEngaged?: boolean;
+  members?: readonly FixtureGangMember[];
+  rivals?: readonly FixtureRivalGang[];
+  rngSeed?: number;
+  /** BitNode / SF2 access overlay used by the gang launcher tests. */
+  bitNode?: number;
+  sourceFile2?: number;
+}
+
 /** A copy of `fixture` with a sleeve world overlay (spec § 13); the input is not modified. */
 export function withSleeveWorld(fixture: Bn1Fixture, world: FixtureSleeveWorld): Bn1Fixture {
   return { ...fixture, sleeveWorld: structuredClone(world) };
+}
+
+/** A copy of `fixture` with a gang world overlay (A6); the input is not modified. */
+export function withGangWorld(fixture: Bn1Fixture, world: FixtureGangWorld): Bn1Fixture {
+  const sleeve: FixtureSleeveWorld = fixture.sleeveWorld ?? {
+    bitNode: world.bitNode ?? 1,
+    sourceFile10: 0,
+    sleeves: [],
+  };
+  return {
+    ...fixture,
+    sleeveWorld: structuredClone({
+      ...sleeve,
+      bitNode: world.bitNode ?? sleeve.bitNode,
+      ...(world.sourceFile2 === undefined ? {} : { sourceFile2: world.sourceFile2 }),
+    }),
+    gangWorld: structuredClone(world),
+  };
 }

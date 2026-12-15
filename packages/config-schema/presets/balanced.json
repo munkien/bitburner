@@ -1,15 +1,25 @@
 {
   "preset": "balanced",
   "spending": {
-    "homeRam": { "cap": 5, "baseRam": 4 },
-    "cloudServers": { "cap": 3 },
-    "augmentations": { "cap": 6 },
+    "homeRam": {
+      "cap": 5,
+      "baseRam": 4
+    },
+    "cloudServers": {
+      "cap": 3
+    },
+    "augmentations": {
+      "cap": 6
+    },
     "reserve": 1000000000000
   },
   "targeting": {
     "minMoneyRatio": 0.5,
     "maxSecurityRatio": 0.7,
-    "scoreWeights": { "money": 1.5, "security": 0.8 }
+    "scoreWeights": {
+      "money": 1.5,
+      "security": 0.8
+    }
   },
   "batching": {
     "batchType": "hack_grow_weaken",
@@ -19,7 +29,14 @@
     "stealLimit": 0.5
   },
   "factions": {
-    "priority": ["Daedalus", "Aevum", "Chongqing", "Sector-03", "Bachman Industries", "ECorp"],
+    "priority": [
+      "Daedalus",
+      "Aevum",
+      "Chongqing",
+      "Sector-03",
+      "Bachman Industries",
+      "ECorp"
+    ],
     "repTargets": {
       "Daedalus": 10000000,
       "Aevum": 8000000,
@@ -30,7 +47,12 @@
     }
   },
   "augmentations": {
-    "priority": ["The Red Pill", "Buffer Overflow", "Deep Dive", "Enhanced Processing"],
+    "priority": [
+      "The Red Pill",
+      "Buffer Overflow",
+      "Deep Dive",
+      "Enhanced Processing"
+    ],
     "keepReserve": 500000000000
   },
   "watchdog": {
@@ -74,7 +96,11 @@
     "maxBuysPerCycle": 50,
     "projectionDriftTolerance": 0.01,
     "hashSellThreshold": 0.9,
-    "hashSpend": [{ "upgrade": "Sell for Money" }]
+    "hashSpend": [
+      {
+        "upgrade": "Sell for Money"
+      }
+    ]
   },
   "contracts": {
     "enabled": true,
@@ -90,7 +116,11 @@
     "maxSpendShare": 0.1,
     "maxBuysPerCycle": 10,
     "phases": {
-      "order": ["faction", "bladeburner", "crime"],
+      "order": [
+        "faction",
+        "bladeburner",
+        "crime"
+      ],
       "shockThreshold": 0,
       "sync": {
         "enabled": true,
@@ -131,5 +161,14 @@
       "memoryCap": 100
     },
     "bitnodeOverrides": {}
+  },
+  "gang": {
+    "reserve": 10000000,
+    "maxSpendShare": 0.25,
+    "maxBuysPerCycle": 20,
+    "aggressiveness": "balanced",
+    "territoryTarget": 0.8,
+    "ascendMinGain": 1.25,
+    "ascendMaxRespectShare": 0.1
   }
 }

@@ -1,14 +1,23 @@
 {
   "spending": {
-    "homeRam": { "cap": 8 },
-    "cloudServers": { "cap": 5 },
-    "augmentations": { "cap": 8 },
+    "homeRam": {
+      "cap": 8
+    },
+    "cloudServers": {
+      "cap": 5
+    },
+    "augmentations": {
+      "cap": 8
+    },
     "reserve": 250000000000
   },
   "targeting": {
     "minMoneyRatio": 0.4,
     "maxSecurityRatio": 0.6,
-    "scoreWeights": { "money": 2.5, "security": 0.4 }
+    "scoreWeights": {
+      "money": 2.5,
+      "security": 0.4
+    }
   },
   "batching": {
     "safetyMarginMs": 3000
@@ -41,5 +50,14 @@
   "sleeves": {
     "reserve": 1000000,
     "maxSpendShare": 0.25
+  },
+  "gang": {
+    "reserve": 1000000,
+    "maxSpendShare": 0.5,
+    "maxBuysPerCycle": 50,
+    "aggressiveness": "aggressive",
+    "territoryTarget": 0.95,
+    "ascendMinGain": 1.1,
+    "ascendMaxRespectShare": 0.2
   }
 }

@@ -189,6 +189,21 @@ const sleevesArb = fc
     bitnodeOverrides: r.overrides,
   }));
 
+const gangArb = fc.record({
+  enabled: fc.boolean(),
+  evalIntervalSec: fc.integer({ min: 10, max: 3600 }),
+  reserve: finiteDouble(0, 1e13),
+  maxSpendShare: finiteDouble(0, 1),
+  maxBuysPerCycle: fc.integer({ min: 1, max: 100 }),
+  aggressiveness: fc.constantFrom("conservative", "balanced", "aggressive"),
+  maxMembers: fc.integer({ min: 1, max: 12 }),
+  territoryTarget: finiteDouble(0, 1),
+  equipmentEnabled: fc.boolean(),
+  ascendEnabled: fc.boolean(),
+  ascendMinGain: finiteDouble(1, 100),
+  ascendMaxRespectShare: finiteDouble(0, 1),
+});
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -237,6 +252,7 @@ const configArb = fc.record({
   hacknet: hacknetArb,
   contracts: contractsArb,
   sleeves: sleevesArb,
+  gang: gangArb,
 });
 
 describe("config-schema property tests", () => {

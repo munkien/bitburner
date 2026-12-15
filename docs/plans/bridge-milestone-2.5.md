@@ -1,8 +1,8 @@
 # Plan — Milestone 2.5: Remote API bridge (B1, B3, B4, B5)
 
 Worktree branch: `tenet/2026-11-21-bridge` (independent of the BN1-suite run).
-Read first: `.tenet/project/architecture.md`, `.tenet/project/product.md`,
-`.tenet/runs/2026-11-18-doctrine-review/research/remote-api-protocol.md`,
+Read first: `docs/architecture.md`, `docs/product.md`,
+`docs/research/remote-api-protocol.md`,
 `packages/suite/src/testing/fakeRemoteApi.ts`.
 
 ## Mission
@@ -83,7 +83,7 @@ No other root changes. Do not add third-party deps unless unavoidable; `ws` and
 - Localhost only. No outbound network, no telemetry, no accounts (U9).
 - No save-file writes; no deletion (C2). The only mutation channel is `pushFile`.
 - No changes to `packages/suite/**`, `packages/config-schema/**`, `packages/ui/**`,
-  `tests/**`, or `.tenet/project/**`.
+  `tests/**`, or `docs/**`.
 - No module-level mutable state that survives a server restart.
 - TypeScript strict, matching the existing style (explicit `.ts` import
   extensions are used in packages/suite for the in-game loader; bridge is Node-only,

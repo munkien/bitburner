@@ -88,7 +88,7 @@ describe("fake NS: implemented method coverage", () => {
     }
   });
 
-  it("implements exactly the sleeves surface of spec § 3 (sleeve ×16, bladeburner ×2, gang ×2, getResetInfo)", () => {
+  it("implements exactly the sleeve/bladeburner/gang worker surfaces and getResetInfo", () => {
     const { ns } = setup();
     expect(typeof ns.getResetInfo).toBe("function");
     const surface: Record<string, readonly string[]> = {
@@ -111,7 +111,27 @@ describe("fake NS: implemented method coverage", () => {
         "upgradeMemory",
       ],
       bladeburner: ["inBladeburner", "getActionCountRemaining"],
-      gang: ["inGang", "getGangInformation"],
+      gang: [
+        "inGang",
+        "getGangInformation",
+        "getMemberNames",
+        "getMemberInformation",
+        "canRecruitMember",
+        "getRecruitsAvailable",
+        "respectForNextRecruit",
+        "recruitMember",
+        "getTaskNames",
+        "setMemberTask",
+        "getTaskStats",
+        "getEquipmentNames",
+        "getEquipmentCost",
+        "getEquipmentType",
+        "getEquipmentStats",
+        "purchaseEquipment",
+        "ascendMember",
+        "getAscensionResult",
+        "setTerritoryWarfare",
+      ],
     };
     const namespaces = ns as unknown as Record<string, Record<string, unknown>>;
     for (const [namespace, members] of Object.entries(surface)) {
@@ -125,7 +145,7 @@ describe("fake NS: implemented method coverage", () => {
       ["sleeve", "setToCompanyWork"],
       ["sleeve", "getSleeveAugmentations"],
       ["bladeburner", "startAction"],
-      ["gang", "getMemberNames"],
+      ["gang", "createGang"],
     ] as const) {
       expect(member in namespaces[namespace]!, `${namespace}.${member}`).toBe(false);
       expect(() => namespaces[namespace]![member], `${namespace}.${member}`).toThrow(

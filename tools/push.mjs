@@ -36,6 +36,7 @@ const ENTRYPOINTS = [
   { source: "economy/workers/weaken.ts", gamePath: "economy/workers/weaken.ts" },
   { source: "contracts/worker.ts", gamePath: "contracts/worker.ts" },
   { source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" },
+  { source: "gang/worker.ts", gamePath: "gang/worker.ts" },
 ];
 
 if (!existsSync(configFile)) {

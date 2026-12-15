@@ -9,7 +9,7 @@
  * `GAME_CONSTANTS` is a transcription of the game's own rule tables, not a
  * tunable. Every entry names its source line in the pinned v3.0.1 tree
  * (`/home/munkien/.local/share/bitburner-src-3.0.1/src`). The research note
- * `.tenet/runs/2026-11-28-sleeves/research/sleeve-api-v3.0.1.md` carries the
+ * `docs/research/sleeve-api-v3.0.1.md` carries the
  * derivations.
  *
  * @c1-allow-thresholds — this file IS the cited game constants table; module

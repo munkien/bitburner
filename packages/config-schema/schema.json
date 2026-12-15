@@ -15,22 +15,35 @@
     "stocks",
     "hacknet",
     "contracts",
-    "sleeves"
+    "sleeves",
+    "gang"
   ],
   "properties": {
     "preset": {
       "type": "string",
-      "enum": ["conservative", "balanced", "aggressive"]
+      "enum": [
+        "conservative",
+        "balanced",
+        "aggressive"
+      ]
     },
     "spending": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["homeRam", "cloudServers", "augmentations", "reserve"],
+      "required": [
+        "homeRam",
+        "cloudServers",
+        "augmentations",
+        "reserve"
+      ],
       "properties": {
         "homeRam": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cap", "baseRam"],
+          "required": [
+            "cap",
+            "baseRam"
+          ],
           "properties": {
             "cap": {
               "type": "integer",
@@ -47,17 +60,27 @@
         "cloudServers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cap"],
+          "required": [
+            "cap"
+          ],
           "properties": {
-            "cap": { "type": "integer", "minimum": 0 }
+            "cap": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "augmentations": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["cap"],
+          "required": [
+            "cap"
+          ],
           "properties": {
-            "cap": { "type": "integer", "minimum": 0 }
+            "cap": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "reserve": {
@@ -70,17 +93,36 @@
     "targeting": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["minMoneyRatio", "maxSecurityRatio", "scoreWeights"],
+      "required": [
+        "minMoneyRatio",
+        "maxSecurityRatio",
+        "scoreWeights"
+      ],
       "properties": {
-        "minMoneyRatio": { "type": "number", "minimum": 0, "maximum": 1 },
-        "maxSecurityRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minMoneyRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxSecurityRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "scoreWeights": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["money", "security"],
+          "required": [
+            "money",
+            "security"
+          ],
           "properties": {
-            "money": { "type": "number" },
-            "security": { "type": "number" }
+            "money": {
+              "type": "number"
+            },
+            "security": {
+              "type": "number"
+            }
           }
         }
       }
@@ -88,11 +130,28 @@
     "batching": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["batchType", "safetyMarginMs", "maxBatches", "ratioTolerance", "stealLimit"],
+      "required": [
+        "batchType",
+        "safetyMarginMs",
+        "maxBatches",
+        "ratioTolerance",
+        "stealLimit"
+      ],
       "properties": {
-        "batchType": { "type": "string", "enum": ["hack_grow_weaken"] },
-        "safetyMarginMs": { "type": "integer", "minimum": 0 },
-        "maxBatches": { "type": "integer", "minimum": 1 },
+        "batchType": {
+          "type": "string",
+          "enum": [
+            "hack_grow_weaken"
+          ]
+        },
+        "safetyMarginMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxBatches": {
+          "type": "integer",
+          "minimum": 1
+        },
         "ratioTolerance": {
           "type": "number",
           "minimum": 0,
@@ -109,49 +168,92 @@
     "factions": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["priority", "repTargets"],
+      "required": [
+        "priority",
+        "repTargets"
+      ],
       "properties": {
         "priority": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
         "repTargets": {
           "type": "object",
-          "additionalProperties": { "type": "number", "minimum": 0 }
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          }
         }
       }
     },
     "augmentations": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["priority", "keepReserve"],
+      "required": [
+        "priority",
+        "keepReserve"
+      ],
       "properties": {
         "priority": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
-        "keepReserve": { "type": "number", "minimum": 0 }
+        "keepReserve": {
+          "type": "number",
+          "minimum": 0
+        }
       }
     },
     "watchdog": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["crashWindowMs", "maxCrashes", "restartDelayMs"],
+      "required": [
+        "crashWindowMs",
+        "maxCrashes",
+        "restartDelayMs"
+      ],
       "properties": {
-        "crashWindowMs": { "type": "integer", "minimum": 0 },
-        "maxCrashes": { "type": "integer", "minimum": 1 },
-        "restartDelayMs": { "type": "integer", "minimum": 0 }
+        "crashWindowMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxCrashes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "restartDelayMs": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "logging": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["level", "tprintDecisions", "maxLines"],
+      "required": [
+        "level",
+        "tprintDecisions",
+        "maxLines"
+      ],
       "properties": {
-        "level": { "type": "string", "enum": ["debug", "info", "warn", "error"] },
-        "tprintDecisions": { "type": "boolean" },
+        "level": {
+          "type": "string",
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "tprintDecisions": {
+          "type": "boolean"
+        },
         "maxLines": {
           "type": "integer",
           "minimum": 100,
@@ -183,7 +285,11 @@
         "access": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled", "netWorthMultiple", "spendCap"],
+          "required": [
+            "enabled",
+            "netWorthMultiple",
+            "spendCap"
+          ],
           "properties": {
             "enabled": {
               "type": "boolean",
@@ -355,7 +461,9 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["upgrade"],
+            "required": [
+              "upgrade"
+            ],
             "properties": {
               "upgrade": {
                 "type": "string",
@@ -387,16 +495,24 @@
             "if": {
               "properties": {
                 "upgrade": {
-                  "enum": ["Reduce Minimum Security", "Increase Maximum Money", "Company Favor"]
+                  "enum": [
+                    "Reduce Minimum Security",
+                    "Increase Maximum Money",
+                    "Company Favor"
+                  ]
                 }
               }
             },
             "then": {
-              "required": ["target"]
+              "required": [
+                "target"
+              ]
             },
             "else": {
               "not": {
-                "required": ["target"]
+                "required": [
+                  "target"
+                ]
               }
             }
           }
@@ -406,7 +522,11 @@
     "contracts": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["enabled", "scanIntervalMs", "minTriesRemaining"],
+      "required": [
+        "enabled",
+        "scanIntervalMs",
+        "minTriesRemaining"
+      ],
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -500,11 +620,18 @@
               "properties": {
                 "sync": {
                   "type": "object",
-                  "required": ["enabled", "target"]
+                  "required": [
+                    "enabled",
+                    "target"
+                  ]
                 },
                 "faction": {
                   "type": "object",
-                  "required": ["enabled", "maxSleeves", "maxSleevesOnPlayerFaction"]
+                  "required": [
+                    "enabled",
+                    "maxSleeves",
+                    "maxSleevesOnPlayerFaction"
+                  ]
                 },
                 "bladeburner": {
                   "type": "object",
@@ -518,15 +645,24 @@
                 },
                 "crime": {
                   "type": "object",
-                  "required": ["karmaGoal"]
+                  "required": [
+                    "karmaGoal"
+                  ]
                 },
                 "gym": {
                   "type": "object",
-                  "required": ["enabled", "location", "minCrimeSuccess", "maxStatLevel"]
+                  "required": [
+                    "enabled",
+                    "location",
+                    "minCrimeSuccess",
+                    "maxStatLevel"
+                  ]
                 },
                 "travel": {
                   "type": "object",
-                  "required": ["enabled"]
+                  "required": [
+                    "enabled"
+                  ]
                 }
               }
             }
@@ -539,7 +675,9 @@
             },
             {
               "type": "object",
-              "required": ["enabled"]
+              "required": [
+                "enabled"
+              ]
             }
           ]
         },
@@ -550,7 +688,12 @@
             },
             {
               "type": "object",
-              "required": ["enabled", "buySleeves", "memoryFloor", "memoryCap"]
+              "required": [
+                "enabled",
+                "buySleeves",
+                "memoryFloor",
+                "memoryCap"
+              ]
             }
           ]
         },
@@ -563,6 +706,94 @@
             }
           },
           "description": "Per-BitNode overrides keyed \"1\"..\"15\""
+        }
+      }
+    },
+    "gang": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "evalIntervalSec",
+        "reserve",
+        "maxSpendShare",
+        "maxBuysPerCycle",
+        "aggressiveness",
+        "maxMembers",
+        "territoryTarget",
+        "equipmentEnabled",
+        "ascendEnabled",
+        "ascendMinGain",
+        "ascendMaxRespectShare"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Run the gang module alongside the hacking economy"
+        },
+        "evalIntervalSec": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600,
+          "description": "Seconds between gang worker evaluations"
+        },
+        "reserve": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Minimum money the gang module must keep when buying equipment"
+        },
+        "maxSpendShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Share of spare money the gang module may spend in one evaluation"
+        },
+        "maxBuysPerCycle": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Hard ceiling on equipment purchases in one evaluation"
+        },
+        "aggressiveness": {
+          "type": "string",
+          "enum": [
+            "conservative",
+            "balanced",
+            "aggressive"
+          ],
+          "description": "Task-selection and territory-warfare posture"
+        },
+        "maxMembers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Maximum gang members to recruit"
+        },
+        "territoryTarget": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Territory share the strategy tries to reach"
+        },
+        "equipmentEnabled": {
+          "type": "boolean",
+          "description": "Buy gang-member equipment and augmentations inside the budget"
+        },
+        "ascendEnabled": {
+          "type": "boolean",
+          "description": "Ascend gang members when the gain threshold is met"
+        },
+        "ascendMinGain": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Minimum best stat multiplier gain required to ascend"
+        },
+        "ascendMaxRespectShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Maximum share of gang respect an ascension may spend"
         }
       }
     }
@@ -639,7 +870,10 @@
       "additionalProperties": false,
       "properties": {
         "karmaGoal": {
-          "type": ["number", "null"],
+          "type": [
+            "number",
+            "null"
+          ],
           "maximum": 0,
           "description": "Karma target (≤ 0); null turns the karma objective off"
         }
@@ -694,7 +928,11 @@
           "uniqueItems": true,
           "items": {
             "type": "string",
-            "enum": ["faction", "bladeburner", "crime"]
+            "enum": [
+              "faction",
+              "bladeburner",
+              "crime"
+            ]
           },
           "description": "Ranked phase order after recovery and sync"
         },

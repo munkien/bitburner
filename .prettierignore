@@ -1,5 +1,4 @@
-# Never reformat run artifacts, doctrine, or repo metadata.
-.tenet/
+# Never reformat repo metadata.
 node_modules/
 coverage/
 package-lock.json

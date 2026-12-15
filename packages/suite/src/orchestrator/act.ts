@@ -13,6 +13,7 @@ import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.
 import { executeHacknet, type HacknetExecution } from "../hacknet/execute.ts";
 import { ensureContractsWorker, type ContractsLaunchResult } from "../contracts/launch.ts";
 import { ensureSleevesWorker, type SleevesLaunchResult } from "../sleeves/launch.ts";
+import { ensureGangWorker, type GangLaunchResult } from "../gang/launch.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
 import { purchaseAccess } from "../stocks/access.ts";
 import { executeStocks, type StockExecution } from "../stocks/execute.ts";
@@ -113,6 +114,8 @@ export interface ExecutionResult {
   readonly contractsLaunch?: ContractsLaunchResult;
   /** The sleeves worker launch check this tick (absent on a game-reset tick). */
   readonly sleevesLaunch?: SleevesLaunchResult;
+  /** The gang worker launch check this tick (absent on a game-reset tick). */
+  readonly gangLaunch?: GangLaunchResult;
 }
 
 export interface ActionExecutor {
@@ -565,6 +568,9 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       // right after contracts, never on a reset tick. Without sleeve access
       // the launcher makes no sleeve call and never execs the worker.
       const sleevesLaunch = resetThisTick ? undefined : ensureSleevesWorker(ns, options.config);
+      // Gang follows the same reset rule, right after sleeves; without SF2/BN2
+      // the launcher returns unavailable and never execs the worker.
+      const gangLaunch = resetThisTick ? undefined : ensureGangWorker(ns, options.config);
       return {
         ledger,
         results,
@@ -575,6 +581,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ...(hacknetExecution === undefined ? {} : { hacknet: hacknetExecution }),
         ...(contractsLaunch === undefined ? {} : { contractsLaunch }),
         ...(sleevesLaunch === undefined ? {} : { sleevesLaunch }),
+        ...(gangLaunch === undefined ? {} : { gangLaunch }),
       };
     },
   };

@@ -1,8 +1,8 @@
 # Plan — UI design components (milestone 3 prerequisite)
 
 Worktree branch: `tenet/2026-11-21-ui` (independent of the BN1-suite run).
-Read first: `.tenet/project/design.md`, `.tenet/project/product.md` (U1–U11),
-`.tenet/project/architecture.md` § bridge/data flow.
+Read first: `docs/design.md`, `docs/product.md` (U1–U11),
+`docs/architecture.md` § bridge/data flow.
 
 ## Mission
 

@@ -2,7 +2,7 @@
  * Deterministic fake stock market for the A9 harness.
  *
  * Modelled from the pinned v3.0.1 source (see
- * `.tenet/runs/2026-11-22-stocks/research/stock-api-v3.md` and
+ * `docs/research/stock-api-v3.md` and
  * `research/order-lifecycle.md`):
  *
  * - access ladder WSE -> TIX -> 4S TIX API with the real costs and refusals,

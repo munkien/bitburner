@@ -1,9 +1,0 @@
-{"check":"npm-test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  23 passed (23)\n Tests  203 passed (203)","recorded_by":"test_critic"}
-{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (exit 0)","recorded_by":"suite_invariants_critic"}
-{"check":"unit+integration+sim+prop","command":"npm test","exit_code":0,"output_excerpt":"Test Files  23 passed (23); Tests  203 passed (203)","recorded_by":"suite_invariants_critic"}
-{"check":"props","command":"npm run test:props","exit_code":0,"output_excerpt":"Test Files  2 passed (2); Tests  6 passed (6)","recorded_by":"suite_invariants_critic"}
-{"check":"sim","command":"npm run test:sim","exit_code":0,"output_excerpt":"Test Files  2 passed (2); Tests  5 passed (5)","recorded_by":"suite_invariants_critic"}
-{"check":"lint","command":"npm run lint","exit_code":0,"output_excerpt":"eslint . (ExperimentalWarning only)","recorded_by":"suite_invariants_critic"}
-{"check":"format","command":"npm run format:check","exit_code":0,"output_excerpt":"All matched files use Prettier code style!","recorded_by":"suite_invariants_critic"}
-{"check":"npm-test","command":"npm test","exit_code":0,"output_excerpt":"Test Files  23 passed (23); Tests  203 passed (203) (1.31s)","recorded_by":"code_critic"}
-{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"> tsc -b --noEmit (no output, exit 0)","recorded_by":"code_critic"}

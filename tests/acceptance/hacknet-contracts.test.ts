@@ -1,7 +1,7 @@
 /**
  * A4 Hacknet + A5 coding-contract acceptance (red by design until job H6).
  *
- * Generated from `.tenet/runs/2026-11-26-hacknet-contracts/scenarios.md`.
+ * Generated from `docs/specs/hacknet-contracts-scenarios.md`.
  * Oracles come from the spec (§ 5 presets, § 7 behaviour, § 13 fixtures) and
  * the cited v3.0.1 constants below, not from the implementation.
  *

@@ -169,6 +169,7 @@ interface SleeveState {
 
 interface WorldState {
   bitNode: number;
+  sourceFile2: number;
   sourceFile10: number;
   sourceFile10Override: number | undefined;
   covenantMember: boolean;
@@ -356,6 +357,7 @@ export function createSleeveWorld(seed: FixtureSleeveWorld | undefined, deps: Sl
 
   const world: WorldState = {
     bitNode: seed?.bitNode ?? N.one,
+    sourceFile2: seed?.sourceFile2 ?? N.zero,
     sourceFile10: seed?.sourceFile10 ?? N.zero,
     sourceFile10Override: seed?.sourceFile10Override,
     covenantMember: seed?.covenantMember ?? false,
@@ -893,6 +895,9 @@ export function createSleeveWorld(seed: FixtureSleeveWorld | undefined, deps: Sl
   /** v3.0.1 `ns.getResetInfo()`: `ownedSF` holds active levels and omits level 0. */
   const getResetInfo = () => {
     const ownedSF = new Map<number, number>();
+    if (world.sourceFile2 > N.zero) {
+      ownedSF.set(2, world.sourceFile2);
+    }
     if (activeSf10() > N.zero) {
       ownedSF.set(G.SLEEVE_BITNODE, activeSf10());
     }
@@ -1076,6 +1081,7 @@ export function createSleeveWorld(seed: FixtureSleeveWorld | undefined, deps: Sl
     /** Replace parts of the sleeve world. `sleeves` replaces the whole sleeve list. */
     setSleeveWorld: (patch: Partial<FixtureSleeveWorld>): void => {
       if (patch.bitNode !== undefined) world.bitNode = patch.bitNode;
+      if (patch.sourceFile2 !== undefined) world.sourceFile2 = patch.sourceFile2;
       if (patch.sourceFile10 !== undefined) world.sourceFile10 = patch.sourceFile10;
       if ("sourceFile10Override" in patch) world.sourceFile10Override = patch.sourceFile10Override;
       if (patch.covenantMember !== undefined) world.covenantMember = patch.covenantMember;

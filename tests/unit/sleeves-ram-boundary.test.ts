@@ -37,7 +37,8 @@ async function bundle(entry: string): Promise<{ text: string; inputs: string[] }
 }
 
 /** Namespace references plus the sleeve-unique member names (spec § 9.9). */
-const NAMESPACE_REFERENCE = /\.sleeve\b|\.bladeburner\b|\.gang\b/;
+const NAMESPACE_REFERENCE =
+  /\.sleeve\b|\.bladeburner\b|\.gang\.(?:inGang|getGangInformation|getMemberNames|getMemberInformation|canRecruitMember|getRecruitsAvailable|respectForNextRecruit|recruitMember|getTaskNames|setMemberTask|getTaskStats|getEquipmentNames|getEquipmentCost|getEquipmentType|getEquipmentStats|purchaseEquipment|ascendMember|getAscensionResult|setTerritoryWarfare)\b/;
 const MEMBER_NAMES = [
   "getSleeve",
   "setToShockRecovery",
@@ -53,6 +54,13 @@ const MEMBER_NAMES = [
   "upgradeMemory",
   "getActionCountRemaining",
   "getGangInformation",
+  "getMemberNames",
+  "getMemberInformation",
+  "setMemberTask",
+  "getTaskStats",
+  "purchaseEquipment",
+  "ascendMember",
+  "setTerritoryWarfare",
 ];
 
 /**
@@ -65,6 +73,7 @@ const ALLOWED_FROM_MAIN = [
   path.join("sleeves", "launch.ts"),
   path.join("sleeves", "coordination.ts"),
 ];
+const ALLOWED_GANG_FROM_MAIN = [path.join("gang", "launch.ts")];
 
 describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
   it("the bundled main.ts contains no sleeve/bladeburner/gang reference but does include the launcher", async () => {
@@ -83,6 +92,11 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     const sleevesInputs = main.inputs.filter((input) => input.startsWith(`sleeves${path.sep}`));
     expect([...sleevesInputs].sort()).toEqual([...ALLOWED_FROM_MAIN].sort());
     expect(main.inputs).not.toContain(path.join("sleeves", "types.ts"));
+    expect(main.inputs).toContain(path.join("gang", "launch.ts"));
+    expect(main.text).toContain("gang/worker.ts");
+    const gangInputs = main.inputs.filter((input) => input.startsWith(`gang${path.sep}`));
+    expect([...gangInputs].sort()).toEqual([...ALLOWED_GANG_FROM_MAIN].sort());
+    expect(main.inputs).not.toContain(path.join("gang", "types.ts"));
   }, 30_000);
 
   it("the worker bundle does reference them (the check would catch a leak)", async () => {
@@ -94,7 +108,15 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(worker.inputs).not.toContain("main.ts");
   }, 30_000);
 
-  it("push --dry-run bundles sleeves/worker.ts as an entrypoint", () => {
+  it("the gang worker bundle references ns.gang and is not in main", async () => {
+    const worker = await bundle(path.join("gang", "worker.ts"));
+    expect(worker.text).toMatch(/\.gang\./);
+    expect(worker.text).toContain("getMemberInformation");
+    expect(worker.inputs).not.toContain("main.ts");
+    expect(worker.inputs).toContain(path.join("gang", "types.ts"));
+  }, 30_000);
+
+  it("push --dry-run bundles sleeves/worker.ts and gang/worker.ts as entrypoints", () => {
     const output = execFileSync(
       process.execPath,
       [path.join(root, "tools/push.mjs"), "--dry-run"],
@@ -105,5 +127,6 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     );
 
     expect(output).toContain("sleeves/worker.ts");
+    expect(output).toContain("gang/worker.ts");
   }, 60_000);
 });

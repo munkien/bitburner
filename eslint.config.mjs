@@ -116,7 +116,6 @@ export default [
       "node_modules/**",
       "dist/**",
       "coverage/**",
-      ".tenet/**",
       ".git/**",
       "tests/acceptance/**",
     ],
@@ -144,6 +143,7 @@ export default [
       "packages/suite/src/hacknet/types.ts",
       "packages/suite/src/contracts/solvers/constants.ts",
       "packages/suite/src/sleeves/types.ts",
+      "packages/suite/src/gang/types.ts",
     ],
     rules: {
       "local/no-threshold-literals": "off",

@@ -1,5 +1,0 @@
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "> tsc -b --noEmit (no errors)", "recorded_by": "code_critic"}
-{"check": "unit+prop+integration", "command": "npx vitest run --project unit --project prop --project integration", "exit_code": 0, "output_excerpt": "Test Files 71 passed (71); Tests 1006 passed (1006)", "recorded_by": "code_critic"}
-{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean (only node ExperimentalWarning)", "recorded_by": "code_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
-{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 1, "output_excerpt": "sleeves.test.ts 38 tests | 38 failed (37 not implemented until S3/S5, A7 missing sleeves/launch.ts); Test Files 1 failed | 3 passed (4)", "recorded_by": "code_critic"}

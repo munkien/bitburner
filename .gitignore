@@ -9,5 +9,3 @@ coverage/
 saves/
 game-upload/
 
-# Tenet live SQLite runtime state. Do not track this in Git.
-.tenet/.state/

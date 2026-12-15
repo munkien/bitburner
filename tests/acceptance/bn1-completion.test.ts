@@ -11,7 +11,7 @@
  *
  * These are state-based and deliberately NOT part of `npm test`; run them with
  * `npm run test:acceptance`. Each test maps to a scenario in
- * `.tenet/runs/2026-11-20-bn1-suite/scenarios.md`.
+ * `docs/specs/bn1-suite-scenarios.md`.
  */
 import { describe, expect, it } from "vitest";
 import { runBn1Simulation } from "../../packages/suite/src/simulation/runBn1Simulation";

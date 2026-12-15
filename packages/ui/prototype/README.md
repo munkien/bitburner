@@ -228,7 +228,7 @@ states that live values are hidden and refuses to render last-known numbers.
 | Auth | None | None — local-only product |
 
 The components do not encode a bridge wire format. The exact Remote API
-protocol is a known unknown in `.tenet/project/architecture.md`; this prototype
+protocol is a known unknown in `docs/architecture.md`; this prototype
 does not guess it. Callback shapes are UI intent only and may change when the
 bridge contract is written.
 

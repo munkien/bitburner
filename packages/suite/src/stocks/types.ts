@@ -7,7 +7,7 @@
  * real `ns.stock` namespace and the deterministic fake satisfy it.
  *
  * Field names mirror the v3.0.1 API (`source-verified` in
- * `.tenet/runs/2026-11-22-stocks/research/stock-api-v3.md`).
+ * `docs/research/stock-api-v3.md`).
  */
 
 /** Access ladder: WSE account -> TIX API -> 4S TIX API (forecasts). */

@@ -121,4 +121,18 @@ export const DEFAULTS: Config = {
     covenant: { enabled: true, buySleeves: true, memoryFloor: 10, memoryCap: 100 },
     bitnodeOverrides: {},
   },
+  gang: {
+    enabled: true,
+    evalIntervalSec: 60,
+    reserve: 10_000_000,
+    maxSpendShare: 0.25,
+    maxBuysPerCycle: 20,
+    aggressiveness: "balanced",
+    maxMembers: 12,
+    territoryTarget: 0.8,
+    equipmentEnabled: true,
+    ascendEnabled: true,
+    ascendMinGain: 1.25,
+    ascendMaxRespectShare: 0.1,
+  },
 };

@@ -1,0 +1,28 @@
+# Roadmap
+
+Current state and next priorities. The authoritative requirements remain in [`product.md`](./product.md).
+
+## Done (headless, mock/fixture-tested)
+
+- BN1 hacking economy, augmentation progression and completion chain.
+- Hacknet and coding contracts.
+- Stock market.
+- Sleeves (including BN10 Covenant and manual coexistence).
+- Gang (A6): recruitment, task selection by aggressiveness, territory warfare, ascension and guarded equipment purchases.
+- Orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor.
+- Config schema, presets and safety tests.
+
+## Next
+
+1. **Live BN1 validation and operations hardening** — record a real in-game run; close bridge restart-ack and command pickup; get the first SF4-enabled BN1 completion recorded.
+2. **Corporation (A7)** — divisions, materials, warehouses, funding stages, profitable-division simulation gate.
+3. **Full Bladeburner (A11)** — action ranking by success chance and stamina rules.
+4. **BitNode campaign (A13/K7)** — read multipliers, add per-BitNode strategies and BN2–12/15 completion sequence.
+5. **Progression depth** — per-BitNode augmentation routing and donation/work faction-rep choice.
+6. **Runtime control and coexistence** — command-channel pickup, module pause/resume, manual takeover beyond sleeves, offline elevated scripts.
+7. **Bridge and UI** — polling/snapshots/local API, then the bridge-backed React UI (U1–U11).
+
+## Known limits to keep visible
+
+- Fresh BN1 lacks Source-File 4 and cannot complete singularity steps automatically.
+- `docs/specs/roadmap-2026-11-20.md` is the original milestone plan and contains historical context only.

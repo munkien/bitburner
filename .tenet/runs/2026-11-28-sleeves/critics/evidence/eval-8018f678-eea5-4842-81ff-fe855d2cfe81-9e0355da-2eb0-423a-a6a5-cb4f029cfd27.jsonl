@@ -1,5 +1,0 @@
-{"check": "npm test", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 99 passed (99) Tests 1407 passed (1407) @b76baf0", "recorded_by": "code_critic"}
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) @b76baf0", "recorded_by": "code_critic"}
-{"check": "test:props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files 7 passed (7) Tests 14 passed (14) @b76baf0", "recorded_by": "code_critic"}
-{"check": "unit suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Tests 1407 passed (1407) at HEAD b76baf0", "recorded_by": "test_critic"}
-{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Tests 14 passed (14) at HEAD b76baf0", "recorded_by": "test_critic"}

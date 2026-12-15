@@ -1,6 +1,6 @@
 /**
  * Independent oracle for the sleeve tests: the v3.0.1 crime table and formulas
- * transcribed from `.tenet/runs/2026-11-28-sleeves/research/sleeve-api-v3.0.1.md`
+ * transcribed from `docs/research/sleeve-api-v3.0.1.md`
  * § 6 (`Crime/Crimes.ts:6-260`, `Crime/Crime.ts:120-136`). It deliberately does
  * not import `sleeves/crime.ts` or `GAME_CONSTANTS`, so a ranking test cannot be
  * tautological (anti-scenario 10).

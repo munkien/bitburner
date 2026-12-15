@@ -13,6 +13,7 @@ import {
 } from "../hacknet/types.ts";
 import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
 import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
+import { createGangWorld } from "./gangWorld.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -443,6 +444,25 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     counters,
   });
+  const gangWorld = createGangWorld(
+    fixture.gangWorld,
+    fixture.gangWorld !== undefined
+      ? (fixture.gangWorld.faction ?? null)
+      : (fixture.sleeveWorld?.gangFaction ?? null),
+    {
+      now: () => clock.now(),
+      money: () => player.money,
+      lose: (amount) => {
+        player.money -= amount;
+      },
+      gain: (amount) => {
+        player.money += amount;
+      },
+      recordPurchase: (method, what, cost) => {
+        recordPurchase(method, what, cost);
+      },
+    },
+  );
   let hacknetMode: "nodes" | "servers" = "nodes";
   const hacknetNodes: FakeHacknetNodeState[] = [];
   let hashes = N.zero;
@@ -1564,6 +1584,25 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const mutate = {
     ...sleeveWorld.mutate,
+    ...gangWorld.mutate,
+    setSleeveWorld: (patch: Parameters<typeof sleeveWorld.mutate.setSleeveWorld>[0]): void => {
+      sleeveWorld.mutate.setSleeveWorld(patch);
+      if ("gangFaction" in patch) {
+        gangWorld.mutate.setFaction(patch.gangFaction ?? null);
+      }
+    },
+    setGangWorld: (patch: Parameters<typeof gangWorld.mutate.setGangWorld>[0]): void => {
+      gangWorld.mutate.setGangWorld(patch);
+      if ("faction" in patch) {
+        sleeveWorld.mutate.setSleeveWorld({ gangFaction: patch.faction ?? null });
+      }
+    },
+    injectSleeveFault: (fault: Parameters<typeof sleeveWorld.mutate.injectSleeveFault>[0]): void => {
+      sleeveWorld.mutate.injectSleeveFault(fault);
+      if (fault.method.startsWith("gang.")) {
+        gangWorld.mutate.injectGangFault(fault);
+      }
+    },
     setHacking: (level: number): void => {
       player.expHacking = calculateExp(level, player.multipliers["hacking"] ?? N.one);
       player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
@@ -1748,6 +1787,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       factions: [...factionState.values()].map((f) => ({ ...f })),
       torOwned,
       sleeves: sleeveWorld.inspect(),
+      gang: gangWorld.inspect(),
     }
   );
 
@@ -1770,8 +1810,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     codingcontract,
     sleeve: sleeveWorld.sleeve,
     bladeburner: sleeveWorld.bladeburner,
-    gang: sleeveWorld.gang,
+    gang: gangWorld.gang,
     advanceSleeves: sleeveWorld.advanceSleeves,
+    advanceGang: gangWorld.advanceGang,
     counters,
     mutate,
     inspect,
@@ -1819,6 +1860,8 @@ export interface FakeNsHandle {
   stock: StockMarket;
   /** Sleeve process model (sim only): advance every sleeve by whole simulated seconds. */
   advanceSleeves(seconds: number): void;
+  /** Gang process model (sim only): advance gang cycles by whole simulated seconds. */
+  advanceGang(seconds: number): void;
 }
 
 /** Probed by promise resolution and test-runner pretty-printers; not NS members. */
@@ -1905,5 +1948,6 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     peek: parts.peek,
     stock: parts.stock,
     advanceSleeves: parts.advanceSleeves,
+    advanceGang: parts.advanceGang,
   };
 }

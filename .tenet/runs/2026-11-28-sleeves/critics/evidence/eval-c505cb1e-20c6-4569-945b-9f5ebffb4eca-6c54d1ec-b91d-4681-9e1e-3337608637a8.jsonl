@@ -1,9 +1,0 @@
-{"check":"full gate chain","command":"npm run typecheck; npm test; npm run test:props; npm run test:sim; npm run test:acceptance; npm run lint; npm run format:check; node tools/push.mjs --dry-run","exit_code":0,"output_excerpt":"HEAD 2b22876. all exit 0. npm test 107 files/1457 tests; props 15; sim 21; acceptance 4 files/67 tests; dry-run lists sleeves/worker.ts (98364 bytes)","recorded_by":"test_critic"}
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit clean", "recorded_by": "code_critic"}
-{"check": "unit+all tests", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 107 passed (107); Tests 1457 passed (1457)", "recorded_by": "code_critic"}
-{"check": "props", "command": "npm run test:props", "exit_code": 0, "output_excerpt": "Test Files 7 passed (7); Tests 15 passed (15)", "recorded_by": "code_critic"}
-{"check": "sim", "command": "npm run test:sim", "exit_code": 0, "output_excerpt": "Test Files 5 passed (5); Tests 21 passed (21)", "recorded_by": "code_critic"}
-{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 4 passed (4); Tests 67 passed (67)", "recorded_by": "code_critic"}
-{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "eslint clean", "recorded_by": "code_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style!", "recorded_by": "code_critic"}
-{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "sleeves/worker.ts (98364 bytes); 7 bundles, 366944 bytes", "recorded_by": "code_critic"}

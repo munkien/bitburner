@@ -1,8 +1,0 @@
-{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 0, "output_excerpt": "Test Files  3 passed (3) Tests  29 passed (29) Duration 102.32s", "recorded_by": "test_critic"}
-{"check": "acceptance", "command": "npx vitest run --config vitest.acceptance.config.ts", "exit_code": 0, "output_excerpt": "Test Files 3 passed (3) Tests 29 passed (29) Duration 100.51s", "recorded_by": "contract_oracle_critic"}
-{"check": "typecheck", "command": "npm run typecheck", "exit_code": 0, "output_excerpt": "tsc -b --noEmit (no errors) @2dca17b", "recorded_by": "code_critic"}
-{"check": "unit+integration suite", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 79 passed (79) Tests 991 passed (991) @2dca17b", "recorded_by": "code_critic"}
-{"check": "acceptance", "command": "npm run test:acceptance", "exit_code": 0, "output_excerpt": "Test Files 3 passed (3) Tests 29 passed (29) @2dca17b", "recorded_by": "code_critic"}
-{"check": "lint", "command": "npm run lint", "exit_code": 0, "output_excerpt": "no lint errors @2dca17b", "recorded_by": "code_critic"}
-{"check": "format", "command": "npm run format:check", "exit_code": 0, "output_excerpt": "All matched files use Prettier code style! @2dca17b", "recorded_by": "code_critic"}
-{"check": "push dry-run", "command": "node tools/push.mjs --dry-run", "exit_code": 0, "output_excerpt": "contracts/worker.ts (34711 bytes) ... push: dry run - 6 bundles, 254268 bytes @2dca17b", "recorded_by": "code_critic"}

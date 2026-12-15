@@ -1,3 +1,0 @@
-{"check": "npm test", "command": "npm test", "exit_code": 0, "output_excerpt": "Test Files 67 passed (67); Tests 831 passed (831) at HEAD 5132efd", "recorded_by": "test_critic"}
-{"check":"unit suite","command":"npm test","exit_code":0,"output_excerpt":"Test Files 67 passed (67) Tests 831 passed (831)","recorded_by":"code_critic"}
-{"check":"typecheck","command":"npm run typecheck","exit_code":0,"output_excerpt":"tsc -b --noEmit (no errors)","recorded_by":"code_critic"}

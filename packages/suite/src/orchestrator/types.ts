@@ -8,6 +8,7 @@
 
 import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hacknet/types.ts";
 import type { SleevesStatusRecord } from "../sleeves/launch.ts";
+import type { GangStatusRecord } from "../gang/launch.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
@@ -187,6 +188,8 @@ export interface Status {
   readonly coordination?: SleevesCoordination;
   /** The sleeves worker launcher's state and reason (spec § 4.2, § 7.1). */
   readonly sleeves?: SleevesStatusRecord;
+  /** The gang worker launcher's state and reason. */
+  readonly gang?: GangStatusRecord;
 }
 
 /**

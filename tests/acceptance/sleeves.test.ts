@@ -1,7 +1,7 @@
 /**
  * A8 sleeves acceptance tests. Red by design until job S5.
  *
- * Generated from `.tenet/runs/2026-11-28-sleeves/scenarios.md` (§ Scenarios,
+ * Generated from `docs/specs/sleeves-scenarios.md` (§ Scenarios,
  * § Anti-Scenarios, § Acceptance test shapes). The expected values come from
  * the spec and the cited v3.0.1 constants below, never from the
  * implementation: spec § 5.1 balanced preset, § 7 behaviour, § 15.1 user
@@ -537,7 +537,7 @@ describe("A7: main RAM boundary (anti-scenario 7)", () => {
     };
   }
   const SLEEVE_REFERENCE =
-    /\.sleeve\b|\.bladeburner\b|\.gang\b|getSleeve|setToShockRecovery|setToSynchronize|setToCommitCrime|setToGymWorkout|setToBladeburnerAction|purchaseSleeveAug|purchaseSleeve|getMemoryUpgradeCost|upgradeMemory|getActionCountRemaining|getGangInformation/;
+    /\.sleeve\b|\.bladeburner\b|\.gang\.(?:inGang|getGangInformation|getMemberNames|getMemberInformation|canRecruitMember|getRecruitsAvailable|respectForNextRecruit|recruitMember|getTaskNames|setMemberTask|getTaskStats|getEquipmentNames|getEquipmentCost|getEquipmentType|getEquipmentStats|purchaseEquipment|ascendMember|getAscensionResult|setTerritoryWarfare)\b|getSleeve|setToShockRecovery|setToSynchronize|setToCommitCrime|setToGymWorkout|setToBladeburnerAction|purchaseSleeveAug|purchaseSleeve|getMemoryUpgradeCost|upgradeMemory|getActionCountRemaining|getGangInformation/;
 
   it("main.ts bundles the sleeves launcher but no sleeve/bladeburner/gang reference; the worker has them", async () => {
     const main = await bundle("main.ts");

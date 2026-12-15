@@ -96,6 +96,7 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
     },
     contracts: { ...DEFAULTS.contracts, ...(candidate.contracts ?? {}) },
     sleeves: mergeSleeves(candidate.sleeves),
+    gang: { ...DEFAULTS.gang, ...(candidate.gang ?? {}) },
   };
   const merged: Config =
     config.spending.reserve < 0

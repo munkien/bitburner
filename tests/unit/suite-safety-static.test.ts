@@ -30,7 +30,7 @@ const suiteSrcDir = fileURLToPath(new URL("../../packages/suite/src", import.met
 /**
  * The approved home writes: JSON files directly under `/data`, plus the run
  * recorder's per-run files under `/data/runs` (an approved feature, see
- * `.tenet/runs/2026-11-20-bn1-suite/run-recording.md`). Mirrors the runtime
+ * `docs/specs/bn1-suite-run-recording.md`). Mirrors the runtime
  * guard in `packages/suite/src/testing/fileSystem.ts`.
  */
 const WRITABLE = /^\/data\/(?:runs\/[^/]+\.(?:txt|json)|[^/]+\.json)$/;

@@ -1,1 +1,0 @@
-{"check":"acceptance: doctrine-review.sh","command":"cd /home/munkien/Documents/bitburner4 && bash tests/acceptance/doctrine-review.sh","exit_code":0,"output_excerpt":"PASS C1..C8 (8/8), 12/12 mutation probes rejected, RESULT: PASS (all checks green), ~22s, review.md/backlog.md unchanged","recorded_by":"test_critic"}
