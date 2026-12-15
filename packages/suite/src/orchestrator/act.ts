@@ -9,6 +9,7 @@ import {
   recordMilestone,
 } from "./ledger.ts";
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
+import { ensureCampaignNode } from "../campaign/ledger.ts";
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
 import { executeHacknet, type HacknetExecution } from "../hacknet/execute.ts";
 import { ensureContractsWorker, type ContractsLaunchResult } from "../contracts/launch.ts";
@@ -67,6 +68,8 @@ export interface DestroyContext {
    * nothing, so the executor can safely ensure completion exactly once.
    */
   readonly commit: () => DestroyCommitResult;
+  /** Campaign order used for the next BitNode (defaults to BN1-12). */
+  readonly sequence?: readonly number[];
 }
 
 /**
@@ -324,7 +327,14 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         return committed;
       }
       const destroyedMark = recordMilestone(engaged, "world_daemon_destroyed", context.now);
-      const completed = completeBitnode(destroyedMark, context.now);
+      const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
+      const completed = completeBitnode(
+        destroyedMark,
+        context.now,
+        node,
+        options.config.campaign.sequence,
+        options.config.campaign.autoAdvance,
+      );
       committed = { ledger: completed, ok: persistLedger(ns, completed) };
       return committed;
     };
@@ -333,6 +343,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       observation: context.observation,
       now: context.now,
       commit,
+      sequence: options.config.campaign.sequence,
     });
     // Never expose a completion state that was not persisted. `commit()` mutates
     // the in-memory ledger before it writes, so a failed write leaves
@@ -368,7 +379,11 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       ledger: completion.ledger,
       events: [
         { type: "worldDaemonDestroyed", target: action.target, at: context.now },
-        { type: "bitnodeCompleted", bitnode: DEFAULT_BITNODE, at: context.now },
+        {
+          type: "bitnodeCompleted",
+          bitnode: String(context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE)),
+          at: context.now,
+        },
       ],
     };
   };
@@ -495,7 +510,11 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
 
   return {
     async execute(decision, context) {
-      let ledger = context.ledger;
+      const campaignNode = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
+      let ledger = ensureCampaignNode(context.ledger, campaignNode, context.now);
+      if (ledger !== context.ledger) {
+        persistLedger(ns, ledger);
+      }
       const results: ActionResult[] = [];
       const warnings: string[] = [];
       const events: OrchestratorEvent[] = [];

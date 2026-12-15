@@ -103,6 +103,11 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
       ...(candidate.bladeburner ?? {}),
       skillPriority: candidate.bladeburner?.skillPriority ?? DEFAULTS.bladeburner.skillPriority,
     },
+    campaign: {
+      ...DEFAULTS.campaign,
+      ...(candidate.campaign ?? {}),
+      sequence: candidate.campaign?.sequence ?? DEFAULTS.campaign.sequence,
+    },
   };
   const merged: Config =
     config.spending.reserve < 0

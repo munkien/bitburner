@@ -11,6 +11,7 @@ import type { SleevesStatusRecord } from "../sleeves/launch.ts";
 import type { GangStatusRecord } from "../gang/launch.ts";
 import type { CorporationStatusRecord } from "../corporation/launch.ts";
 import type { BladeburnerStatusRecord } from "../bladeburner/launch.ts";
+import type { BitNodeObservation } from "../campaign/types.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
@@ -139,6 +140,8 @@ export interface Observation {
    * `observe.ts` delegates every read to `hacknet/observe.ts`.
    */
   readonly hacknet?: HacknetObservation;
+  /** Active BitNode, its multipliers and the selected campaign strategy. */
+  readonly bitnode?: BitNodeObservation;
 }
 
 /** Ledger entry for one augmentation. `installedAt` is null until installed. */
@@ -210,6 +213,8 @@ export interface Status {
   readonly corporation?: CorporationStatusRecord;
   /** The Bladeburner worker launcher's state and reason. */
   readonly bladeburner?: BladeburnerStatusRecord;
+  /** Active BitNode profile and selected strategy (A13). */
+  readonly bitnode?: BitNodeObservation;
 }
 
 /**

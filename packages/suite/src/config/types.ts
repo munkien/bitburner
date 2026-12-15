@@ -429,6 +429,13 @@ export interface Bladeburner {
   readonly skillPriority: readonly BladeburnerSkillName[];
 }
 
+export interface Campaign {
+  /** Ordered BitNode sequence; default is BitNodes 1-12. */
+  readonly sequence: readonly number[];
+  /** Open the next node in the ledger when one completes. */
+  readonly autoAdvance: boolean;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -445,4 +452,5 @@ export interface Config {
   readonly gang: Gang;
   readonly corporation: Corporation;
   readonly bladeburner: Bladeburner;
+  readonly campaign: Campaign;
 }

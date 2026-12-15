@@ -7,6 +7,7 @@ export type {
   AugmentationPriority,
   Batching,
   Bladeburner,
+  Campaign,
   BladeburnerRecoveryAction,
   BladeburnerSkillName,
   BladeburnerActionType,

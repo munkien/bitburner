@@ -157,6 +157,11 @@ export interface NsPort {
    * before launching the sleeves worker, without touching `ns.sleeve`.
    */
   getResetInfo(): ResetInfoView;
+  /**
+   * v3.0.1 getBitNodeMultipliers() (4 GB; requires Source-File 5 or BN5).
+   * Optional so callers can fall back to the campaign profile when locked.
+   */
+  getBitNodeMultipliers?(): Readonly<Record<string, number>>;
   getServer(host: string): ServerInfo;
   getServerMaxRam(host: string): number;
   scan(host?: string): string[];

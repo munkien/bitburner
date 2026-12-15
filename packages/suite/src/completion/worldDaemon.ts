@@ -3,8 +3,13 @@
  * level floor, run the final hack, and complete BitNode 1 in the ledger.
  */
 
-import { markBitnodeComplete, DEFAULT_BITNODE } from "../orchestrator/ledger.ts";
+import { DEFAULT_BITNODE, markBitnodeComplete } from "../orchestrator/ledger.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
+import {
+  completeCampaignBitnode,
+  nextCampaignBitnode,
+} from "../campaign/ledger.ts";
+import { CAMPAIGN_SEQUENCE } from "../campaign/profiles.ts";
 import type { DestroyContext, DestroyOutcome } from "../orchestrator/act.ts";
 import type { Ledger, Observation, ServerObservation } from "../orchestrator/types.ts";
 import gates from "./data/gates.ts";
@@ -141,6 +146,9 @@ export async function destroyWorldDaemon(
       reason: `${target} does not have admin rights; root it before destroying the BitNode`,
     };
   }
+  const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
+  const sequence = context.sequence ?? CAMPAIGN_SEQUENCE;
+  const nextBitnode = nextCampaignBitnode(node, sequence);
   context.ns.print(`[worlddaemon] path ${path.join(" -> ")}; hacking ${level}`);
   // Ledger-before-irreversible: the game call resets the run and returns
   // nothing, so the completion record must already be durable here.
@@ -148,17 +156,25 @@ export async function destroyWorldDaemon(
   if (!committed.ok) {
     return {
       destroyed: false,
-      reason: `could not persist the completion ledger; refusing to call singularity.destroyW0r1dD43m0n(${gates.nextBitnode})`,
+      reason: `could not persist the completion ledger; refusing to call singularity.destroyW0r1dD43m0n(${nextBitnode})`,
     };
   }
-  context.ns.singularity.destroyW0r1dD43m0n(gates.nextBitnode);
+  context.ns.singularity.destroyW0r1dD43m0n(nextBitnode);
   return {
     destroyed: true,
-    reason: `destroyed ${target} via singularity.destroyW0r1dD43m0n(${gates.nextBitnode})`,
+    reason: `destroyed ${target} via singularity.destroyW0r1dD43m0n(${nextBitnode})`,
   };
 }
 
-/** Completion write: BitNode 1 complete with a non-null `completedAt`. */
-export function completeBitnode(ledger: Ledger, at: number): Ledger {
-  return markBitnodeComplete(ledger, DEFAULT_BITNODE, at);
+/** Completion write: mark the active BitNode complete and open the next one. */
+export function completeBitnode(
+  ledger: Ledger,
+  at: number,
+  node: number = Number(DEFAULT_BITNODE),
+  sequence: readonly number[] = CAMPAIGN_SEQUENCE,
+  autoAdvance = true,
+): Ledger {
+  return autoAdvance
+    ? completeCampaignBitnode(ledger, node, at, sequence)
+    : markBitnodeComplete(ledger, String(node), at);
 }

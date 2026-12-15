@@ -83,6 +83,7 @@ describe("C1: no bare threshold literals in suite code", () => {
 
     expect(optedOut).toEqual([
       path.join("src", "bladeburner", "types.ts"),
+      path.join("src", "campaign", "profiles.ts"),
       path.join("src", "completion", "data", "gates.ts"),
       path.join("src", "config", "defaults.ts"),
       path.join("src", "contracts", "solvers", "constants.ts"),

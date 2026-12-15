@@ -3,6 +3,11 @@ import { observeHacknet } from "../hacknet/observe.ts";
 import type { NsPort, ServerInfo } from "./ns.ts";
 import { BLADES_SIMULACRUM } from "./simulacrum.ts";
 import { observeStocks } from "../stocks/observe.ts";
+import {
+  canReadBitNodeMultipliers,
+  selectBitNodeStrategy,
+  type BitNodeObservation,
+} from "../campaign/index.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
@@ -147,6 +152,44 @@ function observeBladeburnerExclusivity(ns: NsPort): {
   };
 }
 
+/** Active BitNode, live multipliers when readable, and the matching strategy. */
+function observeBitnode(ns: NsPort): BitNodeObservation {
+  let node = 1;
+  let level = 1;
+  let ownedSF: ReadonlyMap<number, number> = new Map();
+  try {
+    const reset = ns.getResetInfo();
+    node = reset.currentNode;
+    ownedSF = reset.ownedSF;
+    level = (ownedSF.get(node) ?? 0) + 1;
+  } catch {
+    // Reset info is always available in the game; keep the BN1 profile fallback.
+  }
+  let multipliers: Readonly<Record<string, unknown>> | null = null;
+  if (
+    canReadBitNodeMultipliers(node, ownedSF) &&
+    typeof ns.getBitNodeMultipliers === "function"
+  ) {
+    try {
+      multipliers = ns.getBitNodeMultipliers() as Readonly<Record<string, unknown>>;
+    } catch {
+      multipliers = null;
+    }
+  }
+  const strategy = selectBitNodeStrategy({
+    node,
+    level,
+    ...(multipliers === null ? {} : { multipliers }),
+  });
+  return {
+    node,
+    level,
+    multipliers: strategy.multipliers,
+    multiplierSource: strategy.multiplierSource,
+    strategy,
+  };
+}
+
 function observeFactions(ns: NsPort, joined: readonly string[] = []): FactionObservation[] {
   // v3.0.1 `checkFactionInvitations()` triggers an invitation check and returns
   // the outstanding invitations; there is no `getFactionInvitations`.
@@ -288,5 +331,6 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     ...(singularityError === undefined ? {} : { singularityError }),
     ...(stocks === undefined ? {} : { stocks }),
     ...(hacknet === undefined ? {} : { hacknet }),
+    bitnode: observeBitnode(ns),
   });
 }

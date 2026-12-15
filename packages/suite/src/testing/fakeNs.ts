@@ -16,6 +16,7 @@ import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
 import { createGangWorld } from "./gangWorld.ts";
 import { createCorporationWorld } from "./corporationWorld.ts";
 import { createBladeburnerWorld } from "./bladeburnerWorld.ts";
+import { bitNodeProfileMultipliers } from "../campaign/profiles.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -985,6 +986,16 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     }),
     /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
     getResetInfo: () => resetInfo(),
+    /** v3.0.1 `ns.getBitNodeMultipliers()` (4 GB; Source-File 5 or BitNode 5). */
+    getBitNodeMultipliers: (n?: number, lvl?: number): Record<string, number> => {
+      const reset = resetInfo();
+      if (reset.currentNode !== 5 && (reset.ownedSF.get(5) ?? N.zero) <= N.zero) {
+        throw new Error("Requires Source-File 5 to run.");
+      }
+      const node = n ?? reset.currentNode;
+      const level = lvl ?? ((reset.ownedSF.get(reset.currentNode) ?? N.zero) + N.one);
+      return { ...bitNodeProfileMultipliers(node, level) };
+    },
 
     // --- rooting ---
     nuke: (host: string): boolean => {

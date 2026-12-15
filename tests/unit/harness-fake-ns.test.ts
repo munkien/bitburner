@@ -17,13 +17,13 @@ describe("fake NS: unmocked members", () => {
   it("throws UnmockedNsCall carrying the method name for unknown members", () => {
     const { ns } = setup();
     const access = () =>
-      (ns as unknown as Record<string, () => unknown>)["getBitNodeMultipliers"]!();
+      (ns as unknown as Record<string, () => unknown>)["getSomeUnmockedCapability"]!();
     expect(access).toThrow(UnmockedNsCall);
     try {
       access();
     } catch (error) {
-      expect((error as UnmockedNsCall).method).toBe("getBitNodeMultipliers");
-      expect((error as Error).message).toContain("getBitNodeMultipliers");
+      expect((error as UnmockedNsCall).method).toBe("getSomeUnmockedCapability");
+      expect((error as Error).message).toContain("getSomeUnmockedCapability");
     }
   });
 

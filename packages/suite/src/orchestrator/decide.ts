@@ -486,11 +486,21 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
   }
 }
 
+function currentBitnodeNode(obs: Observation): number {
+  return obs.bitnode?.node ?? 1;
+}
+
 function worldDaemonDecision(view: View): Decision {
-  const state = evaluateWorldDaemon(view.obs, isBitnodeComplete(view.ledger));
+  const node = currentBitnodeNode(view.obs);
+  const state = evaluateWorldDaemon(view.obs, isBitnodeComplete(view.ledger, String(node)));
   switch (state.kind) {
     case "complete":
-      return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
+      return idle(
+        view,
+        "worlddaemon",
+        `BN${node} complete`,
+        `ledger records BitNode ${node} as complete`,
+      );
     case "locate":
       return farmingDecision(view, "worlddaemon", `locate ${WORLD_DAEMON} via scan path`);
     case "climb":
@@ -558,8 +568,14 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
     ]),
   };
 
-  if (isBitnodeComplete(ledger)) {
-    return idle(view, "worlddaemon", "BN1 complete", "ledger records BitNode 1 as complete");
+  const bitnode = currentBitnodeNode(observation);
+  if (isBitnodeComplete(ledger, String(bitnode))) {
+    return idle(
+      view,
+      "worlddaemon",
+      `BN${bitnode} complete`,
+      `ledger records BitNode ${bitnode} as complete`,
+    );
   }
 
   if (!observation.singularityAvailable) {
@@ -645,7 +661,9 @@ function withStocks(
   const stocks = stocksLedgerOrEmpty(ledger.stocks);
   try {
     const stockDecision = decideStocks(stockObservation, config, stocks, {
-      ...(isBitnodeComplete(ledger) ? { bitnodeComplete: true } : {}),
+      ...(isBitnodeComplete(ledger, String(currentBitnodeNode(observation)))
+        ? { bitnodeComplete: true }
+        : {}),
     });
     const access = nextAccessPurchase(stockObservation, config, stocks);
     return Object.freeze({ ...decision, stocks: stockDecision, access });

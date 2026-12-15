@@ -201,6 +201,7 @@ export function buildStatus(
     ...(hacknet === undefined ? {} : { hacknet }),
     ...(sleeves?.coordination === undefined ? {} : { coordination: sleeves.coordination }),
     ...(sleeves?.record === undefined ? {} : { sleeves: sleeves.record }),
+    ...(observation.bitnode === undefined ? {} : { bitnode: observation.bitnode }),
   };
 }
 
@@ -652,11 +653,14 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   };
   let stoppedBecause: OrchestratorRun["stoppedBecause"] = "maxTicks";
   let finalDecision: Decision | undefined;
+  let currentBitnode =
+    Object.entries(ledger.bitnodes).find(([, entry]) => entry.status === "in_progress")?.[0] ??
+    DEFAULT_BITNODE;
 
   const buildSummary = (endedAt: number, completedTicks: number): RunSummaryInput => ({
     startedAt,
     endedAt,
-    bitnode: DEFAULT_BITNODE,
+    bitnode: currentBitnode,
     phaseReached: status.phase,
     augmentationsInstalled: ledger.augmentations
       .filter((augmentation) => augmentation.installedAt !== null)
@@ -718,6 +722,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         ...(lastStockReason === undefined ? {} : { stockReason: lastStockReason }),
       });
       ledger = result.ledger;
+      currentBitnode = String(result.observation.bitnode?.node ?? Number(DEFAULT_BITNODE));
       finalDecision = result.decision;
       lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
       // A new evaluation may clear the reason (undefined) as well as replace it.

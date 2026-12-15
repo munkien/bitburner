@@ -146,6 +146,7 @@ export default [
       "packages/suite/src/gang/types.ts",
       "packages/suite/src/corporation/types.ts",
       "packages/suite/src/bladeburner/types.ts",
+      "packages/suite/src/campaign/profiles.ts",
     ],
     rules: {
       "local/no-threshold-literals": "off",
