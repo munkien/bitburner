@@ -399,6 +399,14 @@ export async function runTick(context: TickContext): Promise<TickResult> {
             reason: execution.corporationLaunch.reason,
           },
         }),
+    ...(execution.bladeburnerLaunch === undefined
+      ? {}
+      : {
+          bladeburner: {
+            state: execution.bladeburnerLaunch.state,
+            reason: execution.bladeburnerLaunch.reason,
+          },
+        }),
   };
   const written = writeStatus(context.ns, status);
   const finalStatus = written

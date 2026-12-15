@@ -69,5 +69,18 @@
     "maxEmployees": 9,
     "materialStockTarget": 250,
     "playerReserve": 0
+  },
+  "bladeburner": {
+    "evalIntervalSec": 5,
+    "staminaLowPercent": 10,
+    "staminaHighPercent": 40,
+    "recoveryAction": "Field Analysis",
+    "minSuccessChance": 0.25,
+    "allowContracts": true,
+    "allowOperations": true,
+    "allowBlackOps": true,
+    "autoLevel": true,
+    "operationTeamSize": 2,
+    "upgradeSkills": true
   }
 }

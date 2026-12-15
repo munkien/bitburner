@@ -38,7 +38,7 @@ async function bundle(entry: string): Promise<{ text: string; inputs: string[] }
 
 /** Namespace references plus the sleeve-unique member names (spec § 9.9). */
 const NAMESPACE_REFERENCE =
-  /\.sleeve\b|\.bladeburner\b|\.gang\.(?:inGang|getGangInformation|getMemberNames|getMemberInformation|canRecruitMember|getRecruitsAvailable|respectForNextRecruit|recruitMember|getTaskNames|setMemberTask|getTaskStats|getEquipmentNames|getEquipmentCost|getEquipmentType|getEquipmentStats|purchaseEquipment|ascendMember|getAscensionResult|setTerritoryWarfare)\b/;
+  /\.sleeve\b|\.bladeburner\.(?:inBladeburner|joinBladeburnerDivision|joinBladeburnerFaction|getContractNames|getOperationNames|getBlackOpNames|getNextBlackOp|getGeneralActionNames|getSkillNames|startAction|stopBladeburnerAction|getCurrentAction|getActionTime|getActionCurrentTime|getActionEstimatedSuccessChance|getActionRepGain|getActionRankGain|getActionRankLoss|getActionCountRemaining|getActionMaxLevel|getActionCurrentLevel|getActionAutolevel|setActionAutolevel|setActionLevel|getRank|getSkillPoints|getSkillLevel|getSkillUpgradeCost|upgradeSkill|getTeamSize|setTeamSize|getCity|switchCity|getCityEstimatedPopulation|getCityCommunities|getCityChaos|getStamina|getBonusTime)\b|\.gang\.(?:inGang|getGangInformation|getMemberNames|getMemberInformation|canRecruitMember|getRecruitsAvailable|respectForNextRecruit|recruitMember|getTaskNames|setMemberTask|getTaskStats|getEquipmentNames|getEquipmentCost|getEquipmentType|getEquipmentStats|purchaseEquipment|ascendMember|getAscensionResult|setTerritoryWarfare)\b/;
 const MEMBER_NAMES = [
   "getSleeve",
   "setToShockRecovery",
@@ -75,6 +75,7 @@ const ALLOWED_FROM_MAIN = [
 ];
 const ALLOWED_GANG_FROM_MAIN = [path.join("gang", "launch.ts")];
 const ALLOWED_CORP_FROM_MAIN = [path.join("corporation", "launch.ts")];
+const ALLOWED_BB_FROM_MAIN = [path.join("bladeburner", "launch.ts")];
 
 describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
   it("the bundled main.ts contains no sleeve/bladeburner/gang reference but does include the launcher", async () => {
@@ -103,6 +104,11 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     const corpInputs = main.inputs.filter((input) => input.startsWith(`corporation${path.sep}`));
     expect([...corpInputs].sort()).toEqual([...ALLOWED_CORP_FROM_MAIN].sort());
     expect(main.inputs).not.toContain(path.join("corporation", "types.ts"));
+    expect(main.inputs).toContain(path.join("bladeburner", "launch.ts"));
+    expect(main.text).toContain("bladeburner/worker.ts");
+    const bbInputs = main.inputs.filter((input) => input.startsWith(`bladeburner${path.sep}`));
+    expect([...bbInputs].sort()).toEqual([...ALLOWED_BB_FROM_MAIN].sort());
+    expect(main.inputs).not.toContain(path.join("bladeburner", "types.ts"));
   }, 30_000);
 
   it("the worker bundle does reference them (the check would catch a leak)", async () => {
@@ -130,7 +136,15 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(worker.inputs).toContain(path.join("corporation", "types.ts"));
   }, 30_000);
 
-  it("push --dry-run bundles sleeves/worker.ts, gang/worker.ts and corporation/worker.ts as entrypoints", () => {
+  it("the Bladeburner worker bundle references ns.bladeburner and is not in main", async () => {
+    const worker = await bundle(path.join("bladeburner", "worker.ts"));
+    expect(worker.text).toMatch(/\.bladeburner\./);
+    expect(worker.text).toContain("getActionEstimatedSuccessChance");
+    expect(worker.inputs).not.toContain("main.ts");
+    expect(worker.inputs).toContain(path.join("bladeburner", "types.ts"));
+  }, 30_000);
+
+  it("push --dry-run bundles sleeves/worker.ts, gang/worker.ts, corporation/worker.ts and bladeburner/worker.ts as entrypoints", () => {
     const output = execFileSync(
       process.execPath,
       [path.join(root, "tools/push.mjs"), "--dry-run"],
@@ -143,5 +157,6 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(output).toContain("sleeves/worker.ts");
     expect(output).toContain("gang/worker.ts");
     expect(output).toContain("corporation/worker.ts");
+    expect(output).toContain("bladeburner/worker.ts");
   }, 60_000);
 });

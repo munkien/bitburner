@@ -10,6 +10,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - Sleeves (including BN10 Covenant and manual coexistence).
 - Gang (A6): recruitment, task selection by aggressiveness, territory warfare, ascension and guarded equipment purchases.
 - Corporation core (A7): creation, division, Office/Warehouse APIs, office/employees, required materials, produced-material sales, investment rounds and profitable-division simulation gate.
+- Bladeburner (A11): division auto-join, action ranking by estimated success chance, configured stamina recovery/resume rules, contracts, operations, black ops, team size, autolevel, skill upgrades and mock-ns formula acceptance.
 - Orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor.
 - Config schema, presets and safety tests.
 
@@ -17,7 +18,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 
 1. **Live BN1 validation and operations hardening** — record a real in-game run; close bridge restart-ack and command pickup; get the first SF4-enabled BN1 completion recorded.
 2. **Corporation expansion** — products, research trees, exports, corporation upgrades/unlocks, IPO/shares and multi-division coordination.
-3. **Full Bladeburner (A11)** — action ranking by success chance and stamina rules.
+3. **Bladeburner depth** — city/chaos/population strategy, HP/hospitalization, team casualties and random events.
 4. **BitNode campaign (A13/K7)** — read multipliers, add per-BitNode strategies and BN2–12/15 completion sequence.
 5. **Progression depth** — per-BitNode augmentation routing and donation/work faction-rep choice.
 6. **Runtime control and coexistence** — command-channel pickup, module pause/resume, manual takeover beyond sleeves, offline elevated scripts.

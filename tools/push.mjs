@@ -38,6 +38,7 @@ const ENTRYPOINTS = [
   { source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" },
   { source: "gang/worker.ts", gamePath: "gang/worker.ts" },
   { source: "corporation/worker.ts", gamePath: "corporation/worker.ts" },
+  { source: "bladeburner/worker.ts", gamePath: "bladeburner/worker.ts" },
 ];
 
 if (!existsSync(configFile)) {

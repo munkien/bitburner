@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { diffTrees, readTree, treeHash } from "../../packages/bridge/src/mirror";
-import { supervisorTick, type SupervisorNs } from "../../packages/suite/src/supervisor";
+import { supervisorTick, WORKER_SCRIPTS, type SupervisorNs } from "../../packages/suite/src/supervisor";
 
 const dirs: string[] = [];
 
@@ -128,7 +128,7 @@ describe("supervisor", () => {
     files.set("/data/restart.request.json", request);
 
     expect(supervisorTick(ns, 10)).toBe(true);
-    expect(killed).toEqual(["main.ts"]);
+    expect(killed).toEqual(["main.ts", ...WORKER_SCRIPTS]);
     expect(execs).toEqual(["main.ts"]);
     expect(files.get("/data/restart.ack.json")).toContain('"hash": "abc"');
 

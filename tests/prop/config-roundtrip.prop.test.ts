@@ -238,6 +238,31 @@ const corporationArb = fc.record({
   materialStockTarget: finiteDouble(0, 1e6),
 });
 
+const bladeburnerArb = fc.record({
+  enabled: fc.boolean(),
+  evalIntervalSec: fc.integer({ min: 1, max: 3600 }),
+  autoJoin: fc.boolean(),
+  staminaLowPercent: finiteDouble(0, 50),
+  staminaGap: finiteDouble(0, 50),
+  recoveryAction: fc.constantFrom(
+    "Field Analysis",
+    "Hyperbolic Regeneration Chamber",
+    "Training",
+    "Diplomacy",
+  ),
+  minSuccessChance: finiteDouble(0, 1),
+  allowContracts: fc.boolean(),
+  allowOperations: fc.boolean(),
+  allowBlackOps: fc.boolean(),
+  autoLevel: fc.boolean(),
+  operationTeamSize: fc.integer({ min: 0, max: 100 }),
+  upgradeSkills: fc.boolean(),
+  skillPriority: fc.array(fc.constantFrom(...["Blade's Intuition","Cloak","Short-Circuit","Digital Observer","Tracer","Overclock","Reaper","Evasive System","Datamancer","Cyber's Edge","Hands of Midas","Hyperdrive"]), { maxLength: 4 }),
+}).map(({ staminaGap, ...r }) => ({
+  ...r,
+  staminaHighPercent: Math.min(100, r.staminaLowPercent + staminaGap),
+}));
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -288,6 +313,7 @@ const configArb = fc.record({
   sleeves: sleevesArb,
   gang: gangArb,
   corporation: corporationArb,
+  bladeburner: bladeburnerArb,
 });
 
 describe("config-schema property tests", () => {

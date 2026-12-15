@@ -15,6 +15,7 @@ import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
 import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
 import { createGangWorld } from "./gangWorld.ts";
 import { createCorporationWorld } from "./corporationWorld.ts";
+import { createBladeburnerWorld } from "./bladeburnerWorld.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -478,6 +479,22 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getResetInfo: () => sleeveWorld.getResetInfo(),
   });
+  const bladeburnerWorld = createBladeburnerWorld(
+    {
+      ...(fixture.sleeveWorld?.inBladeburner === undefined
+        ? {}
+        : { inBladeburner: fixture.sleeveWorld.inBladeburner }),
+      ...(fixture.sleeveWorld?.contractCounts === undefined
+        ? {}
+        : { contractCounts: fixture.sleeveWorld.contractCounts }),
+      ...(fixture.bladeburnerWorld ?? {}),
+    },
+    {
+      getResetInfo: () => sleeveWorld.getResetInfo(),
+      mult: (name) => player.multipliers[name] ?? N.one,
+      now: () => clock.now(),
+    },
+  );
   let hacknetMode: "nodes" | "servers" = "nodes";
   const hacknetNodes: FakeHacknetNodeState[] = [];
   let hashes = N.zero;
@@ -1612,10 +1629,32 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     ...sleeveWorld.mutate,
     ...gangWorld.mutate,
     ...corporationWorld.mutate,
+    ...bladeburnerWorld.mutate,
+    setBladeburnerWorld: (
+      patch: Parameters<typeof bladeburnerWorld.mutate.setBladeburnerWorld>[0],
+    ): void => {
+      bladeburnerWorld.mutate.setBladeburnerWorld(patch);
+      if (patch.inBladeburner !== undefined || patch.contractCounts !== undefined) {
+        sleeveWorld.mutate.setSleeveWorld({
+          ...(patch.inBladeburner === undefined ? {} : { inBladeburner: patch.inBladeburner }),
+          ...(patch.contractCounts === undefined
+            ? {}
+            : { contractCounts: patch.contractCounts as never }),
+        });
+      }
+    },
     setSleeveWorld: (patch: Parameters<typeof sleeveWorld.mutate.setSleeveWorld>[0]): void => {
       sleeveWorld.mutate.setSleeveWorld(patch);
       if ("gangFaction" in patch) {
         gangWorld.mutate.setFaction(patch.gangFaction ?? null);
+      }
+      if (patch.inBladeburner !== undefined || "contractCounts" in patch) {
+        bladeburnerWorld.mutate.setBladeburnerWorld({
+          ...(patch.inBladeburner === undefined ? {} : { inBladeburner: patch.inBladeburner }),
+          ...("contractCounts" in patch && patch.contractCounts !== undefined
+            ? { contractCounts: patch.contractCounts }
+            : {}),
+        });
       }
     },
     setGangWorld: (patch: Parameters<typeof gangWorld.mutate.setGangWorld>[0]): void => {
@@ -1628,6 +1667,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       sleeveWorld.mutate.injectSleeveFault(fault);
       if (fault.method.startsWith("gang.")) {
         gangWorld.mutate.injectGangFault(fault);
+      }
+      if (fault.method.startsWith("bladeburner.")) {
+        bladeburnerWorld.mutate.injectFault(fault);
       }
     },
     setHacking: (level: number): void => {
@@ -1816,6 +1858,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       sleeves: sleeveWorld.inspect(),
       gang: gangWorld.inspect(),
       corporation: corporationWorld.inspect(),
+      bladeburner: bladeburnerWorld.inspect(),
     }
   );
 
@@ -1837,12 +1880,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     hacknet,
     codingcontract,
     sleeve: sleeveWorld.sleeve,
-    bladeburner: sleeveWorld.bladeburner,
+    bladeburner: bladeburnerWorld.bladeburner,
     gang: gangWorld.gang,
     corporation: corporationWorld.corporation,
-    advanceSleeves: sleeveWorld.advanceSleeves,
+    advanceSleeves: (seconds: number): void => {
+      sleeveWorld.advanceSleeves(seconds);
+      const snapshot = sleeveWorld.inspect();
+      if (snapshot.contractCounts !== null) {
+        bladeburnerWorld.mutate.setBladeburnerWorld({ contractCounts: snapshot.contractCounts });
+      }
+    },
     advanceGang: gangWorld.advanceGang,
     advanceCorporation: corporationWorld.advanceCorporation,
+    advanceBladeburner: bladeburnerWorld.advanceBladeburner,
     counters,
     mutate,
     inspect,
@@ -1896,6 +1946,8 @@ export interface FakeNsHandle {
   advanceGang(seconds: number): void;
   /** Corporation process model (sim only): advance whole market cycles. */
   advanceCorporation(seconds: number): void;
+  /** Bladeburner process model (sim only): advance whole simulated seconds. */
+  advanceBladeburner(seconds: number): void;
 }
 
 /** Probed by promise resolution and test-runner pretty-printers; not NS members. */
@@ -1985,5 +2037,6 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     advanceSleeves: parts.advanceSleeves,
     advanceGang: parts.advanceGang,
     advanceCorporation: parts.advanceCorporation,
+    advanceBladeburner: parts.advanceBladeburner,
   };
 }

@@ -18,6 +18,10 @@ import {
   ensureCorporationWorker,
   type CorporationLaunchResult,
 } from "../corporation/launch.ts";
+import {
+  ensureBladeburnerWorker,
+  type BladeburnerLaunchResult,
+} from "../bladeburner/launch.ts";
 import { installLedgerFirst } from "../progression/augmentations.ts";
 import { purchaseAccess } from "../stocks/access.ts";
 import { executeStocks, type StockExecution } from "../stocks/execute.ts";
@@ -122,6 +126,8 @@ export interface ExecutionResult {
   readonly gangLaunch?: GangLaunchResult;
   /** The corporation worker launch check this tick (absent on a game-reset tick). */
   readonly corporationLaunch?: CorporationLaunchResult;
+  /** The Bladeburner worker launch check this tick (absent on a game-reset tick). */
+  readonly bladeburnerLaunch?: BladeburnerLaunchResult;
 }
 
 export interface ActionExecutor {
@@ -592,6 +598,9 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       const corporationLaunch = resetThisTick
         ? undefined
         : ensureCorporationWorker(ns, options.config);
+      const bladeburnerLaunch = resetThisTick
+        ? undefined
+        : ensureBladeburnerWorker(ns, options.config);
       return {
         ledger,
         results,
@@ -604,6 +613,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ...(sleevesLaunch === undefined ? {} : { sleevesLaunch }),
         ...(gangLaunch === undefined ? {} : { gangLaunch }),
         ...(corporationLaunch === undefined ? {} : { corporationLaunch }),
+        ...(bladeburnerLaunch === undefined ? {} : { bladeburnerLaunch }),
       };
     },
   };

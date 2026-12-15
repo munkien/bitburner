@@ -377,6 +377,55 @@ export interface Corporation {
   readonly materialStockTarget: number;
 }
 
+export type BladeburnerRecoveryAction =
+  | "Field Analysis"
+  | "Hyperbolic Regeneration Chamber"
+  | "Training"
+  | "Diplomacy";
+
+export type BladeburnerActionType =
+  | "General"
+  | "Contracts"
+  | "Operations"
+  | "Black Operations";
+
+export type BladeburnerSkillName =
+  | "Blade's Intuition"
+  | "Cloak"
+  | "Short-Circuit"
+  | "Digital Observer"
+  | "Tracer"
+  | "Overclock"
+  | "Reaper"
+  | "Evasive System"
+  | "Datamancer"
+  | "Cyber's Edge"
+  | "Hands of Midas"
+  | "Hyperdrive";
+
+export interface Bladeburner {
+  readonly enabled: boolean;
+  readonly evalIntervalSec: number;
+  /** Join the Bladeburner division automatically when eligible. */
+  readonly autoJoin: boolean;
+  /** Switch to the recovery action below this stamina percentage. */
+  readonly staminaLowPercent: number;
+  /** Resume ranked actions once stamina reaches this percentage. */
+  readonly staminaHighPercent: number;
+  readonly recoveryAction: BladeburnerRecoveryAction;
+  /** Minimum average estimated success chance for a ranked action. */
+  readonly minSuccessChance: number;
+  readonly allowContracts: boolean;
+  readonly allowOperations: boolean;
+  readonly allowBlackOps: boolean;
+  /** Enable autolevel on ranked levelable actions. */
+  readonly autoLevel: boolean;
+  /** Desired team size for Operations/BlackOps, clamped to available team. */
+  readonly operationTeamSize: number;
+  readonly upgradeSkills: boolean;
+  readonly skillPriority: readonly BladeburnerSkillName[];
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -392,4 +441,5 @@ export interface Config {
   readonly sleeves: Sleeves;
   readonly gang: Gang;
   readonly corporation: Corporation;
+  readonly bladeburner: Bladeburner;
 }

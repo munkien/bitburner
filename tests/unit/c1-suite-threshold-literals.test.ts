@@ -82,6 +82,7 @@ describe("C1: no bare threshold literals in suite code", () => {
       .sort();
 
     expect(optedOut).toEqual([
+      path.join("src", "bladeburner", "types.ts"),
       path.join("src", "completion", "data", "gates.ts"),
       path.join("src", "config", "defaults.ts"),
       path.join("src", "contracts", "solvers", "constants.ts"),
@@ -104,6 +105,9 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(scanned).toContain(path.join("src", "corporation", "types.ts"));
     expect(scanned).toContain(path.join("src", "corporation", "strategy.ts"));
     expect(scanned).toContain(path.join("src", "testing", "corporationWorld.ts"));
+    expect(scanned).toContain(path.join("src", "bladeburner", "types.ts"));
+    expect(scanned).toContain(path.join("src", "bladeburner", "strategy.ts"));
+    expect(scanned).toContain(path.join("src", "testing", "bladeburnerWorld.ts"));
     for (const file of ["strategy.ts", "config.ts", "crime.ts", "tasks.ts", "coordination.ts"]) {
       expect(scanned).toContain(path.join("src", "sleeves", file));
     }

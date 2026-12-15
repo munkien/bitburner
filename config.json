@@ -194,5 +194,34 @@
     "officeSizeTarget": 6,
     "maxEmployees": 6,
     "materialStockTarget": 100
+  },
+  "bladeburner": {
+    "enabled": true,
+    "evalIntervalSec": 10,
+    "autoJoin": true,
+    "staminaLowPercent": 20,
+    "staminaHighPercent": 60,
+    "recoveryAction": "Field Analysis",
+    "minSuccessChance": 0.5,
+    "allowContracts": true,
+    "allowOperations": true,
+    "allowBlackOps": true,
+    "autoLevel": true,
+    "operationTeamSize": 1,
+    "upgradeSkills": true,
+    "skillPriority": [
+      "Blade's Intuition",
+      "Cloak",
+      "Short-Circuit",
+      "Digital Observer",
+      "Tracer",
+      "Overclock",
+      "Reaper",
+      "Evasive System",
+      "Datamancer",
+      "Cyber's Edge",
+      "Hands of Midas",
+      "Hyperdrive"
+    ]
   }
 }

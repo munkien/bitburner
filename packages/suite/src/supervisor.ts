@@ -13,6 +13,18 @@ import type { NsPort } from "./orchestrator/ns.ts";
 export const RESTART_REQUEST_PATH = "/data/restart.request.json";
 export const RESTART_ACK_PATH = "/data/restart.ack.json";
 export const ENTRYPOINT = "main.ts";
+/**
+ * Separate long-running scripts launched by main.ts. They survive a main.ts
+ * kill on their own, so a restart must kill them too; otherwise the new main
+ * sees the old workers in ps() and never launches the new code.
+ */
+export const WORKER_SCRIPTS = [
+  "contracts/worker.ts",
+  "sleeves/worker.ts",
+  "gang/worker.ts",
+  "corporation/worker.ts",
+  "bladeburner/worker.ts",
+] as const;
 
 export interface SupervisorNs extends Pick<
   NsPort,
@@ -85,6 +97,16 @@ export function supervisorTick(ns: SupervisorNs, now: number): boolean {
   } catch {
     killed = false;
   }
+  let killedWorkers = 0;
+  for (const script of WORKER_SCRIPTS) {
+    try {
+      if (ns.kill(script, "home")) {
+        killedWorkers += 1;
+      }
+    } catch {
+      // A worker that is not running (or a transient kill error) must not block the restart.
+    }
+  }
   const pid = ns.exec(ENTRYPOINT, "home", 1);
   if (pid === 0) {
     ns.tprint(`[supervisor] restart failed: could not exec ${ENTRYPOINT} (RAM?)`);
@@ -96,7 +118,7 @@ export function supervisorTick(ns: SupervisorNs, now: number): boolean {
     "w",
   );
   ns.tprint(
-    `[supervisor] restarted ${ENTRYPOINT} (run ${request.runId}, ${killed ? "killed old" : "nothing was running"}, ${request.files.length} file(s) pushed)`,
+    `[supervisor] restarted ${ENTRYPOINT} (run ${request.runId}, ${killed ? "killed old" : "nothing was running"}, killed ${killedWorkers} worker(s), ${request.files.length} file(s) pushed)`,
   );
   return true;
 }

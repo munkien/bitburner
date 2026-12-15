@@ -17,7 +17,8 @@
     "contracts",
     "sleeves",
     "gang",
-    "corporation"
+    "corporation",
+    "bladeburner"
   ],
   "properties": {
     "preset": {
@@ -908,6 +909,103 @@
         "materialStockTarget": {
           "type": "number",
           "minimum": 0
+        }
+      }
+    },
+    "bladeburner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "evalIntervalSec",
+        "autoJoin",
+        "staminaLowPercent",
+        "staminaHighPercent",
+        "recoveryAction",
+        "minSuccessChance",
+        "allowContracts",
+        "allowOperations",
+        "allowBlackOps",
+        "autoLevel",
+        "operationTeamSize",
+        "upgradeSkills",
+        "skillPriority"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "evalIntervalSec": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "autoJoin": {
+          "type": "boolean"
+        },
+        "staminaLowPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "staminaHighPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "recoveryAction": {
+          "type": "string",
+          "enum": [
+            "Field Analysis",
+            "Hyperbolic Regeneration Chamber",
+            "Training",
+            "Diplomacy"
+          ]
+        },
+        "minSuccessChance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "allowContracts": {
+          "type": "boolean"
+        },
+        "allowOperations": {
+          "type": "boolean"
+        },
+        "allowBlackOps": {
+          "type": "boolean"
+        },
+        "autoLevel": {
+          "type": "boolean"
+        },
+        "operationTeamSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "upgradeSkills": {
+          "type": "boolean"
+        },
+        "skillPriority": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "Blade's Intuition",
+              "Cloak",
+              "Short-Circuit",
+              "Digital Observer",
+              "Tracer",
+              "Overclock",
+              "Reaper",
+              "Evasive System",
+              "Datamancer",
+              "Cyber's Edge",
+              "Hands of Midas",
+              "Hyperdrive"
+            ]
+          }
         }
       }
     }

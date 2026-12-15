@@ -98,6 +98,11 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
     sleeves: mergeSleeves(candidate.sleeves),
     gang: { ...DEFAULTS.gang, ...(candidate.gang ?? {}) },
     corporation: { ...DEFAULTS.corporation, ...(candidate.corporation ?? {}) },
+    bladeburner: {
+      ...DEFAULTS.bladeburner,
+      ...(candidate.bladeburner ?? {}),
+      skillPriority: candidate.bladeburner?.skillPriority ?? DEFAULTS.bladeburner.skillPriority,
+    },
   };
   const merged: Config =
     config.spending.reserve < 0

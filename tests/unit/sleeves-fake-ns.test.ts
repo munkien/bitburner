@@ -105,7 +105,7 @@ describe("fake sleeve world: access (NetscriptFunctions/Sleeve.ts:24-66)", () =>
     const gang = fake.ns.gang as unknown as Record<string, unknown>;
     expect(() => sleeve["setToIdle"]).toThrow(UnmockedNsCall);
     expect(() => sleeve["setToUniversityCourse"]).toThrow(UnmockedNsCall);
-    expect(() => bladeburner["joinBladeburnerDivision"]).toThrow(UnmockedNsCall);
+    expect(() => bladeburner["nextUpdate"]).toThrow(UnmockedNsCall);
     expect(() => gang["createGang"]).toThrow(UnmockedNsCall);
   });
 });

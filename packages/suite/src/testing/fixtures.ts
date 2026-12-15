@@ -147,6 +147,8 @@ export interface Bn1Fixture {
   gangWorld?: FixtureGangWorld;
   /** Corporation world overlay (A7); absent means no corporation. */
   corporationWorld?: FixtureCorporationWorld;
+  /** Bladeburner world overlay (A11); absent means not in the division. */
+  bladeburnerWorld?: FixtureBladeburnerWorld;
 }
 
 /** One sleeve seeded into the fake sleeve world (spec § 13). */
@@ -186,6 +188,8 @@ export interface FixtureSleeveWorld {
   bitNode: number;
   sourceFile2?: number;
   sourceFile3?: number;
+  sourceFile6?: number;
+  sourceFile7?: number;
   sourceFile10: number;
   /** A BitNode-option override of the **active** SF10 level (access uses it; the count does not). */
   sourceFile10Override?: number;
@@ -334,6 +338,35 @@ export interface FixtureCorporationWorld {
   };
 }
 
+/** The fake Bladeburner overlay (A11). */
+export interface FixtureBladeburnerWorld {
+  bitNode?: number;
+  sourceFile6?: number;
+  sourceFile7?: number;
+  inBladeburner?: boolean;
+  inFaction?: boolean;
+  rank?: number;
+  skillPoints?: number;
+  stamina?: number;
+  maxStamina?: number;
+  staminaBonus?: number;
+  city?: string;
+  currentAction?: { type: string; name: string } | null;
+  teamSize?: number;
+  blackOpsComplete?: number;
+  combatSkills?: Partial<import("../bladeburner/types.ts").BladeburnerPlayerSkills>;
+  skillLevels?: Partial<Record<import("../bladeburner/types.ts").BladeburnerSkillName, number>>;
+  contractCounts?: Readonly<Record<string, number>>;
+  operationCounts?: Readonly<Record<string, number>>;
+  cityStats?: Readonly<Record<string, {
+    pop?: number;
+    popEst?: number;
+    comms?: number;
+    chaos?: number;
+  }>>;
+  rngSeed?: number;
+}
+
 /** A copy of `fixture` with a gang world overlay (A6); the input is not modified. */
 export function withGangWorld(fixture: Bn1Fixture, world: FixtureGangWorld): Bn1Fixture {
   const sleeve: FixtureSleeveWorld = fixture.sleeveWorld ?? {
@@ -370,5 +403,27 @@ export function withCorporationWorld(
       ...(world.sourceFile3 === undefined ? {} : { sourceFile3: world.sourceFile3 }),
     }),
     corporationWorld: structuredClone(world),
+  };
+}
+
+/** A copy of `fixture` with a Bladeburner world overlay (A11). */
+export function withBladeburnerWorld(
+  fixture: Bn1Fixture,
+  world: FixtureBladeburnerWorld,
+): Bn1Fixture {
+  const sleeve: FixtureSleeveWorld = fixture.sleeveWorld ?? {
+    bitNode: world.bitNode ?? 1,
+    sourceFile10: 0,
+    sleeves: [],
+  };
+  return {
+    ...fixture,
+    sleeveWorld: structuredClone({
+      ...sleeve,
+      bitNode: world.bitNode ?? sleeve.bitNode,
+      ...(world.sourceFile6 === undefined ? {} : { sourceFile6: world.sourceFile6 }),
+      ...(world.sourceFile7 === undefined ? {} : { sourceFile7: world.sourceFile7 }),
+    }),
+    bladeburnerWorld: structuredClone(world),
   };
 }

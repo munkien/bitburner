@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import {
+  BLADEBURNER_CONTRACTS,
+  BLADEBURNER_SKILLS,
+  type BladeburnerPlayerSkills,
+} from "../../packages/suite/src/bladeburner/types.ts";
+import { successChance, skillMultipliers, staminaPenalty } from "../../packages/suite/src/bladeburner/rules.ts";
+import { createFakeNs, UnmockedNsCall, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs.ts";
+import { loadBn1Fixture, withBladeburnerWorld, type FixtureBladeburnerWorld } from "../../packages/suite/src/testing/fixtures.ts";
+
+const SKILLS: BladeburnerPlayerSkills = {
+  hacking: 100,
+  strength: 100,
+  defense: 100,
+  dexterity: 100,
+  agility: 100,
+  charisma: 100,
+  intelligence: 0,
+};
+
+function setup(world: FixtureBladeburnerWorld = {}): FakeNsHandle {
+  const fixture = withBladeburnerWorld(loadBn1Fixture("fresh"), {
+    bitNode: 6,
+    sourceFile6: 6,
+    inBladeburner: true,
+    rank: 2000,
+    stamina: 100,
+    maxStamina: 100,
+    staminaBonus: 0,
+    combatSkills: SKILLS,
+    cityStats: {
+      "Sector-12": { pop: 1e9, popEst: 1e9, comms: 30, chaos: 0 },
+    },
+    contractCounts: { Tracking: 10, "Bounty Hunter": 10, Retirement: 10 },
+    operationCounts: {
+      Investigation: 10,
+      "Undercover Operation": 10,
+      "Sting Operation": 10,
+      Raid: 10,
+      "Stealth Retirement Operation": 10,
+      Assassination: 10,
+    },
+    ...world,
+  });
+  return createFakeNs({ fixture });
+}
+
+describe("fake Bladeburner world", () => {
+  it("requires SF6/7 or BN6/7 and combat stats to join the division", () => {
+    const noAccess = setup({ bitNode: 1, sourceFile6: 0, sourceFile7: 0, inBladeburner: false });
+    expect(noAccess.ns.bladeburner.inBladeburner()).toBe(false);
+    expect(noAccess.ns.bladeburner.joinBladeburnerDivision()).toBe(false);
+    expect(() => noAccess.ns.bladeburner.getRank()).toThrow(/member of the Bladeburner division/);
+
+    const weak = setup({ inBladeburner: false, combatSkills: { ...SKILLS, strength: 50 } });
+    expect(weak.ns.bladeburner.joinBladeburnerDivision()).toBe(false);
+    expect(weak.ns.bladeburner.inBladeburner()).toBe(false);
+    const ok = setup({ inBladeburner: false });
+    expect(ok.ns.bladeburner.joinBladeburnerDivision()).toBe(true);
+    expect(ok.ns.bladeburner.inBladeburner()).toBe(true);
+    expect(ok.ns.bladeburner.joinBladeburnerFaction()).toBe(true);
+  });
+
+  it("matches the source success-chance formula and returns a range", () => {
+    const fake = setup();
+    const result = fake.ns.bladeburner.getActionEstimatedSuccessChance("Contracts", "Tracking");
+    const def = BLADEBURNER_CONTRACTS.Tracking!;
+    const expected = successChance({
+      type: "Contracts",
+      def,
+      level: 1,
+      teamSize: 0,
+      skills: SKILLS,
+      mults: skillMultipliers({}),
+      staminaPenalty: staminaPenalty(100, 100),
+      successMult: 1,
+      city: { pop: 1e9, popEst: 1e9, comms: 30, chaos: 0 },
+    });
+    expect(result[0]).toBeCloseTo(expected, 12);
+    expect(result[1]).toBeCloseTo(expected, 12);
+  });
+
+  it("starts, progresses and completes a contract, depleting stamina and gaining rank", () => {
+    const high: BladeburnerPlayerSkills = {
+      ...SKILLS,
+      strength: 1e6,
+      defense: 1e6,
+      dexterity: 1e6,
+      agility: 1e6,
+      charisma: 1e6,
+    };
+    const fake = setup({ stamina: 1000, maxStamina: 1000, combatSkills: high });
+    expect(fake.ns.bladeburner.startAction("Contracts", "Tracking")).toBe(true);
+    expect(fake.ns.bladeburner.getCurrentAction()).toEqual({ type: "Contracts", name: "Tracking" });
+    const duration = fake.ns.bladeburner.getActionTime("Contracts", "Tracking");
+    expect(duration).toBeGreaterThan(0);
+    fake.advanceBladeburner(Math.ceil(duration / 1000) + 1);
+    const bb = fake.inspect().bladeburner;
+    expect(bb.rank).toBeGreaterThan(2000);
+    expect(bb.contracts.Tracking.count).toBeLessThan(10);
+    expect(bb.stamina).toBeLessThan(1000);
+  });
+
+  it("gates BlackOps by rank and order, and advances after success", () => {
+    const low = setup({ rank: 100 });
+    expect(low.ns.bladeburner.getNextBlackOp()).toEqual({ name: "Operation Typhoon", rank: 2500 });
+    expect(low.ns.bladeburner.startAction("Black Operations", "Operation Typhoon")).toBe(false);
+    const high: BladeburnerPlayerSkills = {
+      ...SKILLS,
+      strength: 1e6,
+      defense: 1e6,
+      dexterity: 1e6,
+      agility: 1e6,
+      charisma: 1e6,
+      hacking: 1e6,
+    };
+    const ready = setup({
+      rank: 3000,
+      stamina: 100000,
+      maxStamina: 100000,
+      combatSkills: high,
+    });
+    expect(ready.ns.bladeburner.startAction("Black Operations", "Operation Typhoon")).toBe(true);
+    ready.advanceBladeburner(10000);
+    expect(ready.inspect().bladeburner.blackOpsComplete).toBe(1);
+    expect(ready.ns.bladeburner.getNextBlackOp()).toEqual({ name: "Operation Zero", rank: 5000 });
+  });
+
+  it("sets team size on operations and upgrades skills with skill points", () => {
+    const fake = setup({ teamSize: 3, skillPoints: 100 });
+    expect(fake.ns.bladeburner.setTeamSize("Operations", "Investigation", 2)).toBe(2);
+    expect(fake.ns.bladeburner.getTeamSize("Operations", "Investigation")).toBe(2);
+    expect(fake.ns.bladeburner.setTeamSize("Operations", "Investigation", 4)).toBe(-1);
+    expect(fake.ns.bladeburner.setTeamSize("Contracts", "Tracking", 1)).toBe(-1);
+    const cost = fake.ns.bladeburner.getSkillUpgradeCost("Blade's Intuition", 1);
+    expect(cost).toBe(3);
+    expect(fake.ns.bladeburner.upgradeSkill("Blade's Intuition", 1)).toBe(true);
+    expect(fake.ns.bladeburner.getSkillLevel("Blade's Intuition")).toBe(1);
+    expect(fake.ns.bladeburner.getSkillPoints()).toBe(97);
+    expect(BLADEBURNER_SKILLS["Blade's Intuition"]?.baseCost).toBe(3);
+  });
+
+  it("still rejects methods outside the implemented surface", () => {
+    const fake = setup();
+    const bb = fake.ns.bladeburner as unknown as Record<string, unknown>;
+    expect("nextUpdate" in bb).toBe(false);
+    expect(() => bb["nextUpdate"]).toThrow(UnmockedNsCall);
+  });
+});

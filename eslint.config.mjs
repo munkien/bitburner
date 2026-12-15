@@ -145,6 +145,7 @@ export default [
       "packages/suite/src/sleeves/types.ts",
       "packages/suite/src/gang/types.ts",
       "packages/suite/src/corporation/types.ts",
+      "packages/suite/src/bladeburner/types.ts",
     ],
     rules: {
       "local/no-threshold-literals": "off",

@@ -10,6 +10,7 @@ import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hack
 import type { SleevesStatusRecord } from "../sleeves/launch.ts";
 import type { GangStatusRecord } from "../gang/launch.ts";
 import type { CorporationStatusRecord } from "../corporation/launch.ts";
+import type { BladeburnerStatusRecord } from "../bladeburner/launch.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
@@ -199,6 +200,8 @@ export interface Status {
   readonly gang?: GangStatusRecord;
   /** The corporation worker launcher's state and reason. */
   readonly corporation?: CorporationStatusRecord;
+  /** The Bladeburner worker launcher's state and reason. */
+  readonly bladeburner?: BladeburnerStatusRecord;
 }
 
 /**
