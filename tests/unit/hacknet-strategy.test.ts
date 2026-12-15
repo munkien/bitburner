@@ -277,6 +277,17 @@ describe("criterion 3: pause while saving for an augmentation", () => {
   });
 });
 
+  it("never sells hashes for cash from the list below the overflow guard", () => {
+    const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
+    fake.mutate.setHashCapacity(1024);
+    fake.mutate.setHashes(500);
+    const cfg = config({ hashSpend: [{ upgrade: "Sell for Money" }] });
+    const obs = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
+    expect(decision.hashSpends).toEqual([]);
+    expect(obs.hashes).toBe(500);
+  });
+
 describe("§ 7.4 step 3: the cache-rule head", () => {
   function serversObs(hashes: number, capacity: number, cfg: Config) {
     const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
@@ -293,12 +304,11 @@ describe("§ 7.4 step 3: the cache-rule head", () => {
     });
     const obs = serversObs(60, 64, cfg);
     const decision = decideHacknet(obs, cfg, { money: 1e11, savingFor: null });
-    // 60 ≥ 57.6 → overflow sells 1 (56 left); studying 50 → level 1 = capped (6 left);
-    // Sell for Money (4) is the head and fits in capacity 64.
+    // 60 ≥ 57.6 → overflow sells 1 (56 left); studying 50 → level 1 = capped (6 left).
+    // The Sell for Money list entry is ignored; cash is only the overflow guard.
     expect(decision.hashSpends).toEqual([
       { source: "overflow", upgrade: "Sell for Money", count: 1 },
       { source: "list", upgrade: "Improve Studying", count: 1 },
-      { source: "list", upgrade: "Sell for Money", count: 1 },
     ]);
     expect(decision.actions.some((a) => a.kind === "cache")).toBe(false);
     expect(decision.reason).not.toContain("cache:");

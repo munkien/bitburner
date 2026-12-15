@@ -67,7 +67,14 @@ export interface ResetInfoView {
   /** `Date.now()` of the last BitNode reset. */
   readonly lastNodeReset: number;
   readonly ownedSF: ReadonlyMap<number, number>;
+  /**
+   * v3.0.1 `getResetInfo().ownedAugs`: installed augmentations by name. The
+   * Bladeburner exclusivity rule reads The Blade's Simulacrum from here, which
+   * works in BitNode 6/7 without Source-File 4 (no singularity access needed).
+   */
+  readonly ownedAugs?: ReadonlyMap<string, number>;
 }
+
 
 /** One running script, as reported by `ns.ps`. */
 export interface ProcessInfo {

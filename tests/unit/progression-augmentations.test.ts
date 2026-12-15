@@ -12,6 +12,7 @@ import {
 import { LEDGER_PATH, createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import { createFakeNs, type FakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { DEFAULTS } from "../../packages/suite/src/config/defaults";
 import {
   GEN1,
   GEN2,
@@ -62,6 +63,18 @@ function cyberSecObservation(overrides: NonNullable<Parameters<typeof makeObserv
     ...overrides,
   });
 }
+
+describe("default augmentation priority", () => {
+  it("names only augmentations that exist in the v3.0.1 catalogue", () => {
+    const catalogue = new Set(loadBn1Fixture("sf4").augmentations.map((aug) => aug.name));
+    // The Blade's Simulacrum is a Bladeburner-faction special, not part of the
+    // BN1 fixture's faction catalogue, but it exists in v3.0.1.
+    catalogue.add("The Blade's Simulacrum");
+    for (const name of DEFAULTS.augmentations.priority) {
+      expect(catalogue.has(name), name).toBe(true);
+    }
+  });
+});
 
 describe("progression augmentations: planning", () => {
   it("walks the configured priority order and skips owned augmentations", () => {

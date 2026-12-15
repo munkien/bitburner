@@ -83,6 +83,14 @@ export interface PlayerObservation {
    * (which does not exist in v3.0.1 and would overcount non-openers).
    */
   readonly portOpeners: readonly string[];
+  /** True when The Blade's Simulacrum is installed (Bladeburner no longer exclusive). */
+  readonly bladesSimulacrum?: boolean;
+  /**
+   * True when a Bladeburner action is active and The Blade's Simulacrum is
+   * not installed: starting regular work would cancel the action and starting
+   * the action cancels work, so the planner defers regular work.
+   */
+  readonly bladeburnerExclusive?: boolean;
 }
 
 export interface HomeObservation {

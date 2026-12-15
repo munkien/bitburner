@@ -403,6 +403,45 @@ describe("economy proto-batcher launcher", () => {
     expect(fake.inspect().logs.join("\n")).toMatch(/safetyMarginMs=5000/);
   });
 
+  it("spreads one HWGW batch across every rooted non-target host", () => {
+    const fixture = loadBn1Fixture("fresh");
+    fixture.home.maxRam = 64;
+    const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
+    for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
+      fake.fs.seed(script, `// ${script}`);
+    }
+    fake.ns.nuke("n00dles");
+    fake.ns.nuke("foodnstuff");
+    fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
+    const observation = observe(fake.ns, { now: 0, tick: 0 });
+
+    const outcome = launchHwgwBatch(
+      fake.ns,
+      makeConfig(),
+      { target: "n00dles", phase: "money", reason: "multi-host" },
+      observation,
+    );
+
+    expect(outcome.launched).toBe(1);
+    const procs = fake.inspect().procs;
+    const hosts = new Set(procs.map((proc) => proc.host));
+    // foodnstuff (16 GB) and home (64 GB) both take part; the target itself does not.
+    expect(hosts).toEqual(new Set(["foodnstuff", "home"]));
+    expect(procs.every((proc) => proc.args[0] === "n00dles")).toBe(true);
+    for (const proc of procs) {
+      expect(proc.host).not.toBe("n00dles");
+    }
+    const foodUsed = procs
+      .filter((proc) => proc.host === "foodnstuff")
+      .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
+    const homeUsed = procs
+      .filter((proc) => proc.host === "home")
+      .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
+    expect(foodUsed).toBeLessThanOrEqual(16);
+    expect(homeUsed).toBeLessThanOrEqual(64);
+    expect(foodUsed + homeUsed).toBeCloseTo(outcome.plan!.totalRam, 6);
+  });
+
   it("finishes hack before weaken1 before grow before weaken2, measured from the analyzer timings", () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;

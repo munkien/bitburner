@@ -110,10 +110,8 @@ describe("Scenario 4: Hacknet Servers and hashes", () => {
     expect(result.overflowSpends[0]?.tick).toBe(0);
     const listOrder = result.listSpends.map((spend) => spend.upgrade);
     expect(listOrder.filter((name) => name === "Improve Studying")).toHaveLength(3);
-    // Strict priority: no list-driven sell before the studying head is capped.
-    expect(listOrder.indexOf("Sell for Money")).toBeGreaterThan(
-      listOrder.lastIndexOf("Improve Studying"),
-    );
+    // Sell for Money is cash-only and never comes from the ordered list.
+    expect(listOrder).not.toContain("Sell for Money");
   });
 
   it("makes zero hash calls in node mode", async () => {

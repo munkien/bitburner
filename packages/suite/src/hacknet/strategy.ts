@@ -268,10 +268,15 @@ function planHashes(
     }
   }
 
+  // "Sell for Money" is cash-only and lives exclusively in the overflow
+  // guard above: hashes are never converted to cash unless they would
+  // otherwise be wasted at capacity. A stale config entry that still names
+  // it is ignored here instead of selling early.
+  const listEntries = hacknet.hashSpend.filter((entry) => entry.upgrade !== SELL_FOR_MONEY);
   let listSpends = 0;
   const capped = (entry: (typeof hacknet.hashSpend)[number]): boolean =>
     entry.maxLevel !== undefined && (levels[entry.upgrade] ?? 0) >= entry.maxLevel;
-  entries: for (const entry of hacknet.hashSpend) {
+  entries: for (const entry of listEntries) {
     for (;;) {
       const level = levels[entry.upgrade] ?? 0;
       if (capped(entry)) {
@@ -312,7 +317,7 @@ function planHashes(
 
   // The head is the first entry still uncapped after steps 1–2 (an entry capped
   // by this tick's spending no longer blocks the list).
-  const head = hacknet.hashSpend.find((entry) => !capped(entry))?.upgrade;
+  const head = listEntries.find((entry) => !capped(entry))?.upgrade;
   if (head !== undefined) {
     const headCost = hashCost(head);
     if (capacity > 0 && capacity < headCost) {

@@ -1,6 +1,7 @@
 import type { Config } from "../config/types.ts";
 import { observeHacknet } from "../hacknet/observe.ts";
 import type { NsPort, ServerInfo } from "./ns.ts";
+import { BLADES_SIMULACRUM } from "./simulacrum.ts";
 import { observeStocks } from "../stocks/observe.ts";
 import type {
   AugmentationObservation,
@@ -102,6 +103,48 @@ const PORT_OPENERS = [
 
 function observePortOpeners(ns: NsPort): string[] {
   return PORT_OPENERS.filter((program) => ns.fileExists(program));
+}
+
+/** Bladeburner worker status shared with main through home. */
+const BLADEBURNER_STATUS_PATH = "/data/bladeburner.json";
+
+/**
+ * Bladeburner action exclusivity (v3.0.1 Bladeburner.ts:178, :1356):
+ * - without The Blade's Simulacrum, any regular player work cancels an active
+ *   Bladeburner action (and starting an action cancels regular work);
+ * - with The Blade's Simulacrum, both can run concurrently.
+ * Returns the two optional observation flags only when relevant, so existing
+ * observations without Bladeburner state are unchanged.
+ */
+function observeBladeburnerExclusivity(ns: NsPort): {
+  readonly bladesSimulacrum?: boolean;
+  readonly bladeburnerExclusive?: boolean;
+} {
+  let statusActive = false;
+  try {
+    if (ns.fileExists(BLADEBURNER_STATUS_PATH, "home")) {
+      const raw = JSON.parse(ns.read(BLADEBURNER_STATUS_PATH)) as {
+        state?: unknown;
+        currentAction?: unknown;
+      };
+      statusActive =
+        raw.state === "running" &&
+        raw.currentAction !== null &&
+        typeof raw.currentAction === "object";
+    }
+  } catch {
+    statusActive = false;
+  }
+  let simulacrum = false;
+  try {
+    simulacrum = ns.getResetInfo().ownedAugs?.has(BLADES_SIMULACRUM) === true;
+  } catch {
+    simulacrum = false;
+  }
+  return {
+    ...(simulacrum ? { bladesSimulacrum: true } : {}),
+    ...(statusActive && !simulacrum ? { bladeburnerExclusive: true } : {}),
+  };
 }
 
 function observeFactions(ns: NsPort, joined: readonly string[] = []): FactionObservation[] {
@@ -233,6 +276,7 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
       hackingLevel: ns.getHackingLevel(),
       portOpeners: observePortOpeners(ns),
       currentWork,
+      ...observeBladeburnerExclusivity(ns),
     },
     home,
     servers: discover(ns),

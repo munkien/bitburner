@@ -704,7 +704,18 @@ export function launchHwgwBatch(
 
   const analyzer = createBatchAnalyzer(ns);
   const warnings: string[] = [];
+  // The target is not a worker host: it is the server whose money/security
+  // the batch is changing. Every other rooted host (home, rooted network
+  // servers and purchased servers) contributes its free RAM to one batch.
+  const hosts: {
+    hostname: string;
+    freeRam: number;
+    ram: WorkerRam;
+  }[] = [];
   for (const candidate of candidateHosts(observation)) {
+    if (candidate.hostname === request.target) {
+      continue;
+    }
     const missing = ensureWorkerFiles(ns, candidate.hostname);
     if (missing.length > 0) {
       warnings.push(`batch: ${candidate.hostname} is missing ${missing.join(", ")}`);
@@ -720,10 +731,20 @@ export function launchHwgwBatch(
     if (!(freeRam > 0)) {
       continue;
     }
-    const plan = planHwgwBatch({
+    hosts.push({ hostname: candidate.hostname, freeRam, ram });
+  }
+  if (hosts.length === 0) {
+    return {
+      launched: 0,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  }
+
+  const planOn = (freeRam: number, workerRam: WorkerRam) =>
+    planHwgwBatch({
       target,
       freeRam,
-      workerRam: ram,
+      workerRam,
       safetyMarginMs: config.batching.safetyMarginMs,
       analyzer,
       // Timing and sizing are config-driven (C1): never tightened or loosened
@@ -731,21 +752,17 @@ export function launchHwgwBatch(
       ratioTolerance: config.batching.ratioTolerance,
       stealLimit: config.batching.stealLimit,
     });
-    if (!plan.fits) {
-      warnings.push(plan.reason);
-      ns.print(`[economy] ${plan.reason}`);
-      continue;
-    }
 
-    ns.print(
-      `[economy] ${plan.reason}; safetyMarginMs=${config.batching.safetyMarginMs} maxBatches=${config.batching.maxBatches}`,
-    );
+  const launchOnHost = (
+    host: { hostname: string; freeRam: number },
+    plan: ReturnType<typeof planHwgwBatch>,
+  ): BatchLaunchOutcome => {
     const launched: number[] = [];
     const launchOne = (script: string, threads: number, delay: number): boolean => {
       if (threads <= 0) {
         return true;
       }
-      const pid = ns.exec(script, candidate.hostname, threads, plan.target, delay);
+      const pid = ns.exec(script, host.hostname, threads, plan.target, delay);
       if (pid === 0) {
         return false;
       }
@@ -764,19 +781,128 @@ export function launchHwgwBatch(
       return {
         launched: 0,
         plan,
-        host: candidate.hostname,
-        warnings: [...warnings, `batch: exec refused on ${candidate.hostname}`],
+        host: host.hostname,
+        warnings: [...warnings, `batch: exec refused on ${host.hostname}`],
       };
     }
     return {
       launched: 1,
       plan,
-      host: candidate.hostname,
+      host: host.hostname,
       threadRatioError: plan.threadRatioError,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  };
+
+  const printPlan = (plan: ReturnType<typeof planHwgwBatch>, suffix = ""): void => {
+    ns.print(
+      `[economy] ${plan.reason}; safetyMarginMs=${config.batching.safetyMarginMs} maxBatches=${config.batching.maxBatches}${suffix}`,
+    );
+  };
+
+  if (hosts.length === 1) {
+    const only = hosts[0]!;
+    const plan = planOn(only.freeRam, only.ram);
+    if (!plan.fits) {
+      warnings.push(plan.reason);
+      ns.print(`[economy] ${plan.reason}`);
+      return {
+        launched: 0,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      };
+    }
+    printPlan(plan);
+    return launchOnHost(only, plan);
+  }
+
+  // One HWGW thread set may span every host. Plan against the aggregate free
+  // RAM first; pack the four legs across all hosts (smallest free RAM first so
+  // spare rooted servers are used before home overflows). If the aggregate
+  // size has no plan inside ratioTolerance, fall back to the legacy per-host
+  // loop so a small host can still run a proto batch.
+  const packingOrder = [...hosts].sort(
+    (a, b) => a.freeRam - b.freeRam || a.hostname.localeCompare(b.hostname),
+  );
+  const workerRam = hosts[0]!.ram;
+  const totalFreeRam = hosts.reduce((sum, host) => sum + host.freeRam, 0);
+  const aggregate = planOn(totalFreeRam, workerRam);
+  if (aggregate.fits) {
+    printPlan(
+      aggregate,
+      ` hosts=${packingOrder.map((host) => `${host.hostname}:${host.freeRam.toFixed(2)}GB`).join(",")}`,
+    );
+    const launched: number[] = [];
+    const remaining = new Map(packingOrder.map((host) => [host.hostname, host.freeRam]));
+    const usedHosts = new Set<string>();
+    const launchLeg = (
+      script: string,
+      threads: number,
+      delay: number,
+      ramPerThread: number,
+    ): boolean => {
+      let left = threads;
+      for (const host of packingOrder) {
+        if (left <= 0) {
+          break;
+        }
+        const free = remaining.get(host.hostname) ?? 0;
+        const capacity = ramPerThread > 0 ? Math.floor(free / ramPerThread) : 0;
+        const take = Math.min(left, capacity);
+        if (take <= 0) {
+          continue;
+        }
+        const pid = ns.exec(script, host.hostname, take, aggregate.target, delay);
+        if (pid === 0) {
+          return false;
+        }
+        launched.push(pid);
+        usedHosts.add(host.hostname);
+        remaining.set(host.hostname, free - take * ramPerThread);
+        left -= take;
+      }
+      return left <= 0;
+    };
+    const ok =
+      launchLeg(HACK_WORKER, aggregate.threads.hack, aggregate.delays.hack, workerRam.hack) &&
+      launchLeg(WEAKEN_WORKER, aggregate.threads.weaken1, aggregate.delays.weaken1, workerRam.weaken) &&
+      launchLeg(GROW_WORKER, aggregate.threads.grow, aggregate.delays.grow, workerRam.grow) &&
+      launchLeg(WEAKEN_WORKER, aggregate.threads.weaken2, aggregate.delays.weaken2, workerRam.weaken);
+    if (!ok) {
+      for (const pid of launched) {
+        ns.kill(pid);
+      }
+      return {
+        launched: 0,
+        plan: aggregate,
+        host: packingOrder[0]!.hostname,
+        warnings: [...warnings, "batch: exec refused on a worker host"],
+      };
+    }
+    const primaryHost =
+      packingOrder.find((host) => usedHosts.has(host.hostname))?.hostname ??
+      packingOrder[0]!.hostname;
+    return {
+      launched: 1,
+      plan: aggregate,
+      host: primaryHost,
+      threadRatioError: aggregate.threadRatioError,
       ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 
+  const fallbackOrder = [...hosts].sort(
+    (a, b) => b.freeRam - a.freeRam || a.hostname.localeCompare(b.hostname),
+  );
+  for (const host of fallbackOrder) {
+    const plan = planOn(host.freeRam, host.ram);
+    if (!plan.fits) {
+      warnings.push(plan.reason);
+      ns.print(`[economy] ${plan.reason}`);
+      continue;
+    }
+    printPlan(plan);
+    return launchOnHost(host, plan);
+  }
   return {
     launched: 0,
     ...(warnings.length > 0 ? { warnings } : {}),

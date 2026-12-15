@@ -508,16 +508,18 @@ describe("hashes (server mode only)", () => {
     expect(below.inspect().hacknet.hashSpends).toEqual([]);
   });
 
-  it("spends the list in strict order: studying up to maxLevel 3, then Sell for Money", () => {
+  it("spends the list in strict order: studying up to maxLevel 3, then the next upgrade", () => {
     const fake = servers(400, 1e6);
-    cycle(fake, list({ upgrade: "Improve Studying", maxLevel: 3 }, { upgrade: "Sell for Money" }));
+    cycle(
+      fake,
+      list({ upgrade: "Improve Studying", maxLevel: 3 }, { upgrade: "Improve Gym Training" }),
+    );
     const spends = fake.inspect().hacknet.hashSpends;
-    // v3.0.1 Improve Studying costs 50, 100, 150; 100 hashes remain → 25 sells.
+    // v3.0.1 Improve Studying costs 50, 100, 150; 100 hashes remain → one Gym level (50).
     expect(spends.slice(0, 3)).toEqual(
       Array.from({ length: 3 }, () => ({ upgrade: "Improve Studying", count: 1 })),
     );
-    expect(spends.slice(3).every((s) => s.upgrade === "Sell for Money")).toBe(true);
-    expect(spends.slice(3)).toHaveLength(25);
+    expect(spends.slice(3)).toEqual([{ upgrade: "Improve Gym Training", count: 1 }]);
     expect(fake.inspect().hacknet.hashUpgradeLevels["Improve Studying"]).toBe(3);
   });
 
@@ -531,10 +533,16 @@ describe("hashes (server mode only)", () => {
   it("skips a capped entry and continues to the next", () => {
     const fake = servers(100, 1e6);
     fake.mutate.setHashUpgradeLevel("Improve Studying", 3);
-    cycle(fake, list({ upgrade: "Improve Studying", maxLevel: 3 }, { upgrade: "Sell for Money" }));
+    cycle(
+      fake,
+      list({ upgrade: "Improve Studying", maxLevel: 3 }, { upgrade: "Generate Coding Contract" }),
+    );
     const spends = fake.inspect().hacknet.hashSpends;
-    expect(spends).toHaveLength(25);
-    expect(spends.every((s) => s.upgrade === "Sell for Money")).toBe(true);
+    // Generate Coding Contract costs 25 then 50; 100 hashes funds both.
+    expect(spends).toEqual([
+      { upgrade: "Generate Coding Contract", count: 1 },
+      { upgrade: "Generate Coding Contract", count: 1 },
+    ]);
   });
 
   it("passes the configured target to spendHashes", () => {
@@ -566,7 +574,10 @@ describe("hashes (server mode only)", () => {
 
   it("caps list spends at maxBuysPerCycle per tick", () => {
     const fake = servers(10_000, 1e6);
-    cycle(fake, config({ maxBuysPerCycle: 7, hashSpend: [{ upgrade: "Sell for Money" }] }));
+    cycle(
+      fake,
+      config({ maxBuysPerCycle: 7, hashSpend: [{ upgrade: "Generate Coding Contract" }] }),
+    );
     expect(fake.inspect().hacknet.hashSpends).toHaveLength(7);
   });
 

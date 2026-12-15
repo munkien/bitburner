@@ -69,7 +69,7 @@ const SPEC_BALANCED_HACKNET = {
   maxBuysPerCycle: 50,
   projectionDriftTolerance: 0.01,
   hashSellThreshold: 0.9,
-  hashSpend: [{ upgrade: "Sell for Money" }],
+  hashSpend: [],
 } as const;
 
 const SPEC_BALANCED_CONTRACTS = {
@@ -306,7 +306,7 @@ describe("config-schema: hacknet/contracts presets", () => {
     for (const preset of PRESET_NAMES) {
       const merged = applyPreset(DEFAULTS, preset);
       expect(() => validateConfig(merged)).not.toThrow();
-      expect(merged.hacknet.hashSpend).toEqual([{ upgrade: "Sell for Money" }]);
+      expect(merged.hacknet.hashSpend).toEqual([]);
       expect(merged.contracts).toEqual(SPEC_BALANCED_CONTRACTS);
     }
   });

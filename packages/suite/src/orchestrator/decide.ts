@@ -10,6 +10,7 @@ import { decideStocks } from "../stocks/strategy.ts";
 import { stocksLedgerOrEmpty } from "../stocks/types.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
+import { BLADES_SIMULACRUM } from "./simulacrum.ts";
 import {
   DAEDALUS,
   RED_PILL,
@@ -334,6 +335,19 @@ function purchasedThisTick(decision: Decision): SavingFor | null {
   return null;
 }
 
+/**
+ * Without The Blade's Simulacrum an active Bladeburner action owns the action
+ * slot: starting faction work would cancel it (and the game would cancel the
+ * Bladeburner action in turn). Farm instead and keep the rep goal parked.
+ */
+function exclusiveBladeburnerDeferral(view: View, phase: Phase, faction: string): Decision | undefined {
+  if (view.obs.player.bladeburnerExclusive !== true) {
+    return undefined;
+  }
+  const reason = `Bladeburner action is exclusive without ${BLADES_SIMULACRUM}; deferring faction work for ${faction}`;
+  return farmingDecision(view, phase, reason);
+}
+
 /** Money, rep and augmentation routing for the pre-Daedalus part of the run. */
 function progressionDecision(view: View): Decision {
   const plan = planProgression(view.obs, view.config, view.ledger);
@@ -377,6 +391,10 @@ function progressionDecision(view: View): Decision {
       );
     }
     case "work": {
+      const deferred = exclusiveBladeburnerDeferral(view, plan.phase, intent.faction);
+      if (deferred !== undefined) {
+        return deferred;
+      }
       const faction = view.obs.factions.find((candidate) => candidate.name === intent.faction);
       if (faction === undefined) {
         const reason = `faction ${intent.faction} was planned but is absent from the observation`;
@@ -419,8 +437,13 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
       );
     case "install":
       return installDecision(view, "redpill", step.names);
-    case "work":
+    case "work": {
+      const deferred = exclusiveBladeburnerDeferral(view, "redpill", step.faction.name);
+      if (deferred !== undefined) {
+        return deferred;
+      }
       return repDecision(view, step.faction, step.targetRep, step.reason, "redpill");
+    }
     case "farm":
       // The farm step is decided against `effectiveReserve`; `savingFor` is
       // judged against the price only (spec § 4.2 amendment (c)). The Red Pill

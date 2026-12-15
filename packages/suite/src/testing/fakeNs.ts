@@ -479,6 +479,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getResetInfo: () => sleeveWorld.getResetInfo(),
   });
+  const resetInfo = () => ({
+    ...sleeveWorld.getResetInfo(),
+    ownedAugs: new Map<string, number>(installedAugs.map((name) => [name, N.one])),
+  });
   const bladeburnerWorld = createBladeburnerWorld(
     {
       ...(fixture.sleeveWorld?.inBladeburner === undefined
@@ -490,7 +494,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       ...(fixture.bladeburnerWorld ?? {}),
     },
     {
-      getResetInfo: () => sleeveWorld.getResetInfo(),
+      getResetInfo: () => resetInfo(),
       mult: (name) => player.multipliers[name] ?? N.one,
       now: () => clock.now(),
     },
@@ -980,7 +984,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       karma: sleeveWorld.karma(),
     }),
     /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
-    getResetInfo: () => sleeveWorld.getResetInfo(),
+    getResetInfo: () => resetInfo(),
 
     // --- rooting ---
     nuke: (host: string): boolean => {

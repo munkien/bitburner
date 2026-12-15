@@ -17,10 +17,10 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 
 ## What works today
 
-- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches, home RAM and cloud servers.
+- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers.
 - **Progression:** factions, reputation work, augmentation purchases/install, prestige reset and durable ledger.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
-- **Always-on modules:** Hacknet, coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills).
+- **Always-on modules:** Hacknet (hash upgrades plus overflow-only cash sales), coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills, and The Blade's Simulacrum coexistence).
 - **Operations:** orchestrator (observe → decide → act), watchdog, run recorder, bridge core, repo mirror, command-file transport and in-game supervisor.
 - **UI:** mock-data prototype only (`packages/ui/prototype`).
 
@@ -38,4 +38,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 
 ## Last verified gates (2026-12-15)
 
-`typecheck 0` · `1542 tests passed` · `acceptance 78/78 passed`
+`typecheck 0` · `1549 tests passed` · `acceptance 78/78 passed`
