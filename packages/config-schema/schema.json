@@ -16,7 +16,8 @@
     "hacknet",
     "contracts",
     "sleeves",
-    "gang"
+    "gang",
+    "corporation"
   ],
   "properties": {
     "preset": {
@@ -794,6 +795,119 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Maximum share of gang respect an ascension may spend"
+        }
+      }
+    },
+    "corporation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "evalIntervalSec",
+        "autoCreate",
+        "name",
+        "divisionName",
+        "industry",
+        "city",
+        "selfFund",
+        "playerReserve",
+        "reserve",
+        "maxSpendShare",
+        "maxBuysPerCycle",
+        "fundingRounds",
+        "officeSizeTarget",
+        "maxEmployees",
+        "materialStockTarget"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "evalIntervalSec": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        },
+        "autoCreate": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "divisionName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "industry": {
+          "type": "string",
+          "enum": [
+            "Water Utilities",
+            "Agriculture",
+            "Fishing",
+            "Mining",
+            "Refinery",
+            "Restaurant",
+            "Tobacco",
+            "Chemical",
+            "Pharmaceutical",
+            "Computer Hardware",
+            "Robotics",
+            "Software",
+            "Healthcare",
+            "Real Estate"
+          ]
+        },
+        "city": {
+          "type": "string",
+          "enum": [
+            "Aevum",
+            "Chongqing",
+            "Sector-12",
+            "New Tokyo",
+            "Ishima",
+            "Volhaven"
+          ]
+        },
+        "selfFund": {
+          "type": "boolean"
+        },
+        "playerReserve": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reserve": {
+          "type": "number",
+          "minimum": 0
+        },
+        "maxSpendShare": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "maxBuysPerCycle": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "fundingRounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "officeSizeTarget": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 100
+        },
+        "maxEmployees": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "materialStockTarget": {
+          "type": "number",
+          "minimum": 0
         }
       }
     }

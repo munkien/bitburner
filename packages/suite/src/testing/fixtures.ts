@@ -145,6 +145,8 @@ export interface Bn1Fixture {
   sleeveWorld?: FixtureSleeveWorld;
   /** Gang world overlay (A6); absent means no gang and a clean no-op. */
   gangWorld?: FixtureGangWorld;
+  /** Corporation world overlay (A7); absent means no corporation. */
+  corporationWorld?: FixtureCorporationWorld;
 }
 
 /** One sleeve seeded into the fake sleeve world (spec § 13). */
@@ -183,6 +185,7 @@ export interface FixtureSleeveFaction {
 export interface FixtureSleeveWorld {
   bitNode: number;
   sourceFile2?: number;
+  sourceFile3?: number;
   sourceFile10: number;
   /** A BitNode-option override of the **active** SF10 level (access uses it; the count does not). */
   sourceFile10Override?: number;
@@ -298,6 +301,39 @@ export function withSleeveWorld(fixture: Bn1Fixture, world: FixtureSleeveWorld):
   return { ...fixture, sleeveWorld: structuredClone(world) };
 }
 
+/** One material seeded into a fake corporation warehouse. */
+export interface FixtureCorpMaterial {
+  stored?: number;
+  desiredSellAmount?: string | number;
+  desiredSellPrice?: string | number;
+  buyAmount?: number;
+}
+
+/** One division seeded into the fake corporation world. */
+export interface FixtureCorpDivision {
+  name: string;
+  industry: import("../corporation/types.ts").CorpIndustryName;
+  city?: import("../corporation/types.ts").CorpCityName;
+  officeSize?: number;
+  employees?: Partial<Record<import("../corporation/types.ts").CorpJob, number>>;
+  warehouseSize?: number;
+  materials?: Readonly<Record<string, FixtureCorpMaterial>>;
+}
+
+/** The fake corporation overlay (A7). */
+export interface FixtureCorporationWorld {
+  bitNode?: number;
+  sourceFile3?: number;
+  corporation?: null | {
+    name?: string;
+    funds?: number;
+    public?: boolean;
+    fundingRound?: number;
+    unlocks?: readonly import("../corporation/types.ts").CorpUnlockName[];
+    divisions?: readonly FixtureCorpDivision[];
+  };
+}
+
 /** A copy of `fixture` with a gang world overlay (A6); the input is not modified. */
 export function withGangWorld(fixture: Bn1Fixture, world: FixtureGangWorld): Bn1Fixture {
   const sleeve: FixtureSleeveWorld = fixture.sleeveWorld ?? {
@@ -313,5 +349,26 @@ export function withGangWorld(fixture: Bn1Fixture, world: FixtureGangWorld): Bn1
       ...(world.sourceFile2 === undefined ? {} : { sourceFile2: world.sourceFile2 }),
     }),
     gangWorld: structuredClone(world),
+  };
+}
+
+/** A copy of `fixture` with a corporation world overlay (A7). */
+export function withCorporationWorld(
+  fixture: Bn1Fixture,
+  world: FixtureCorporationWorld,
+): Bn1Fixture {
+  const sleeve: FixtureSleeveWorld = fixture.sleeveWorld ?? {
+    bitNode: world.bitNode ?? 1,
+    sourceFile10: 0,
+    sleeves: [],
+  };
+  return {
+    ...fixture,
+    sleeveWorld: structuredClone({
+      ...sleeve,
+      bitNode: world.bitNode ?? sleeve.bitNode,
+      ...(world.sourceFile3 === undefined ? {} : { sourceFile3: world.sourceFile3 }),
+    }),
+    corporationWorld: structuredClone(world),
   };
 }

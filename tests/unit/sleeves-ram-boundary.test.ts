@@ -74,6 +74,7 @@ const ALLOWED_FROM_MAIN = [
   path.join("sleeves", "coordination.ts"),
 ];
 const ALLOWED_GANG_FROM_MAIN = [path.join("gang", "launch.ts")];
+const ALLOWED_CORP_FROM_MAIN = [path.join("corporation", "launch.ts")];
 
 describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
   it("the bundled main.ts contains no sleeve/bladeburner/gang reference but does include the launcher", async () => {
@@ -97,6 +98,11 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     const gangInputs = main.inputs.filter((input) => input.startsWith(`gang${path.sep}`));
     expect([...gangInputs].sort()).toEqual([...ALLOWED_GANG_FROM_MAIN].sort());
     expect(main.inputs).not.toContain(path.join("gang", "types.ts"));
+    expect(main.inputs).toContain(path.join("corporation", "launch.ts"));
+    expect(main.text).toContain("corporation/worker.ts");
+    const corpInputs = main.inputs.filter((input) => input.startsWith(`corporation${path.sep}`));
+    expect([...corpInputs].sort()).toEqual([...ALLOWED_CORP_FROM_MAIN].sort());
+    expect(main.inputs).not.toContain(path.join("corporation", "types.ts"));
   }, 30_000);
 
   it("the worker bundle does reference them (the check would catch a leak)", async () => {
@@ -116,7 +122,15 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(worker.inputs).toContain(path.join("gang", "types.ts"));
   }, 30_000);
 
-  it("push --dry-run bundles sleeves/worker.ts and gang/worker.ts as entrypoints", () => {
+  it("the corporation worker bundle references ns.corporation and is not in main", async () => {
+    const worker = await bundle(path.join("corporation", "worker.ts"));
+    expect(worker.text).toMatch(/\.corporation\./);
+    expect(worker.text).toContain("getCorporation");
+    expect(worker.inputs).not.toContain("main.ts");
+    expect(worker.inputs).toContain(path.join("corporation", "types.ts"));
+  }, 30_000);
+
+  it("push --dry-run bundles sleeves/worker.ts, gang/worker.ts and corporation/worker.ts as entrypoints", () => {
     const output = execFileSync(
       process.execPath,
       [path.join(root, "tools/push.mjs"), "--dry-run"],
@@ -128,5 +142,6 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
 
     expect(output).toContain("sleeves/worker.ts");
     expect(output).toContain("gang/worker.ts");
+    expect(output).toContain("corporation/worker.ts");
   }, 60_000);
 });

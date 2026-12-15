@@ -176,5 +176,23 @@
     "ascendEnabled": true,
     "ascendMinGain": 1.25,
     "ascendMaxRespectShare": 0.1
+  },
+  "corporation": {
+    "enabled": true,
+    "evalIntervalSec": 60,
+    "autoCreate": true,
+    "name": "BitburnerCorp",
+    "divisionName": "Agriculture",
+    "industry": "Agriculture",
+    "city": "Sector-12",
+    "selfFund": true,
+    "playerReserve": 10000000000,
+    "reserve": 1000000000,
+    "maxSpendShare": 1,
+    "maxBuysPerCycle": 20,
+    "fundingRounds": 1,
+    "officeSizeTarget": 6,
+    "maxEmployees": 6,
+    "materialStockTarget": 100
   }
 }

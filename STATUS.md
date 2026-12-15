@@ -20,13 +20,13 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 - **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches, home RAM and cloud servers.
 - **Progression:** factions, reputation work, augmentation purchases/install, prestige reset and durable ledger.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
-- **Always-on modules:** Hacknet, coding contracts (30 solvers), stocks, sleeves, and gang (members, tasks, territory warfare, ascension, equipment).
+- **Always-on modules:** Hacknet, coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), and corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations).
 - **Operations:** orchestrator (observe → decide → act), watchdog, run recorder, bridge core, repo mirror, command-file transport and in-game supervisor.
 - **UI:** mock-data prototype only (`packages/ui/prototype`).
 
 ## Known gaps
 
-- **Corporation (A7) and full Bladeburner (A11)** are not implemented.
+- **Corporation expansion** (products, research, export, upgrades, IPO) and **full Bladeburner (A11)** are not implemented.
 - **BitNodes 2–12/15** have no campaign strategy or per-BitNode multipliers; completion currently records BN1 only.
 - **Fresh BN1 without Source-File 4** parks in economy-only mode; destroying the first `w0r1d_d43m0n` is a manual step.
 - **No recorded live run** yet; completion proof is the SF4 simulation.
@@ -37,4 +37,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 
 ## Last verified gates (2026-12-15)
 
-`typecheck 0` · `1487 tests passed` · `acceptance 71/71 passed`
+`typecheck 0` · `1515 tests passed` · `acceptance 74/74 passed`

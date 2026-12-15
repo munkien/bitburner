@@ -29,9 +29,9 @@ describe("fake NS: unmocked members", () => {
 
   it("never returns a falsy default for an unknown namespace", () => {
     const { ns } = setup();
-    // Hacknet, coding contracts, sleeve, bladeburner and gang are implemented
-    // namespaces now; `corporation` is not.
-    expect(() => (ns as unknown as { corporation: unknown }).corporation).toThrow(UnmockedNsCall);
+    // Hacknet, coding contracts, sleeve, bladeburner, gang and corporation
+    // are implemented namespaces now; an untouched game namespace still throws.
+    expect(() => (ns as unknown as { go: unknown }).go).toThrow(UnmockedNsCall);
   });
 
   it("throws UnmockedNsCall for an unknown member of the singularity namespace", () => {

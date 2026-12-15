@@ -14,6 +14,7 @@ import {
 import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
 import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
 import { createGangWorld } from "./gangWorld.ts";
+import { createCorporationWorld } from "./corporationWorld.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -463,6 +464,20 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       },
     },
   );
+  const corporationWorld = createCorporationWorld(fixture.corporationWorld, {
+    now: () => clock.now(),
+    money: () => player.money,
+    lose: (amount) => {
+      player.money -= amount;
+    },
+    gain: (amount) => {
+      player.money += amount;
+    },
+    recordPurchase: (method, what, cost) => {
+      recordPurchase(method, what, cost);
+    },
+    getResetInfo: () => sleeveWorld.getResetInfo(),
+  });
   let hacknetMode: "nodes" | "servers" = "nodes";
   const hacknetNodes: FakeHacknetNodeState[] = [];
   let hashes = N.zero;
@@ -1228,6 +1243,17 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       assertSingularityAccess("getFactionFavor");
       return faction(name).favor;
     },
+    getCurrentWork: () => {
+      assertSingularityAccess("getCurrentWork");
+      if (working === undefined) {
+        return null;
+      }
+      return {
+        type: "FACTION",
+        factionWorkType: working.type,
+        factionName: working.faction,
+      };
+    },
     workForFaction: (name: string, type: string): boolean => {
       assertSingularityAccess("workForFaction");
       const f = faction(name);
@@ -1585,6 +1611,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const mutate = {
     ...sleeveWorld.mutate,
     ...gangWorld.mutate,
+    ...corporationWorld.mutate,
     setSleeveWorld: (patch: Parameters<typeof sleeveWorld.mutate.setSleeveWorld>[0]): void => {
       sleeveWorld.mutate.setSleeveWorld(patch);
       if ("gangFaction" in patch) {
@@ -1788,6 +1815,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       torOwned,
       sleeves: sleeveWorld.inspect(),
       gang: gangWorld.inspect(),
+      corporation: corporationWorld.inspect(),
     }
   );
 
@@ -1811,8 +1839,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     sleeve: sleeveWorld.sleeve,
     bladeburner: sleeveWorld.bladeburner,
     gang: gangWorld.gang,
+    corporation: corporationWorld.corporation,
     advanceSleeves: sleeveWorld.advanceSleeves,
     advanceGang: gangWorld.advanceGang,
+    advanceCorporation: corporationWorld.advanceCorporation,
     counters,
     mutate,
     inspect,
@@ -1829,6 +1859,7 @@ export type FakeCodingContract = ReturnType<typeof createMethods>["codingcontrac
 export type FakeSleeve = ReturnType<typeof createMethods>["sleeve"];
 export type FakeBladeburner = ReturnType<typeof createMethods>["bladeburner"];
 export type FakeGang = ReturnType<typeof createMethods>["gang"];
+export type FakeCorporation = ReturnType<typeof createMethods>["corporation"];
 
 export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   singularity: FakeSingularity;
@@ -1839,6 +1870,7 @@ export type FakeNs = ReturnType<typeof createMethods>["methods"] & {
   sleeve: FakeSleeve;
   bladeburner: FakeBladeburner;
   gang: FakeGang;
+  corporation: FakeCorporation;
   args: readonly unknown[];
 };
 
@@ -1862,6 +1894,8 @@ export interface FakeNsHandle {
   advanceSleeves(seconds: number): void;
   /** Gang process model (sim only): advance gang cycles by whole simulated seconds. */
   advanceGang(seconds: number): void;
+  /** Corporation process model (sim only): advance whole market cycles. */
+  advanceCorporation(seconds: number): void;
 }
 
 /** Probed by promise resolution and test-runner pretty-printers; not NS members. */
@@ -1880,6 +1914,7 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     sleeve: parts.sleeve as unknown as Record<string, unknown>,
     bladeburner: parts.bladeburner as unknown as Record<string, unknown>,
     gang: parts.gang as unknown as Record<string, unknown>,
+    corporation: parts.corporation as unknown as Record<string, unknown>,
   };
   const reject = (prop: string | symbol): never => {
     throw new UnmockedNsCall(String(prop));
@@ -1949,5 +1984,6 @@ export function createFakeNs(options: FakeNsOptions): FakeNsHandle {
     stock: parts.stock,
     advanceSleeves: parts.advanceSleeves,
     advanceGang: parts.advanceGang,
+    advanceCorporation: parts.advanceCorporation,
   };
 }

@@ -386,13 +386,20 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     hacknetStatusRecord(observation, decision, execution.hacknet),
     sleevesSlices,
   );
-  const status: Status =
-    execution.gangLaunch === undefined
-      ? baseStatus
+  const status: Status = {
+    ...baseStatus,
+    ...(execution.gangLaunch === undefined
+      ? {}
+      : { gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason } }),
+    ...(execution.corporationLaunch === undefined
+      ? {}
       : {
-          ...baseStatus,
-          gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason },
-        };
+          corporation: {
+            state: execution.corporationLaunch.state,
+            reason: execution.corporationLaunch.reason,
+          },
+        }),
+  };
   const written = writeStatus(context.ns, status);
   const finalStatus = written
     ? status

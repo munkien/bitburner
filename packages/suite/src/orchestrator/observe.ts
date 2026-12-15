@@ -191,11 +191,13 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
   let augmentations: AugmentationObservation[] = [];
   let installedAugmentations: string[] = [];
   let ownedAugmentations: string[] = [];
+  let currentWork: Observation["player"]["currentWork"] = null;
   try {
     factions = observeFactions(ns, player.factions ?? []);
     installedAugmentations = sortedUnique(ns.singularity.getOwnedAugmentations(false));
     ownedAugmentations = sortedUnique(ns.singularity.getOwnedAugmentations(true));
     augmentations = observeAugmentations(factions, ns);
+    currentWork = ns.singularity.getCurrentWork();
   } catch (error) {
     factions = [];
     augmentations = [];
@@ -230,6 +232,7 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
       money: player.money,
       hackingLevel: ns.getHackingLevel(),
       portOpeners: observePortOpeners(ns),
+      currentWork,
     },
     home,
     servers: discover(ns),

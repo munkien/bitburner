@@ -77,6 +77,13 @@ export interface ProcessInfo {
   readonly args: readonly unknown[];
 }
 
+/** The fields of v3.0.1 `getCurrentWork()` the suite uses to avoid restarting work. */
+export interface CurrentWorkView {
+  readonly type: string;
+  readonly factionName?: string;
+  readonly factionWorkType?: string;
+}
+
 /** The v3.0.1 Singularity API subset (requires Source-File 4 in the real game). */
 export interface CloudPort {
   getServerNames(): string[];
@@ -111,6 +118,8 @@ export interface SingularityPort {
   joinFaction(name: string): boolean;
   workForFaction(name: string, type: string): boolean;
   purchaseAugmentation(faction: string, name: string): boolean;
+  /** Current player work. Calling workForFaction again restarts progress, so the executor compares this first. */
+  getCurrentWork(): CurrentWorkView | null;
   installAugmentations(callback?: string): void;
   /** Buy the TOR router so the darkweb can be reached. */
   purchaseTor(): boolean;

@@ -328,6 +328,58 @@ export interface Gang {
   readonly ascendMaxRespectShare: number;
 }
 
+export type CorpIndustryName =
+  | "Water Utilities"
+  | "Agriculture"
+  | "Fishing"
+  | "Mining"
+  | "Refinery"
+  | "Restaurant"
+  | "Tobacco"
+  | "Chemical"
+  | "Pharmaceutical"
+  | "Computer Hardware"
+  | "Robotics"
+  | "Software"
+  | "Healthcare"
+  | "Real Estate";
+
+export type CorpCityName =
+  | "Aevum"
+  | "Chongqing"
+  | "Sector-12"
+  | "New Tokyo"
+  | "Ishima"
+  | "Volhaven";
+
+export interface Corporation {
+  readonly enabled: boolean;
+  /** Seconds between corporation worker evaluations. */
+  readonly evalIntervalSec: number;
+  /** Create a corporation when the player has none. */
+  readonly autoCreate: boolean;
+  readonly name: string;
+  readonly divisionName: string;
+  readonly industry: CorpIndustryName;
+  readonly city: CorpCityName;
+  /** Pay the $150b self-fund cost (false is only legal in BitNode 3). */
+  readonly selfFund: boolean;
+  /** Reserve kept in the player's wallet when creating the corporation. */
+  readonly playerReserve: number;
+  /** Reserve kept in corporation funds when spending. */
+  readonly reserve: number;
+  /** Share of spare corporation funds spendable per evaluation. */
+  readonly maxSpendShare: number;
+  /** Hard ceiling on fund-spending purchases per evaluation. */
+  readonly maxBuysPerCycle: number;
+  /** Accept investment offers up to this round (0..4). */
+  readonly fundingRounds: number;
+  readonly officeSizeTarget: number;
+  readonly maxEmployees: number;
+  /** Target stored quantity of each required input material. */
+  readonly materialStockTarget: number;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -342,4 +394,5 @@ export interface Config {
   readonly contracts: Contracts;
   readonly sleeves: Sleeves;
   readonly gang: Gang;
+  readonly corporation: Corporation;
 }

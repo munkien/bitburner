@@ -724,6 +724,42 @@ describe("orchestrator action executor", () => {
     expect(fake.inspect().factions.find((f) => f.name === "CyberSec")?.rep).toBeCloseTo(25, 9);
   });
 
+  it("does not restart faction work when the player is already on the same faction and work type", async () => {
+    const { fixture, fake } = setup();
+    fake.mutate.setFaction("CyberSec", { invited: true, member: true });
+    const executor = createActionExecutor(fake.ns, { config: fixture.config });
+    const observation = makeObservation({
+      player: {
+        money: 1_000,
+        hackingLevel: 1,
+        portOpeners: [],
+        currentWork: {
+          type: "FACTION",
+          factionName: "CyberSec",
+          factionWorkType: "hacking",
+        },
+      },
+    });
+
+    const result = await executor.execute(
+      decision(
+        [
+          {
+            type: "workForFaction",
+            faction: "CyberSec",
+            workType: "hacking",
+            reason: "grind rep",
+          },
+        ],
+        "rep",
+      ),
+      { observation, ledger: createLedger("run", 0), now: 1 },
+    );
+
+    expect(result.results[0]).toMatchObject({ ok: true, action: "workForFaction" });
+    expect(fake.calls.some((call) => call.method === "singularity.workForFaction")).toBe(false);
+  });
+
   it("carries one running balance across a multi-purchase decision", async () => {
     const { fake } = setup();
     fake.mutate.setMoney(400_000_000);

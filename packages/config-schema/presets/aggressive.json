@@ -59,5 +59,15 @@
     "territoryTarget": 0.95,
     "ascendMinGain": 1.1,
     "ascendMaxRespectShare": 0.2
+  },
+  "corporation": {
+    "reserve": 0,
+    "maxSpendShare": 1,
+    "maxBuysPerCycle": 50,
+    "fundingRounds": 4,
+    "officeSizeTarget": 9,
+    "maxEmployees": 9,
+    "materialStockTarget": 250,
+    "playerReserve": 0
   }
 }

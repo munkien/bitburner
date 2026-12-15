@@ -204,6 +204,40 @@ const gangArb = fc.record({
   ascendMaxRespectShare: finiteDouble(0, 1),
 });
 
+const corporationArb = fc.record({
+  enabled: fc.boolean(),
+  evalIntervalSec: fc.integer({ min: 10, max: 3600 }),
+  autoCreate: fc.boolean(),
+  name: fc.string({ minLength: 1, maxLength: 12 }),
+  divisionName: fc.string({ minLength: 1, maxLength: 12 }),
+  industry: fc.constantFrom(
+    "Water Utilities",
+    "Agriculture",
+    "Fishing",
+    "Mining",
+    "Refinery",
+    "Restaurant",
+    "Tobacco",
+    "Chemical",
+    "Pharmaceutical",
+    "Computer Hardware",
+    "Robotics",
+    "Software",
+    "Healthcare",
+    "Real Estate",
+  ),
+  city: fc.constantFrom("Aevum", "Chongqing", "Sector-12", "New Tokyo", "Ishima", "Volhaven"),
+  selfFund: fc.boolean(),
+  playerReserve: finiteDouble(0, 1e13),
+  reserve: finiteDouble(0, 1e13),
+  maxSpendShare: finiteDouble(0, 1),
+  maxBuysPerCycle: fc.integer({ min: 1, max: 100 }),
+  fundingRounds: fc.integer({ min: 0, max: 4 }),
+  officeSizeTarget: fc.integer({ min: 3, max: 100 }),
+  maxEmployees: fc.integer({ min: 0, max: 100 }),
+  materialStockTarget: finiteDouble(0, 1e6),
+});
+
 const configArb = fc.record({
   preset: fc.constantFrom("conservative", "balanced", "aggressive"),
   spending: fc.record({
@@ -253,6 +287,7 @@ const configArb = fc.record({
   contracts: contractsArb,
   sleeves: sleevesArb,
   gang: gangArb,
+  corporation: corporationArb,
 });
 
 describe("config-schema property tests", () => {

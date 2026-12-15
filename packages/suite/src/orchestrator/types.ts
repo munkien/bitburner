@@ -9,6 +9,7 @@
 import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hacknet/types.ts";
 import type { SleevesStatusRecord } from "../sleeves/launch.ts";
 import type { GangStatusRecord } from "../gang/launch.ts";
+import type { CorporationStatusRecord } from "../corporation/launch.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
 import type { AccessPlan } from "../stocks/access.ts";
 import type {
@@ -69,6 +70,12 @@ export interface AugmentationObservation {
 export interface PlayerObservation {
   readonly money: number;
   readonly hackingLevel: number;
+  /** Current work; `undefined` in legacy test fixtures means unknown, not "idle". */
+  readonly currentWork?: {
+    readonly type: string;
+    readonly factionName?: string;
+    readonly factionWorkType?: string;
+  } | null;
   /**
    * Port-opening programs actually present on home, in canonical order.
    * Derived from `ns.fileExists` in observe.ts; never from `player.programs`
@@ -190,6 +197,8 @@ export interface Status {
   readonly sleeves?: SleevesStatusRecord;
   /** The gang worker launcher's state and reason. */
   readonly gang?: GangStatusRecord;
+  /** The corporation worker launcher's state and reason. */
+  readonly corporation?: CorporationStatusRecord;
 }
 
 /**
