@@ -8,6 +8,10 @@ are repeated until clean.
 
 ## Roles
 
+Each role is adversarial toward the previous role(s): Review challenges Build,
+and Test challenges both Review and Build. Passing a role means surviving
+scrutiny, not collecting a rubber stamp.
+
 ### 1. Build
 
 The Build agent owns the implementation and commits.
@@ -33,11 +37,15 @@ Build does not close the issue.
 ### 2. Review
 
 The Review agent is a fresh session/subagent that did not write the code. It is
-read-only: it never edits code or commits.
+read-only: it never edits code or commits. Its job is to challenge Build's work,
+not to approve it politely.
 
 1. Read the issue (body + comments), `AGENTS.md` and the diff from
    `base..head`. Inspect callers and tests as needed.
-2. Check correctness, scope discipline, architecture boundaries, C1 threshold
+2. Critically challenge Build's implementation, scope decisions, architecture,
+   tests and handoff claims: look for what is missing, wrong, over-broad,
+   under-tested or misleading, not just what matches the summary.
+3. Check correctness, scope discipline, architecture boundaries, C1 threshold
    rules, safety/spend guards, durable state and test quality. Verify that tests
    can fail and were not weakened.
 3. Report findings as a list, each with severity, file:line and a concrete
@@ -45,8 +53,8 @@ read-only: it never edits code or commits.
    - **critical** — must be fixed before Test/merge;
    - **warning** — should be fixed or explicitly justified;
    - **info** — observation, no action required.
-4. If there are no findings, say so explicitly. A review that only repeats the
-   Build summary is not a review.
+4. If there are no findings, say so explicitly after genuinely trying to break
+   the change. A review that only repeats the Build summary is not a review.
 
 Build fixes critical findings in new commits and requests Review again. Build
 decides on warnings and records reasons for any it defers.
@@ -54,26 +62,34 @@ decides on warnings and records reasons for any it defers.
 ### 3. Test
 
 The Test agent is another separate session/subagent. It also does not edit code
-or weaken tests.
+or weaken tests. Its job is to challenge both Build's implementation and
+Review's findings: a missed bug or an unsupported "looks good" is a Test finding
+against Review.
 
-1. Read the issue acceptance criteria and confirm the head commit matches the
-   reviewed commit.
-2. Run the full gates from a clean state:
+1. Read the issue acceptance criteria, the Review report and confirm the head
+   commit matches the reviewed commit.
+2. Critique Review as well as Build: verify that Review's findings are accurate
+   and actionable, look for issues Review missed, and call out any Review claim
+   that is not supported by evidence. Record these as findings against Review
+   and/or Build in the Test report.
+3. Run the full gates from a clean state:
    - `npm run typecheck`
    - `npm run lint`
    - `npm test`
    - `npm run test:acceptance`
    - `node tools/push.mjs` (or `--dry-run` when no game files changed)
-3. Walk each acceptance criterion and mark it `✓` (verified with evidence),
+4. Walk each acceptance criterion and mark it `✓` (verified with evidence),
    `✗` (failed) or `?` (needs human judgement), naming the test/command/log that
    proves the result.
-4. Run any issue-specific scenario or smoke check described in the acceptance
+5. Run any issue-specific scenario or smoke check described in the acceptance
    criteria. Do not claim a check passed without showing the result.
-5. Report failures back to Build with the exact failing output. Build fixes in
-   new commits, then Review and Test rerun as needed.
-6. When every criterion is `✓` (or `?` has an explicit human sign-off) and all
-   gates pass, report the final verdict with commands, counts and any residual
-   limits. Only then may the issue be closed/merged.
+6. Report failures back to Build with the exact failing output, and send Review
+   findings where Review missed or misstated something. Build fixes in new
+   commits, then Review and Test rerun as needed.
+7. When every criterion is `✓` (or `?` has an explicit human sign-off), the
+   Review challenges have been addressed or explicitly justified, and all gates
+   pass, report the final verdict with commands, counts and any residual limits.
+   Only then may the issue be closed/merged.
 
 ## Ideas and gap logging (all roles)
 
