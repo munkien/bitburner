@@ -75,6 +75,28 @@ or weaken tests.
    gates pass, report the final verdict with commands, counts and any residual
    limits. Only then may the issue be closed/merged.
 
+## Ideas and gap logging (all roles)
+
+Build, Review, and Test agents can all create GitHub issues for good ideas,
+missing capabilities, unrelated bugs, or test gaps they discover while working.
+This is expected and does not require extra permission from the user.
+
+- Keep the current change focused: never mix an unrelated idea or fix into the
+  current issue/branch. File it as a new issue instead.
+- Search existing open and closed issues first. If an idea already exists, add a
+  comment with the new context instead of opening a duplicate.
+- Write every issue in English with the repository format:
+  `Status: Ready|Draft`, `## Summary`, `## Background / Motivation`,
+  `## Acceptance Criteria`, `## Out of Scope`, and `## References`.
+  Include a link to the issue/commit where the idea came from.
+- Build files unrelated findings and follow-up ideas noticed while implementing.
+- Review files broader ideas or issues that are not blocking the reviewed diff,
+  in addition to reporting diff findings to Build.
+- Test files flaky behavior, missing coverage, edge cases, and gaps discovered
+  by running the gates or acceptance criteria.
+- Issue authors do not close or approve their own issues; normal Review/Test
+  roles apply when the idea is implemented.
+
 ## Handoff protocol
 
 Use one issue/PR per branch and pass work forward explicitly:
