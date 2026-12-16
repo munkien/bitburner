@@ -18,18 +18,24 @@
  * Hashes (server mode only): an overflow sell keeps hashes below
  * `min(hashSellThreshold × capacity, capacity − one evaluation interval of
  * production)`, so hashes made before the next evaluation always fit below
- * capacity; then the `hashSpend` list is spent in strict
- * priority order. Both run even while buys are paused for an augmentation,
- * because neither spends money.
+ * capacity; then the resolved `hashSpend` list is spent in strict
+ * affordability order. `when` conditions choose the campaign branch
+ * (Bladeburner Rank/SP while the Bladeburner worker is active, otherwise the
+ * target-server economy upgrades on the current rooted economy target).
+ * Unavailable or refused entries are reported once and do not block lower
+ * entries; `Sell for Money` is overflow-only unless explicitly listed as a
+ * cash goal. Both hash steps run even while buys are paused for an
+ * augmentation, because neither spends money.
  */
 
-import type { Config } from "../config/types.ts";
+import type { Config, HashSpendEntry } from "../config/types.ts";
 import { formatHacknetNumber } from "./status.ts";
 import { GAME_CONSTANTS } from "./types.ts";
 import type {
   HacknetAction,
   HacknetCandidate,
   HacknetDecision,
+  HacknetHashListEntry,
   HacknetHashSpend,
   HacknetObservation,
   HacknetUpgradeKind,
@@ -51,6 +57,18 @@ export interface HacknetContext {
    * (spec § 7.4 step 1 amendment). Defaults to 0.
    */
   readonly secondsUntilNextEvaluation?: number;
+  /**
+   * Current best rooted economy target hostname (re-derived every tick from
+   * the observation, never a stale or invented hostname). Undefined when no
+   * server is farmable.
+   */
+  readonly target?: string | null;
+  /**
+   * True when the Bladeburner worker reports a running division session. Used
+   * by `when: "bladeburnerActive" | "bladeburnerInactive"` entries. Defaults
+   * to false.
+   */
+  readonly bladeburnerActive?: boolean;
 }
 
 type Mode = HacknetObservation["mode"];
@@ -207,6 +225,8 @@ interface HashPlan {
   readonly lines: readonly string[];
   /** Hash conditions the overflow guard cannot cure (logged as `hacknet: hashes: …`). */
   readonly warnings: readonly string[];
+  /** Resolved ordered list (conditions applied, dynamic targets resolved). */
+  readonly list: readonly HacknetHashListEntry[];
   /** Set when the cache rule (§ 7.4 step 3) applies: the head entry's hash cost. */
   readonly cacheHeadCost?: number;
 }
@@ -224,9 +244,10 @@ function planHashes(
   obs: HacknetObservation,
   hacknet: Config["hacknet"],
   secondsUntilNextEvaluation: number,
+  context: HacknetContext,
 ): HashPlan {
   if (obs.mode !== "servers") {
-    return { spends: [], lines: [], warnings: [] };
+    return { spends: [], lines: [], warnings: [], list: [] };
   }
   const spends: HacknetHashSpend[] = [];
   const lines: string[] = [];
@@ -244,12 +265,48 @@ function planHashes(
 
   let hashes = obs.hashes;
   const capacity = obs.hashCapacity;
+  const warnings: string[] = [];
+
+  // Resolve the configured policy for this tick: campaign conditions and the
+  // current economy target are evaluated fresh from the context. A condition
+  // that does not hold is simply not part of this goal; a target-required
+  // entry with no current target is reported once and skipped.
+  const list: HacknetHashListEntry[] = [];
+  for (const entry of hacknet.hashSpend as readonly HashSpendEntry[]) {
+    const conditionHolds =
+      entry.when === undefined ||
+      (entry.when === "bladeburnerActive" && context.bladeburnerActive === true) ||
+      (entry.when === "bladeburnerInactive" && context.bladeburnerActive !== true);
+    if (!conditionHolds) {
+      continue;
+    }
+    let target = entry.target;
+    if (entry.targetFrom === "currentTarget") {
+      const current =
+        typeof context.target === "string" && context.target.length > 0
+          ? context.target
+          : undefined;
+      if (current === undefined) {
+        const line = `unavailable "${entry.upgrade}": no current economy target`;
+        if (!warnings.includes(line)) {
+          warnings.push(line);
+        }
+        continue;
+      }
+      target = current;
+    }
+    list.push({
+      upgrade: entry.upgrade,
+      ...(target === undefined ? {} : { target }),
+      ...(entry.maxLevel === undefined ? {} : { maxLevel: entry.maxLevel }),
+    });
+  }
+
   // § 7.4 step 1 (amended): leave one evaluation interval of production below
   // capacity, so hashes made before the next evaluation are never lost.
   const intervalProduction = hashRate(obs) * Math.max(0, secondsUntilNextEvaluation);
   const threshold = hacknet.hashSellThreshold * capacity;
   const target = Math.max(0, Math.min(threshold, capacity - intervalProduction));
-  const warnings: string[] = [];
   if (capacity > 0 && intervalProduction >= capacity) {
     warnings.push(
       `capacity < one interval of production (capacity ${formatHacknetNumber(capacity)}, ${formatHacknetNumber(intervalProduction)} hashes per ${formatHacknetNumber(secondsUntilNextEvaluation)}s)`,
@@ -268,15 +325,12 @@ function planHashes(
     }
   }
 
-  // "Sell for Money" is cash-only and lives exclusively in the overflow
-  // guard above: hashes are never converted to cash unless they would
-  // otherwise be wasted at capacity. A stale config entry that still names
-  // it is ignored here instead of selling early.
-  const listEntries = hacknet.hashSpend.filter((entry) => entry.upgrade !== SELL_FOR_MONEY);
+  // `Sell for Money` is overflow-only unless the operator explicitly puts it in
+  // the ordered list as a cash goal; it is then handled like any other entry.
   let listSpends = 0;
-  const capped = (entry: (typeof hacknet.hashSpend)[number]): boolean =>
+  const capped = (entry: HacknetHashListEntry): boolean =>
     entry.maxLevel !== undefined && (levels[entry.upgrade] ?? 0) >= entry.maxLevel;
-  entries: for (const entry of listEntries) {
+  entries: for (const entry of list) {
     for (;;) {
       const level = levels[entry.upgrade] ?? 0;
       if (capped(entry)) {
@@ -317,17 +371,17 @@ function planHashes(
 
   // The head is the first entry still uncapped after steps 1–2 (an entry capped
   // by this tick's spending no longer blocks the list).
-  const head = listEntries.find((entry) => !capped(entry))?.upgrade;
+  const head = list.find((entry) => !capped(entry))?.upgrade;
   if (head !== undefined) {
     const headCost = hashCost(head);
     if (capacity > 0 && capacity < headCost) {
       lines.push(
         `cache: capacity ${formatHacknetNumber(capacity)} < "${head}" cost ${formatHacknetNumber(headCost)}`,
       );
-      return { spends, lines, warnings, cacheHeadCost: headCost };
+      return { spends, lines, warnings, list, cacheHeadCost: headCost };
     }
   }
-  return { spends, lines, warnings };
+  return { spends, lines, warnings, list };
 }
 
 function summary(
@@ -355,7 +409,12 @@ export function decideHacknet(
     return { actions: [], hashSpends: [], reason: summary(obs, [], [], stopReason), stopReason };
   }
 
-  const hashPlan = planHashes(obs, hacknet, context.secondsUntilNextEvaluation ?? 0);
+  const hashPlan = planHashes(
+    obs,
+    hacknet,
+    context.secondsUntilNextEvaluation ?? 0,
+    context,
+  );
   const hashSpends = hashPlan.spends;
   const decided = (
     actions: readonly HacknetAction[],
@@ -369,6 +428,7 @@ export function decideHacknet(
       reason: summary(obs, actions, hashSpends, stopReason) + hashNote,
       stopReason,
       ...(hashPlan.warnings.length === 0 ? {} : { hashWarnings: hashPlan.warnings }),
+      ...(hashPlan.list.length === 0 ? {} : { hashList: hashPlan.list }),
       ...(budget === undefined ? {} : { budget }),
     };
   };

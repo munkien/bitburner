@@ -17,6 +17,7 @@ import {
   makeConfig,
   makeFaction,
   makeObservation,
+  makeServer,
 } from "./orchestrator-fixtures";
 
 const GEN1_PRICE = 70_000_000;
@@ -364,5 +365,83 @@ describe("withHacknet", () => {
       stopReason: "hold: hacknet evaluation failed: nodes exploded",
     });
     expect(decision.phase).toBe("money");
+  });
+
+  function serverHashes(hashes: number): HacknetObservation {
+    const base = oneNode();
+    return {
+      ...base,
+      mode: "servers",
+      count: 1,
+      max: 20,
+      nodes: [{ ...base.nodes[0]!, cache: 1, hashCapacity: 1024, ramUsed: 0 }],
+      purchaseCost: Number.POSITIVE_INFINITY,
+      hashes,
+      hashCapacity: 1024,
+      hashUpgradeLevels: {},
+      hashCosts: {},
+    };
+  }
+
+  it("resolves targetFrom currentTarget from the current rooted economy target each tick", () => {
+    const n00dles = makeServer({
+      hostname: "n00dles",
+      hasAdminRights: true,
+      moneyMax: 1_000,
+      minDifficulty: 1,
+      hackDifficulty: 1,
+      requiredHackingSkill: 1,
+    });
+    const alpha = makeServer({
+      hostname: "alpha",
+      hasAdminRights: true,
+      moneyMax: 1_000_000_000,
+      minDifficulty: 1,
+      hackDifficulty: 1,
+      requiredHackingSkill: 1,
+    });
+    const base = {
+      singularityAvailable: false,
+      player: { money: 0, hackingLevel: 1, portOpeners: [] },
+      hacknet: serverHashes(100),
+    } as const;
+
+    const first = decide(makeObservation({ ...base, servers: [n00dles, alpha] }), config(), ledger);
+    expect(first.target).toBe("alpha");
+    expect(first.hacknet?.hashList).toEqual([
+      { upgrade: "Increase Maximum Money", target: "alpha" },
+      { upgrade: "Reduce Minimum Security", target: "alpha" },
+    ]);
+    expect(first.hacknet?.hashSpends).toEqual([
+      { source: "list", upgrade: "Increase Maximum Money", target: "alpha", count: 1 },
+    ]);
+
+    const next = decide(
+      makeObservation({
+        ...base,
+        servers: [n00dles, { ...alpha, hasAdminRights: false }],
+      }),
+      config(),
+      ledger,
+    );
+    expect(next.target).toBe("n00dles");
+    expect(next.hacknet?.hashSpends).toEqual([
+      { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+    ]);
+  });
+
+  it("uses Bladeburner Rank/SP when the observed Bladeburner session is active", () => {
+    const observation = makeObservation({
+      player: { money: 0, hackingLevel: 1, portOpeners: [], bladeburnerActive: true },
+      hacknet: serverHashes(250),
+    });
+    const decision = decide(observation, config(), ledger);
+    expect(decision.hacknet?.hashList).toEqual([
+      { upgrade: "Exchange for Bladeburner Rank" },
+      { upgrade: "Exchange for Bladeburner SP" },
+    ]);
+    expect(decision.hacknet?.hashSpends).toEqual([
+      { source: "list", upgrade: "Exchange for Bladeburner Rank", count: 1 },
+    ]);
   });
 });

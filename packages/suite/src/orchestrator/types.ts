@@ -97,6 +97,12 @@ export interface PlayerObservation {
    * the action cancels work, so the planner defers regular work.
    */
   readonly bladeburnerExclusive?: boolean;
+  /**
+   * True while the Bladeburner worker's home status reports a running division
+   * session (v3.0.1 `inBladeburner()`). Hacknet's goal-aware default uses this
+   * to choose Bladeburner Rank/SP hash upgrades over economy upgrades.
+   */
+  readonly bladeburnerActive?: boolean;
 }
 
 export interface HomeObservation {

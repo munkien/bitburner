@@ -474,9 +474,12 @@ describe("hashes (server mode only)", () => {
     expect(execution.logs).toContain(`hacknet: hash overflow sell count=8 failed: ${detail}`);
   });
 
-  it("logs a throwing list spend and stops the list for the tick", () => {
-    const fake = servers(400, 1e6);
-    const cfg = list({ upgrade: "Improve Studying" }, { upgrade: "Sell for Money" });
+  it("reports a throwing list spend once and falls through to the next eligible entry", () => {
+    const fake = servers(300, 1e6);
+    const cfg = list(
+      { upgrade: "Improve Studying", maxLevel: 1 },
+      { upgrade: "Generate Coding Contract" },
+    );
     const obs = observeHacknet(fake.ns, cfg);
     const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
     const real = fake.ns.hacknet;
@@ -491,12 +494,22 @@ describe("hashes (server mode only)", () => {
       },
     });
     const execution = executeHacknet(decision, port, cfg);
-    expect(attempted).toEqual(["Improve Studying"]);
-    expect(execution.hashSpends).toEqual([]);
-    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
-    expect(execution.logs).toContain(
-      'hacknet: hash spend "Improve Studying" failed: list boom; list stopped for this tick',
+    expect(attempted[0]).toBe("Improve Studying");
+    expect(new Set(attempted.slice(1))).toEqual(new Set(["Generate Coding Contract"]));
+    const failureLines = execution.logs.filter((line) =>
+      line.includes('hash spend "Improve Studying"'),
     );
+    expect(failureLines).toEqual([
+      'hacknet: hash spend "Improve Studying" failed: list boom; skipping to lower-priority entries',
+    ]);
+    expect(execution.hashSpends.every((spend) => spend.upgrade === "Generate Coding Contract")).toBe(
+      true,
+    );
+    expect(execution.hashSpends).toHaveLength(4);
+    expect(fake.inspect().hacknet.hashSpends.every((s) => s.upgrade === "Generate Coding Contract")).toBe(
+      true,
+    );
+    expect(fake.inspect().hacknet.hashSpends).toHaveLength(4);
   });
 
   it("treats exactly the threshold as overflow and just below it as not", () => {
@@ -553,23 +566,45 @@ describe("hashes (server mode only)", () => {
     ]);
   });
 
-  it("stops the list for the tick when spendHashes returns false", () => {
+  it("reports a refused list entry once and continues to lower-priority entries", () => {
     const fake = servers(500, 1e6);
     // 'home' is not a valid target, so the game refunds and returns false.
-    cycle(
-      fake,
-      list({ upgrade: "Reduce Minimum Security", target: "home" }, { upgrade: "Sell for Money" }),
-    );
-    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
+    const cfg = config({
+      maxBuysPerCycle: 4,
+      hashSpend: [
+        { upgrade: "Reduce Minimum Security", target: "home" },
+        { upgrade: "Generate Coding Contract" },
+      ],
+    });
+    cycle(fake, cfg);
+    expect(fake.inspect().hacknet.hashSpends).toHaveLength(3);
     expect(
-      fake
-        .inspect()
-        .printLogs.some((line) =>
-          /^hacknet: hash spend "Reduce Minimum Security" target=home failed: spendHashes returned false/.test(
-            line,
-          ),
-        ),
+      fake.inspect().hacknet.hashSpends.every((spend) => spend.upgrade === "Generate Coding Contract"),
     ).toBe(true);
+    const printLogs = fake.inspect().printLogs;
+    expect(
+      printLogs.filter((line) =>
+        line.startsWith(
+          'hacknet: hash spend "Reduce Minimum Security" target=home failed: spendHashes returned false; skipping to lower-priority entries',
+        ),
+      ),
+    ).toHaveLength(1);
+    expect(
+      printLogs.some((line) =>
+        line.startsWith('hacknet: hash spend list "Generate Coding Contract" count=3'),
+      ),
+    ).toBe(true);
+  });
+
+  it("spends Sell for Money from the list only when explicitly configured as a cash goal", () => {
+    const fake = servers(500, 1e6);
+    const cfg = config({ maxBuysPerCycle: 2, hashSpend: [{ upgrade: "Sell for Money" }] });
+    cycle(fake, cfg);
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Sell for Money", count: 1 },
+      { upgrade: "Sell for Money", count: 1 },
+    ]);
+    expect(fake.inspect().money).toBe(2_000_000);
   });
 
   it("caps list spends at maxBuysPerCycle per tick", () => {

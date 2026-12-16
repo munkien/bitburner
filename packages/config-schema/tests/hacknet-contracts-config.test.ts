@@ -69,7 +69,20 @@ const SPEC_BALANCED_HACKNET = {
   maxBuysPerCycle: 50,
   projectionDriftTolerance: 0.01,
   hashSellThreshold: 0.9,
-  hashSpend: [],
+  hashSpend: [
+    { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive" },
+    { upgrade: "Exchange for Bladeburner SP", when: "bladeburnerActive" },
+    {
+      upgrade: "Increase Maximum Money",
+      targetFrom: "currentTarget",
+      when: "bladeburnerInactive",
+    },
+    {
+      upgrade: "Reduce Minimum Security",
+      targetFrom: "currentTarget",
+      when: "bladeburnerInactive",
+    },
+  ],
 } as const;
 
 const SPEC_BALANCED_CONTRACTS = {
@@ -198,7 +211,7 @@ describe("config-schema: hacknet hashSpend rules", () => {
     expect(() => validateConfig(bad)).not.toThrow();
   });
 
-  it("requires a target for each of the three targeted upgrades", () => {
+  it("requires a target or targetFrom for each of the three targeted upgrades", () => {
     for (const upgrade of ["Reduce Minimum Security", "Increase Maximum Money", "Company Favor"]) {
       const bad = withHacknet((h) => {
         h.hashSpend = [{ upgrade }];
@@ -206,10 +219,65 @@ describe("config-schema: hacknet hashSpend rules", () => {
       expect(() => validateConfig(bad), upgrade).toThrow(ConfigError);
       expect(
         schemaViolations(bad).some(
-          (violation) =>
-            violation.instancePath === "/hacknet/hashSpend/0" && violation.keyword === "required",
+          (violation) => violation.instancePath === "/hacknet/hashSpend/0",
         ),
+        upgrade,
       ).toBe(true);
+    }
+  });
+
+  it("accepts targetFrom currentTarget for targeted upgrades", () => {
+    const config = validateConfig(
+      withHacknet((h) => {
+        h.hashSpend = [
+          { upgrade: "Increase Maximum Money", targetFrom: "currentTarget" },
+          {
+            upgrade: "Reduce Minimum Security",
+            targetFrom: "currentTarget",
+            when: "bladeburnerInactive",
+            maxLevel: 4,
+          },
+          { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive" },
+        ];
+      }),
+    );
+    expect(config.hacknet.hashSpend).toEqual([
+      { upgrade: "Increase Maximum Money", targetFrom: "currentTarget" },
+      {
+        upgrade: "Reduce Minimum Security",
+        targetFrom: "currentTarget",
+        when: "bladeburnerInactive",
+        maxLevel: 4,
+      },
+      { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive" },
+    ]);
+  });
+
+  it("rejects target and targetFrom together", () => {
+    const bad = withHacknet((h) => {
+      h.hashSpend = [
+        { upgrade: "Increase Maximum Money", target: "n00dles", targetFrom: "currentTarget" },
+      ];
+    });
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
+  });
+
+  it("rejects targetFrom on a non-targeted upgrade", () => {
+    const bad = withHacknet((h) => {
+      h.hashSpend = [{ upgrade: "Improve Studying", targetFrom: "currentTarget" }];
+    });
+    expect(() => validateConfig(bad)).toThrow(ConfigError);
+  });
+
+  it("rejects an unknown targetFrom source or when condition", () => {
+    for (const entry of [
+      { upgrade: "Increase Maximum Money", targetFrom: "bestServer" },
+      { upgrade: "Improve Studying", when: "always" },
+    ]) {
+      const bad = withHacknet((h) => {
+        h.hashSpend = [entry];
+      });
+      expect(() => validateConfig(bad), JSON.stringify(entry)).toThrow(ConfigError);
     }
   });
 
@@ -302,11 +370,11 @@ describe("config-schema: contracts rules", () => {
 });
 
 describe("config-schema: hacknet/contracts presets", () => {
-  it("loads all three presets with valid hacknet/contracts blocks", () => {
+  it("loads all three presets with the documented goal-aware hashSpend default", () => {
     for (const preset of PRESET_NAMES) {
       const merged = applyPreset(DEFAULTS, preset);
       expect(() => validateConfig(merged)).not.toThrow();
-      expect(merged.hacknet.hashSpend).toEqual([]);
+      expect(merged.hacknet.hashSpend, preset).toEqual(SPEC_BALANCED_HACKNET.hashSpend);
       expect(merged.contracts).toEqual(SPEC_BALANCED_CONTRACTS);
     }
   });

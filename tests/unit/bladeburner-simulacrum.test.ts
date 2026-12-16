@@ -64,8 +64,10 @@ function workSetup(extraPlayer: Record<string, unknown> = {}) {
 describe("Bladeburner exclusivity and The Blade's Simulacrum", () => {
   it("observation flags an active Bladeburner action as exclusive without the augmentation", () => {
     const fake = setup();
-    expect(observe(fake.ns).player.bladeburnerExclusive).toBe(true);
-    expect(observe(fake.ns).player.bladesSimulacrum).toBeUndefined();
+    const obs = observe(fake.ns);
+    expect(obs.player.bladeburnerExclusive).toBe(true);
+    expect(obs.player.bladeburnerActive).toBe(true);
+    expect(obs.player.bladesSimulacrum).toBeUndefined();
   });
 
   it("with The Blade's Simulacrum installed from reset info, Bladeburner is not exclusive", () => {

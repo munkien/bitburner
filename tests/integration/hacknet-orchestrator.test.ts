@@ -58,6 +58,19 @@ function recordingExecutor(
   };
 }
 
+/** Server mode with a rooted economy target and hashes, money held below reserve. */
+function serverWorld(hashes: number): { fake: FakeNsHandle; config: Config } {
+  const base = loadBn1Fixture("sf4");
+  base.player.money = 0;
+  const fake = createFakeNs({ fixture: base, scriptRam: {} });
+  fake.mutate.setHacknetMode("servers");
+  fake.mutate.setHacknetNodes([{ level: 100, ram: 64, cores: 8, cache: 1 }]);
+  fake.mutate.setHashCapacity(1024);
+  fake.mutate.setHashes(hashes);
+  fake.mutate.setServer("n00dles", { hasAdminRights: true });
+  return { fake, config: base.config };
+}
+
 function hacknetCalls(fake: FakeNsHandle): string[] {
   return fake.calls.map((call) => call.method).filter((method) => method.startsWith("hacknet."));
 }
@@ -148,6 +161,44 @@ describe("hacknet through runOrchestrator", () => {
     const status = JSON.parse(fake.fs.read(STATUS_PATH)) as { hacknet?: Record<string, unknown> };
     expect(status.hacknet?.["lastReason"]).toBe(stopReason);
     expect(status.hacknet?.["boughtThisTick"]).toBe(writes.length);
+  });
+
+  it("spends default goal hashes on the current rooted economy target", async () => {
+    const { fake, config } = serverWorld(100);
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-target",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+    ]);
+    expect(fake.inspect().hacknet.hashUpgradeLevels["Increase Maximum Money"]).toBe(1);
+  });
+
+  it("spends default goal hashes on Bladeburner when its session is active", async () => {
+    const { fake, config } = serverWorld(250);
+    fake.mutate.setBladeburnerWorld({ inBladeburner: true });
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-bladeburner",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Exchange for Bladeburner Rank", count: 1 },
+    ]);
   });
 
   it("a disabled module makes zero hacknet calls and writes no status.hacknet", async () => {

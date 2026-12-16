@@ -123,7 +123,20 @@ export const DEFAULTS: Config = {
     maxBuysPerCycle: 50,
     projectionDriftTolerance: 0.01,
     hashSellThreshold: 0.9,
-    hashSpend: [],
+    hashSpend: [
+      { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive" },
+      { upgrade: "Exchange for Bladeburner SP", when: "bladeburnerActive" },
+      {
+        upgrade: "Increase Maximum Money",
+        targetFrom: "currentTarget",
+        when: "bladeburnerInactive",
+      },
+      {
+        upgrade: "Reduce Minimum Security",
+        targetFrom: "currentTarget",
+        when: "bladeburnerInactive",
+      },
+    ],
   },
   contracts: {
     enabled: true,

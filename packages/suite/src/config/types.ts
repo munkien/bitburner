@@ -168,13 +168,30 @@ export type HashUpgradeName =
   | "Generate Coding Contract"
   | "Company Favor";
 
+export type HashSpendCondition = "bladeburnerActive" | "bladeburnerInactive";
+export type HashSpendTargetSource = "currentTarget";
+
 /** One ordered entry in the Hacknet hash-spend list. */
 export interface HashSpendEntry {
   readonly upgrade: HashUpgradeName;
-  /** Required for the three targeted upgrades; forbidden for every other name. */
+  /**
+   * Required for the three targeted upgrades unless `targetFrom` is used;
+   * forbidden for every other name.
+   */
   readonly target?: string;
+  /**
+   * Resolve a targeted upgrade from the current economy target each tick
+   * instead of a fixed hostname. Mutually exclusive with `target`.
+   */
+  readonly targetFrom?: HashSpendTargetSource;
   /** Stop buying this upgrade once its level reaches this cap. */
   readonly maxLevel?: number;
+  /**
+   * Optional campaign condition. `bladeburnerActive` only runs while the
+   * Bladeburner worker reports a running division session; `bladeburnerInactive`
+   * runs otherwise. Unset entries always apply.
+   */
+  readonly when?: HashSpendCondition;
 }
 
 export interface Hacknet {
@@ -191,7 +208,7 @@ export interface Hacknet {
   readonly projectionDriftTolerance: number;
   /** Sell hashes for money once hashes reach this share of capacity. */
   readonly hashSellThreshold: number;
-  /** Ordered hash upgrades; strict priority, lower entries never jump the head. */
+  /** Ordered hash upgrades; strict priority, lower entries never jump the head for affordability. */
   readonly hashSpend: readonly HashSpendEntry[];
 }
 

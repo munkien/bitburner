@@ -110,8 +110,12 @@ describe("Scenario 4: Hacknet Servers and hashes", () => {
     expect(result.overflowSpends[0]?.tick).toBe(0);
     const listOrder = result.listSpends.map((spend) => spend.upgrade);
     expect(listOrder.filter((name) => name === "Improve Studying")).toHaveLength(3);
-    // Sell for Money is cash-only and never comes from the ordered list.
-    expect(listOrder).not.toContain("Sell for Money");
+    // Sell for Money is overflow-only unless explicitly listed as a cash goal;
+    // here it is configured explicitly, so it runs only after studying is capped.
+    expect(listOrder).toContain("Sell for Money");
+    expect(listOrder.indexOf("Sell for Money")).toBeGreaterThan(
+      listOrder.lastIndexOf("Improve Studying"),
+    );
   });
 
   it("makes zero hash calls in node mode", async () => {
