@@ -204,12 +204,6 @@ export type RepGainPlan =
     };
 
 /**
- * Choose donation or work for one faction's reputation gap. Donation must be
- * unlocked (`favor >= getFavorToDonate`), pass the single budget function, and
- * in auto mode clear both the reputation bar and the spendable-money cost
- * ratio. When any condition fails the planner keeps working the faction.
- */
-/**
  * Whether any input to a state-dependent refusal changed since it was
  * recorded. Legacy string entries are treated as retryable.
  */
@@ -231,9 +225,19 @@ function refusalStateChanged(
       return faction.favor !== refusal.favor || favorRequired !== refusal.favorRequired;
     case "money":
       return observation.player.money !== refusal.money || amount !== refusal.amount;
+    case "unknown":
+      // An incomplete snapshot cannot distinguish a relevant change from
+      // normal income/drift, so only the configured cooldown may retry it.
+      return false;
   }
 }
 
+/**
+ * Choose donation or work for one faction's reputation gap. Donation must be
+ * unlocked (`favor >= getFavorToDonate`), pass the single budget function, and
+ * in auto mode clear both the reputation bar and the spendable-money cost
+ * ratio. When any condition fails the planner keeps working the faction.
+ */
 export function planRepGain(
   observation: Observation,
   config: Config,

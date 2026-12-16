@@ -134,6 +134,13 @@ describe("config-schema: faction reputation policy validation", () => {
     expect(schemaPaths(withPolicy((p) => (p["donationMaxCostRatio"] = -0.1)))).toContain(
       "/factions/reputationPolicy/donationMaxCostRatio",
     );
+    expect(schemaPaths(withPolicy((p) => (p["donationRetryCooldownMs"] = -1)))).toContain(
+      "/factions/reputationPolicy/donationRetryCooldownMs",
+    );
+    const missingCooldown = withPolicy((p) => {
+      delete p["donationRetryCooldownMs"];
+    });
+    expect(schemaPaths(missingCooldown)).toContain("/factions/reputationPolicy");
     const missing = withProgression((config) => {
       const factions = config["factions"] as Json;
       delete factions["reputationPolicy"];
@@ -146,7 +153,12 @@ describe("config-schema: faction reputation policy validation", () => {
       withPolicy((p) => {
         p["bitnodeOverrides"] = {
           "6": { mode: "work" },
-          "8": { mode: "auto", donationMinRep: 5000, donationMaxCostRatio: 0.25 },
+          "8": {
+            mode: "auto",
+            donationMinRep: 5000,
+            donationMaxCostRatio: 0.25,
+            donationRetryCooldownMs: 1000,
+          },
         };
       }),
     );
@@ -155,6 +167,7 @@ describe("config-schema: faction reputation policy validation", () => {
       mode: "auto",
       donationMinRep: 5_000,
       donationMaxCostRatio: 0.25,
+      donationRetryCooldownMs: 1_000,
     });
 
     for (const key of ["0", "16", "x"]) {
@@ -177,6 +190,13 @@ describe("config-schema: faction reputation policy validation", () => {
         }),
       ),
     ).toContain("/factions/reputationPolicy/bitnodeOverrides/6/donationMaxCostRatio");
+    expect(
+      schemaPaths(
+        withPolicy((p) => {
+          p["bitnodeOverrides"] = { "6": { donationRetryCooldownMs: -1 } };
+        }),
+      ),
+    ).toContain("/factions/reputationPolicy/bitnodeOverrides/6/donationRetryCooldownMs");
     expect(
       schemaPaths(
         withPolicy((p) => {

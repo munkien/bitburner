@@ -225,7 +225,7 @@
             "donationRetryCooldownMs": {
               "type": "number",
               "minimum": 0,
-              "description": "Minimum wait before retrying a state-dependent donation refusal on the same BitNode"
+              "description": "Fallback cooldown before retrying a state-dependent donation refusal whose relevant state has not changed on the same BitNode"
             },
             "bitnodeOverrides": {
               "type": "object",
@@ -1350,6 +1350,10 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "donationRetryCooldownMs": {
+          "type": "number",
+          "minimum": 0
         }
       }
     },

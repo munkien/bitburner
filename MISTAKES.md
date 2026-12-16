@@ -4,6 +4,12 @@ Mistakes I have been corrected on. Read at the start of every task. Newest first
 
 Format per entry: date · what went wrong · correct behavior · where it applies.
 
+## 2026-12-16 — Standing auto-push permission not recorded in AGENTS.md
+
+- **Mistake:** Treated the user's "when the Test agent is happy, you may push automatically" as a chat-only instruction and did not persist it in `AGENTS.md`.
+- **Correct:** Record general workflow rules and standing permissions in `AGENTS.md` in the same task so later sessions follow them.
+- **Applies to:** Repository workflow rules and standing user permissions.
+
 <!-- Example:
 ## 2026-01-01 — Guessed the hourly rate
 - **Mistake:** Wrote an invoice draft with an assumed hourly rate instead of asking.

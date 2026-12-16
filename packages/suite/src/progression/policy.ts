@@ -130,7 +130,9 @@ export function resolveReputationPolicy(
     donationMaxCostRatio: validRatio(override?.["donationMaxCostRatio"])
       ? override["donationMaxCostRatio"]
       : baseRatio,
-    donationRetryCooldownMs: baseCooldown,
+    donationRetryCooldownMs: validNonNegative(override?.["donationRetryCooldownMs"])
+      ? override["donationRetryCooldownMs"]
+      : baseCooldown,
   };
 }
 

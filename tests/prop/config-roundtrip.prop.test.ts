@@ -304,6 +304,7 @@ const configArb = fc.record({
             mode: fc.constantFrom("work", "auto", "donation"),
             donationMinRep: finiteDouble(0, 1e9),
             donationMaxCostRatio: finiteDouble(0, 1),
+            donationRetryCooldownMs: finiteDouble(0, 600000),
           },
           { requiredKeys: [] },
         ),

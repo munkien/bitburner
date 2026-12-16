@@ -175,21 +175,48 @@ describe("orchestrator ledger", () => {
       at: 0,
     });
     expect(isLedger({ ...legacy, donationRefusals: [{ faction: "CyberSec" }] })).toBe(false);
+    const entry = {
+      faction: "CyberSec",
+      node: 1,
+      kind: "state",
+      reason: "favor",
+      at: 0,
+      isMember: true,
+      favor: 0,
+      favorRequired: 150,
+      money: 0,
+      amount: 0,
+    };
+    expect(isLedger({ ...legacy, donationRefusals: [entry] })).toBe(true);
     expect(
       isLedger({
         ...legacy,
         donationRefusals: [
           {
-            faction: "CyberSec",
-            node: 1,
-            kind: "state",
+            ...entry,
             reason: "unknown",
-            at: 0,
-            isMember: true,
-            favor: 0,
-            favorRequired: 0,
-            money: 0,
-            amount: 0,
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect(
+      isLedger({
+        ...legacy,
+        donationRefusals: [
+          {
+            ...entry,
+            reason: "unknown2",
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      isLedger({
+        ...legacy,
+        donationRefusals: [
+          {
+            ...entry,
+            reason: "permanent",
           },
         ],
       }),

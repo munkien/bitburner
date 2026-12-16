@@ -66,6 +66,7 @@ const REFUSAL_REASONS: readonly DonationRefusalReason[] = [
   "membership",
   "favor",
   "money",
+  "unknown",
   "permanent",
   "legacy",
 ];
@@ -76,12 +77,15 @@ function isLedgerDonationRefusal(value: unknown): value is LedgerDonationRefusal
   }
   const finite = (key: string): boolean =>
     typeof value[key] === "number" && Number.isFinite(value[key]);
+  const reason = value.reason as DonationRefusalReason;
+  const validPair =
+    (value.kind === "permanent" && reason === "permanent") ||
+    (value.kind === "state" && reason !== "permanent" && REFUSAL_REASONS.includes(reason));
   return (
     typeof value.faction === "string" &&
     typeof value.node === "number" &&
     Number.isInteger(value.node) &&
-    (value.kind === "state" || value.kind === "permanent") &&
-    REFUSAL_REASONS.includes(value.reason as DonationRefusalReason) &&
+    validPair &&
     finite("at") &&
     finite("favor") &&
     finite("favorRequired") &&
@@ -277,11 +281,19 @@ function entryRefusalKey(entry: string | LedgerDonationRefusal): string {
  * Classify why the game refused a donation from the preconditions observed
  * around the call. A missing precondition is state-dependent; a refusal with
  * every known precondition met is a permanent game-rule refusal for the node.
+ * When live reads failed the snapshot is uncertain, so it stays retryable and
+ * can never permanently disable donation.
  */
-export function classifyDonationRefusal(snapshot: DonationRefusalSnapshot): {
+export function classifyDonationRefusal(
+  snapshot: DonationRefusalSnapshot,
+  options: { readonly liveReadsComplete?: boolean } = {},
+): {
   readonly kind: DonationRefusalKind;
   readonly reason: DonationRefusalReason;
 } {
+  if (options.liveReadsComplete === false) {
+    return { kind: "state", reason: "unknown" };
+  }
   if (!snapshot.isMember) {
     return { kind: "state", reason: "membership" };
   }
@@ -298,12 +310,17 @@ export interface DonationRefusalInput extends DonationRefusalSnapshot {
   readonly faction: string;
   readonly node: number;
   readonly at: number;
+  readonly liveReadsComplete?: boolean;
 }
 
 /** Record or refresh a refused donation for this faction on this BitNode. */
 export function recordDonationRefusal(ledger: Ledger, input: DonationRefusalInput): Ledger {
   const key = donationRefusalKey(input.faction, input.node);
-  const classification = classifyDonationRefusal(input);
+  const classification = classifyDonationRefusal(input, {
+    ...(input.liveReadsComplete === undefined
+      ? {}
+      : { liveReadsComplete: input.liveReadsComplete }),
+  });
   const entry: LedgerDonationRefusal = {
     faction: input.faction,
     node: input.node,

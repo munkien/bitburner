@@ -169,40 +169,49 @@ function liveDonationSnapshot(
   observation: Observation,
   factionName: string,
   amount: number,
-): DonationRefusalSnapshot {
+): DonationRefusalSnapshot & { readonly liveReadsComplete: boolean } {
   const observedFaction = observation.factions.find((candidate) => candidate.name === factionName);
   let isMember = observedFaction?.isMember ?? false;
   let favor = observedFaction?.favor ?? 0;
   let favorRequired = observation.favorToDonate ?? PROGRESSION_GAME_CONSTANTS.baseFavorToDonate;
   let money = observation.player.money;
+  let liveReadsComplete = true;
   try {
     const player = ns.getPlayer();
     if (typeof player.money === "number" && Number.isFinite(player.money)) {
       money = player.money;
+    } else {
+      liveReadsComplete = false;
     }
     if (player.factions !== undefined) {
       isMember = player.factions.includes(factionName);
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
   try {
     const liveFavor = ns.singularity.getFactionFavor(factionName);
     if (typeof liveFavor === "number" && Number.isFinite(liveFavor)) {
       favor = liveFavor;
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
   try {
     const liveRequired = ns.getFavorToDonate();
     if (typeof liveRequired === "number" && Number.isFinite(liveRequired)) {
       favorRequired = liveRequired;
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
-  return { isMember, favor, favorRequired, money, amount };
+  return { isMember, favor, favorRequired, money, amount, liveReadsComplete };
 }
 
 /**
@@ -533,7 +542,9 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
             action.faction,
             action.amount,
           );
-          const classification = classifyDonationRefusal(snapshot);
+          const classification = classifyDonationRefusal(snapshot, {
+            liveReadsComplete: snapshot.liveReadsComplete,
+          });
           const refused = recordDonationRefusal(context.ledger, {
             faction: action.faction,
             node,
