@@ -227,8 +227,9 @@ export interface NsPort {
   stock: StockPort;
 
   // The Hacknet namespace (v3.0.1 `ns.hacknet`). `hacknet/observe.ts` is the
-  // only reader and `hacknet/execute.ts` the only writer; a disabled module
-  // makes zero calls.
+  // observation reader and `hacknet/execute.ts` the only writer; execution
+  // re-reads live costs and, on a refused hash entry, live hash state. A
+  // disabled module makes zero calls.
   hacknet: HacknetPort;
 
   /**

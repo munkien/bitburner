@@ -176,16 +176,18 @@ describe("hacknet through runOrchestrator", () => {
 
     expect(fake.inspect().hacknet.hashSpends).toEqual([
       { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
     ]);
     expect(fake.inspect().hacknet.hashUpgradeLevels["Increase Maximum Money"]).toBe(1);
+    expect(fake.inspect().hacknet.hashUpgradeLevels["Reduce Minimum Security"]).toBe(1);
   });
 
   it("spends default goal hashes on Bladeburner when its session is active", async () => {
-    const { fake, config } = serverWorld(250);
+    const { fake, config } = serverWorld(500);
     fake.mutate.setBladeburnerWorld({ inBladeburner: true });
     fake.fs.seed(
       "/data/bladeburner.json",
-      JSON.stringify({ at: 0, state: "running", currentAction: null }),
+      JSON.stringify({ at: 0, state: "running", inDivision: true, currentAction: null }),
     );
     await runOrchestrator({
       ns: fake.ns,
@@ -198,6 +200,28 @@ describe("hacknet through runOrchestrator", () => {
 
     expect(fake.inspect().hacknet.hashSpends).toEqual([
       { upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { upgrade: "Exchange for Bladeburner SP", count: 1 },
+    ]);
+  });
+
+  it("treats a running Bladeburner status outside the division as inactive", async () => {
+    const { fake, config } = serverWorld(100);
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", inDivision: false, currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-bladeburner-inactive",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
     ]);
   });
 

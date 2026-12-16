@@ -325,17 +325,18 @@ describe("goal-aware default hash priority", () => {
       bladeburnerActive: false,
     });
     expect(decision.hashList).toEqual([
-      { upgrade: "Increase Maximum Money", target: "n00dles" },
+      { upgrade: "Increase Maximum Money", target: "n00dles", maxLevel: 1 },
       { upgrade: "Reduce Minimum Security", target: "n00dles" },
     ]);
     expect(decision.hashSpends).toEqual([
-      { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 2 },
+      { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { source: "list", upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
     ]);
   });
 
   it("uses Bladeburner Rank/SP when Bladeburner is active", () => {
     const cfg = config();
-    const obs = serverObs(250, cfg);
+    const obs = serverObs(500, cfg);
     const decision = decideHacknet(obs, cfg, {
       money: 0,
       savingFor: null,
@@ -343,11 +344,12 @@ describe("goal-aware default hash priority", () => {
       bladeburnerActive: true,
     });
     expect(decision.hashList).toEqual([
-      { upgrade: "Exchange for Bladeburner Rank" },
+      { upgrade: "Exchange for Bladeburner Rank", maxLevel: 1 },
       { upgrade: "Exchange for Bladeburner SP" },
     ]);
     expect(decision.hashSpends).toEqual([
       { source: "list", upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { source: "list", upgrade: "Exchange for Bladeburner SP", count: 1 },
     ]);
   });
 

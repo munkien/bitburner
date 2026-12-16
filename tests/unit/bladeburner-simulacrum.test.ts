@@ -25,6 +25,7 @@ function setup() {
     JSON.stringify({
       at: 0,
       state: "running",
+      inDivision: true,
       currentAction: { type: "Contracts", name: "Tracking" },
       chosenAction: null,
     }),

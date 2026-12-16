@@ -136,7 +136,8 @@
     "hashSpend": [
       {
         "upgrade": "Exchange for Bladeburner Rank",
-        "when": "bladeburnerActive"
+        "when": "bladeburnerActive",
+        "maxLevel": 1
       },
       {
         "upgrade": "Exchange for Bladeburner SP",
@@ -145,7 +146,8 @@
       {
         "upgrade": "Increase Maximum Money",
         "targetFrom": "currentTarget",
-        "when": "bladeburnerInactive"
+        "when": "bladeburnerInactive",
+        "maxLevel": 1
       },
       {
         "upgrade": "Reduce Minimum Security",

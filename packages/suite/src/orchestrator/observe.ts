@@ -132,10 +132,12 @@ function observeBladeburnerExclusivity(ns: NsPort): {
     if (ns.fileExists(BLADEBURNER_STATUS_PATH, "home")) {
       const raw = JSON.parse(ns.read(BLADEBURNER_STATUS_PATH)) as {
         state?: unknown;
+        inDivision?: unknown;
         currentAction?: unknown;
       };
-      statusRunning = raw.state === "running";
-      statusActive = statusRunning && raw.currentAction !== null && typeof raw.currentAction === "object";
+      statusRunning = raw.state === "running" && raw.inDivision === true;
+      statusActive =
+        statusRunning && raw.currentAction !== null && typeof raw.currentAction === "object";
     }
   } catch {
     statusRunning = false;

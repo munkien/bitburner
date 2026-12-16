@@ -409,11 +409,12 @@ describe("withHacknet", () => {
     const first = decide(makeObservation({ ...base, servers: [n00dles, alpha] }), config(), ledger);
     expect(first.target).toBe("alpha");
     expect(first.hacknet?.hashList).toEqual([
-      { upgrade: "Increase Maximum Money", target: "alpha" },
+      { upgrade: "Increase Maximum Money", target: "alpha", maxLevel: 1 },
       { upgrade: "Reduce Minimum Security", target: "alpha" },
     ]);
     expect(first.hacknet?.hashSpends).toEqual([
       { source: "list", upgrade: "Increase Maximum Money", target: "alpha", count: 1 },
+      { source: "list", upgrade: "Reduce Minimum Security", target: "alpha", count: 1 },
     ]);
 
     const next = decide(
@@ -427,21 +428,23 @@ describe("withHacknet", () => {
     expect(next.target).toBe("n00dles");
     expect(next.hacknet?.hashSpends).toEqual([
       { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { source: "list", upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
     ]);
   });
 
   it("uses Bladeburner Rank/SP when the observed Bladeburner session is active", () => {
     const observation = makeObservation({
       player: { money: 0, hackingLevel: 1, portOpeners: [], bladeburnerActive: true },
-      hacknet: serverHashes(250),
+      hacknet: serverHashes(500),
     });
     const decision = decide(observation, config(), ledger);
     expect(decision.hacknet?.hashList).toEqual([
-      { upgrade: "Exchange for Bladeburner Rank" },
+      { upgrade: "Exchange for Bladeburner Rank", maxLevel: 1 },
       { upgrade: "Exchange for Bladeburner SP" },
     ]);
     expect(decision.hacknet?.hashSpends).toEqual([
       { source: "list", upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { source: "list", upgrade: "Exchange for Bladeburner SP", count: 1 },
     ]);
   });
 });

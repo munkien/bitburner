@@ -596,6 +596,83 @@ describe("hashes (server mode only)", () => {
     ).toBe(true);
   });
 
+  it("fallback skips a capped entry and reports a level-read failure once", () => {
+    const fake = servers(1_000, 1e6);
+    fake.mutate.setHashUpgradeLevel("Improve Studying", 1);
+    const cfg = config({
+      maxBuysPerCycle: 4,
+      hashSpend: [
+        { upgrade: "Reduce Minimum Security", target: "home" },
+        { upgrade: "Improve Studying", maxLevel: 1 },
+        { upgrade: "Improve Gym Training" },
+        { upgrade: "Generate Coding Contract" },
+      ],
+    });
+    const obs = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
+    const real = fake.ns.hacknet;
+    const attempted: string[] = [];
+    const port = withHacknet(fake, {
+      spendHashes: (upgrade, target, count) => {
+        attempted.push(upgrade);
+        if (upgrade === "Reduce Minimum Security") {
+          return false;
+        }
+        return real.spendHashes(upgrade, target, count);
+      },
+      getHashUpgradeLevel: (upgrade) => {
+        if (upgrade === "Improve Gym Training") {
+          throw new Error("level boom");
+        }
+        return real.getHashUpgradeLevel(upgrade);
+      },
+    });
+    const execution = executeHacknet(decision, port, cfg);
+    expect(attempted).not.toContain("Improve Studying");
+    expect(attempted).not.toContain("Improve Gym Training");
+    expect(new Set(attempted.slice(1))).toEqual(new Set(["Generate Coding Contract"]));
+    expect(execution.hashSpends).toHaveLength(3);
+    expect(
+      execution.logs.filter((line) =>
+        line.startsWith(
+          'hacknet: hash spend "Improve Gym Training" unavailable: level boom; skipping to lower-priority entries',
+        ),
+      ),
+    ).toHaveLength(1);
+    expect(
+      execution.logs.some((line) =>
+        line.startsWith('hacknet: hash spend list "Generate Coding Contract" count=3'),
+      ),
+    ).toBe(true);
+  });
+
+  it("fallback stops the list when the new head is unaffordable", () => {
+    const fake = servers(100, 1e6);
+    const cfg = config({
+      hashSpend: [
+        { upgrade: "Reduce Minimum Security", target: "home" },
+        { upgrade: "Exchange for Bladeburner SP" },
+        { upgrade: "Generate Coding Contract" },
+      ],
+    });
+    cycle(fake, cfg);
+    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
+    expect(
+      fake
+        .inspect()
+        .printLogs.filter((line) =>
+          line.startsWith(
+            'hacknet: hash spend "Reduce Minimum Security" target=home failed: spendHashes returned false; skipping to lower-priority entries',
+          ),
+        ),
+    ).toHaveLength(1);
+    expect(
+      fake
+        .inspect()
+        .printLogs.some((line) => line.includes('hash spend list "Generate Coding Contract"')),
+    ).toBe(false);
+  });
+
   it("spends Sell for Money from the list only when explicitly configured as a cash goal", () => {
     const fake = servers(500, 1e6);
     const cfg = config({ maxBuysPerCycle: 2, hashSpend: [{ upgrade: "Sell for Money" }] });
