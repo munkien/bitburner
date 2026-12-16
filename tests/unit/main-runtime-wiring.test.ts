@@ -3,6 +3,7 @@ import {
   ORCHESTRATOR_WORKER_SCRIPT,
   bootstrapTick,
   ensureOrchestratorWorker,
+  main as bootstrapMain,
   orchestratorWorkerRunning,
   type BootstrapNs,
 } from "../../packages/suite/src/main";
@@ -110,6 +111,32 @@ describe("in-game bootstrap wiring", () => {
     const recovered = bootstrapTick(ns, 3);
     expect(recovered.restarted).toBe(true);
     expect(execs).toHaveLength(2);
+  });
+
+  it("keeps retrying a failed first launch despite a stale terminal status", async () => {
+    const { ns, files, execs } = bootstrapFake([], {
+      "/data/status.json": JSON.stringify({ runState: "failed", nextGoal: "stopped" }),
+    });
+    const originalSleep = ns.sleep;
+    let sleeps = 0;
+    ns.sleep = async () => {
+      sleeps += 1;
+      if (sleeps >= 2) throw new Error("stop-test-loop");
+      await originalSleep(0);
+    };
+    const originalExec = ns.exec;
+    let failures = 1;
+    ns.exec = (...args: Parameters<BootstrapNs["exec"]>) => {
+      if (failures > 0) {
+        failures -= 1;
+        return 0;
+      }
+      return originalExec(...args);
+    };
+    await expect(bootstrapMain(ns)).rejects.toThrow("stop-test-loop");
+    expect(execs).toHaveLength(1);
+    expect(orchestratorWorkerRunning(ns)).toBe(true);
+    expect(files["/data/status.json"]).toContain("failed");
   });
 
   it("handles a bridge restart request by killing old workers, relaunching and acking", () => {

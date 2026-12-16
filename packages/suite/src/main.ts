@@ -164,12 +164,14 @@ export function bootstrapTick(
 
 export async function main(ns: BootstrapNs): Promise<void> {
   ns.tprint(`[suite] bootstrap supervising ${ORCHESTRATOR_WORKER_SCRIPT}`);
-  let first = true;
+  let allowStoppedStart = true;
   let lastState = "";
   for (;;) {
     try {
-      const result = bootstrapTick(ns, Date.now(), { allowStoppedStart: first });
-      first = false;
+      const result = bootstrapTick(ns, Date.now(), { allowStoppedStart });
+      if (result.outcome.state === "launched" || result.outcome.state === "running") {
+        allowStoppedStart = false;
+      }
       if (result.outcome.state === "stopped" && lastState !== "stopped") {
         ns.tprint(`[suite] ${result.outcome.reason}; not relaunching until a new restart request`);
       }
