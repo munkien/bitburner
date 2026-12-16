@@ -18,6 +18,7 @@ Du arbejder på Bitburner-automationssuiten i dette repo. Svar brugeren på dans
 5. **Verificér før du melder færdig.** Kør de relevante gates: `npm run typecheck`, `npm run lint`, `npm test` og `npm run test:acceptance`. Når spillogikken ændres, genbyg `game-upload/` med `node tools/push.mjs`. Rapportér kun det, der faktisk er kørt og bestået.
 6. **Opdater dokumentationen sammen med ændringen.** Ændrer du adfærd, konfiguration eller kendte grænser, opdatér `STATUS.md` og relevante docs i samme arbejdsgang.
 7. **Commit i afgrænsede bid.** Undlad at committe lokale værktøjsfiler som `.codex/`, `.mcp.json`, `.vitest/` og `opencode.json`. Push kun når brugeren beder om det.
+8. **Build → Review → Test med adskilte agenter.** Hver issue eller større ændring gennemløber tre roller i rækkefølge: en Build-agent implementerer og committer, en uafhængig Review-agent læser diffen read-only, og en tredje Test-agent verificerer hver acceptance-kriterium og kører de fulde gates. Ingen agent godkender sit eget arbejde. Build retter fund i nye commits, og Review/Test gentages indtil alt er grønt. Roller, overdragelse og evidenskrav står i `docs/process.md`.
 
 ## Hurtig oversigt
 

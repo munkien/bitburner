@@ -11,6 +11,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 | Next priorities | `docs/ROADMAP.md` |
 | Platform/API research | `docs/research/` |
 | Historical run specs | `docs/specs/` |
+| Development roles and handoffs | `docs/process.md` |
 | Install and operation | `docs/install.md` |
 | Code history | `git log --oneline` |
 | Gates | `npm run typecheck && npm test && npm run test:acceptance` |
