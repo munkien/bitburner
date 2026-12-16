@@ -493,6 +493,36 @@ describe("progression donation: executor guards", () => {
     });
   });
 
+  it("keeps the refusal retryable when live precondition reads fail", async () => {
+    const fake = fakeWorld({ favor: 0 });
+    const config = donationConfig();
+    const observation = observe(fake.ns);
+    const failingNs = new Proxy(fake.ns, {
+      get(target, property, receiver) {
+        if (property === "getPlayer") {
+          return (): never => {
+            throw new Error("live player read failed");
+          };
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+    const executor = createActionExecutor(failingNs, { config });
+
+    const result = await executor.execute(donationDecision(), {
+      observation,
+      ledger: createLedger("run", 0),
+      now: 2_000,
+    });
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.warnings.join(" ")).toMatch(/state-dependent refusal \(unknown\)/);
+    expect(donationRefusalFor(result.ledger, "CyberSec", 1)).toMatchObject({
+      kind: "state",
+      reason: "unknown",
+    });
+  });
+
   it("keeps a permanent game-rule refusal disabled on its BitNode only", () => {
     const config = donationConfig();
     const ledger = recordDonationRefusal(createLedger("run", 0), {
@@ -583,25 +613,68 @@ describe("progression donation: executor guards", () => {
       faction: "CyberSec",
       node: 1,
       at: 1_000,
-      isMember: true,
-      favor: 0,
+      isMember: false,
+      favor: 200,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+    const observation = donationObservation({ member: false });
+
+    const waiting = planProgression({ ...observation, now: 5_999 }, config, ledger);
+    expect(waiting.intent).toMatchObject({ kind: "work" });
+    expect(waiting.reason).toMatch(/previously refused/i);
+    const reconsidered = planProgression({ ...observation, now: 6_000 }, config, ledger);
+    expect(reconsidered.intent).toMatchObject({ kind: "donate", faction: "CyberSec" });
+    const decision = decide({ ...observation, now: 6_000 }, config, ledger);
+    expect(decision.actions[0]).toMatchObject({ type: "joinFaction", faction: "CyberSec" });
+    expect(decision.savingFor).toEqual({
+      name: "donation to CyberSec",
+      price: 10_000_000_000,
+    });
+  });
+
+  it("honors a per-BitNode cooldown override for state-dependent refusals", () => {
+    const config = donationConfig({
+      policy: { mode: "donation", donationRetryCooldownMs: 300_000 },
+      bitnodeOverrides: { "6": { donationRetryCooldownMs: 500 } },
+    });
+    const base = createLedger("run", 0);
+    const bn6Ledger = recordDonationRefusal(base, {
+      faction: "CyberSec",
+      node: 6,
+      at: 1_000,
+      isMember: false,
+      favor: 200,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+    const bn1Ledger = recordDonationRefusal(bn6Ledger, {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: false,
+      favor: 200,
       favorRequired: 150,
       money: 20_000_000_000,
       amount: 10_000_000_000,
     });
 
-    const waiting = planProgression(
-      { ...donationObservation({ favor: 0 }), now: 5_999 },
+    const bn6 = planProgression(
+      { ...donationObservation({ node: 6, member: false }), now: 2_000 },
       config,
-      ledger,
+      bn1Ledger,
     );
-    expect(waiting.reason).toMatch(/previously refused/i);
-    const reconsidered = planProgression(
-      { ...donationObservation({ favor: 0 }), now: 6_000 },
+    const bn1 = planProgression(
+      { ...donationObservation({ node: 1, member: false }), now: 2_000 },
       config,
-      ledger,
+      bn1Ledger,
     );
-    expect(reconsidered.reason).not.toMatch(/previously refused/i);
+
+    expect(bn6.intent).toMatchObject({ kind: "donate", faction: "CyberSec" });
+    expect(bn1.intent).toMatchObject({ kind: "work" });
+    expect(bn1.reason).toMatch(/previously refused/i);
   });
 
   it("clears the remembered refusal after a successful donation", async () => {
@@ -655,6 +728,10 @@ describe("progression donation: refusal classification", () => {
     expect(classifyDonationRefusal(base)).toEqual({
       kind: "permanent",
       reason: "permanent",
+    });
+    expect(classifyDonationRefusal(base, { liveReadsComplete: false })).toEqual({
+      kind: "state",
+      reason: "unknown",
     });
   });
 });

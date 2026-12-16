@@ -195,7 +195,13 @@ export interface Ledger {
 }
 
 export type DonationRefusalKind = "state" | "permanent";
-export type DonationRefusalReason = "membership" | "favor" | "money" | "permanent" | "legacy";
+export type DonationRefusalReason =
+  | "membership"
+  | "favor"
+  | "money"
+  | "unknown"
+  | "permanent"
+  | "legacy";
 
 /** Snapshot of the donation preconditions at the moment the game refused it. */
 export interface DonationRefusalSnapshot {

@@ -182,13 +182,14 @@ function liveDonationSnapshot(
   observation: Observation,
   factionName: string,
   amount: number,
-): DonationRefusalSnapshot {
+): DonationRefusalSnapshot & { readonly liveReadsComplete: boolean } {
   const observedFaction = observation.factions.find((candidate) => candidate.name === factionName);
   let isMember = observedFaction?.isMember ?? false;
   let favor = observedFaction?.favor ?? 0;
   let favorRequired =
     observation.favorToDonate ?? PROGRESSION_GAME_CONSTANTS.baseFavorToDonate;
   let money = observation.player.money;
+  let liveReadsComplete = true;
   try {
     const player = ns.getPlayer();
     if (typeof player.money === "number" && Number.isFinite(player.money)) {
@@ -198,7 +199,7 @@ function liveDonationSnapshot(
       isMember = player.factions.includes(factionName);
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
   try {
     const liveFavor = ns.singularity.getFactionFavor(factionName);
@@ -206,7 +207,7 @@ function liveDonationSnapshot(
       favor = liveFavor;
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
   try {
     const liveRequired = ns.getFavorToDonate();
@@ -214,9 +215,9 @@ function liveDonationSnapshot(
       favorRequired = liveRequired;
     }
   } catch {
-    // Keep the observation snapshot.
+    liveReadsComplete = false;
   }
-  return { isMember, favor, favorRequired, money, amount };
+  return { isMember, favor, favorRequired, money, amount, liveReadsComplete };
 }
 
 /**
@@ -546,7 +547,9 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
             action.faction,
             action.amount,
           );
-          const classification = classifyDonationRefusal(snapshot);
+          const classification = classifyDonationRefusal(snapshot, {
+            liveReadsComplete: snapshot.liveReadsComplete,
+          });
           const refused = recordDonationRefusal(context.ledger, {
             faction: action.faction,
             node,
