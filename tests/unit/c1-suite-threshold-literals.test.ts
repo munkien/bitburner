@@ -27,7 +27,7 @@ function walkTsFiles(dir: string): string[] {
  * quantities — array indices and string keys such as `bitnodes["1"]` are fine.
  */
 const QUANTITY_TERMS =
-  "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel";
+  "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel|hp|chaos|population|communit|skillpoint";
 const QUANTITY = String.raw`[A-Za-z0-9_.$]*(?:${QUANTITY_TERMS})[A-Za-z0-9_.$]*`;
 const NUMBER = String.raw`-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?`;
 const PATTERNS = [
@@ -121,6 +121,11 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(findThresholdLiterals("if (config.spending.reserve > 5000) {}")).toEqual(["5000"]);
     expect(findThresholdLiterals("const ramCap = 32;")).toEqual(["32"]);
     expect(findThresholdLiterals("if (hackingLevel >= 2500) {}")).toEqual(["2500"]);
+    expect(findThresholdLiterals("if (hpSafetyPercent > 10) {}")).toEqual(["10"]);
+    expect(findThresholdLiterals("if (config.maxCityChaos < 50) {}")).toEqual(["50"]);
+    expect(findThresholdLiterals("if (city.chaos > 75) {}")).toEqual(["75"]);
+    expect(findThresholdLiterals("if (city.populationEstimate < 1e9) {}")).toEqual(["1e9"]);
+    expect(findThresholdLiterals("if (city.communities < 3) {}")).toEqual(["3"]);
     expect(findThresholdLiterals("threads += 4;")).toEqual(["4"]);
     expect(findThresholdLiterals("const plan = { reserve: 12 };")).toEqual(["12"]);
     // Exponent and numeric-separator forms are thresholds too.
@@ -169,6 +174,15 @@ describe("C1: no bare threshold literals in suite code", () => {
       "restartDelayMs",
       "level",
       "tprintDecisions",
+      "cityPolicy",
+      "minCityPopulation",
+      "maxCityChaos",
+      "minCityCommunities",
+      "chaosReductionThreshold",
+      "chaosReductionTarget",
+      "hpLowPercent",
+      "hpHighPercent",
+      "hpSafetyPercent",
     ];
     const re = new RegExp(`\\b(${names.join("|")})\\s*[<>]=?\\s*-?(?:[1-9]\\d*|\\d+\\.\\d+)\\b`);
     for (const file of walkTsFiles(suiteDir)) {

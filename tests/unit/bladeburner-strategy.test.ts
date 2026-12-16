@@ -309,6 +309,75 @@ describe("Bladeburner depth strategy", () => {
     expect(resume.actions[0]).toMatchObject({ type: "startAction", actionType: "Contracts" });
   });
 
+  it("keeps recovering HP past hpHigh when the HP guard still blocks every action", () => {
+    const blocked = decideBladeburner(
+      available({
+        hpCurrent: 350,
+        hpMax: 500,
+        hpPercent: 70,
+        actions: [action("Operations", "Raid", 0.99)],
+      }),
+      { ...DEFAULTS.bladeburner, hpLowPercent: 30, hpHighPercent: 70, hpSafetyPercent: 10 },
+    );
+    expect(blocked.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Hyperbolic Regeneration Chamber",
+    });
+    expect(blocked.reason).toMatch(/hp guard/);
+
+    const alreadyRecovering = decideBladeburner(
+      available({
+        hpCurrent: 350,
+        hpMax: 500,
+        hpPercent: 70,
+        currentAction: { type: "General", name: "Hyperbolic Regeneration Chamber" },
+        actions: [action("Operations", "Raid", 0.99)],
+      }),
+      { ...DEFAULTS.bladeburner, hpLowPercent: 30, hpHighPercent: 70, hpSafetyPercent: 10 },
+    );
+    expect(alreadyRecovering.actions).toEqual([]);
+    expect(alreadyRecovering.reason).toMatch(/hp guard/);
+  });
+
+  it("prioritises HP recovery over city switching", () => {
+    const cities = [city("Sector-12", 1e9, 60), city("Aevum", 2e9, 10)];
+    const lowHp = decideBladeburner(
+      available({ city: "Sector-12", cities, hpCurrent: 20, hpMax: 100, hpPercent: 20 }),
+      { ...DEFAULTS.bladeburner, cityPolicy: "highestPopulation", maxCityChaos: 50 },
+    );
+    expect(lowHp.actions.some((a) => a.type === "switchCity")).toBe(false);
+    expect(lowHp.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Hyperbolic Regeneration Chamber",
+    });
+
+    const guardBlocked = decideBladeburner(
+      available({
+        city: "Sector-12",
+        cities,
+        hpCurrent: 350,
+        hpMax: 500,
+        hpPercent: 70,
+        actions: [action("Operations", "Raid", 0.99)],
+      }),
+      {
+        ...DEFAULTS.bladeburner,
+        cityPolicy: "highestPopulation",
+        maxCityChaos: 50,
+        hpHighPercent: 70,
+        hpSafetyPercent: 10,
+      },
+    );
+    expect(guardBlocked.actions.some((a) => a.type === "switchCity")).toBe(false);
+    expect(guardBlocked.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Hyperbolic Regeneration Chamber",
+    });
+  });
+
   it("HP safety guard never starts a lethal action and prefers HP recovery when blocked", () => {
     const raid = action("Operations", "Raid", 0.99);
     const tracking = action("Contracts", "Tracking", 0.8);
@@ -362,6 +431,6 @@ describe("Bladeburner depth strategy", () => {
       actionType: "General",
       name: "Field Analysis",
     });
-    expect(fullHealth.reason).toMatch(/no eligible/);
+    expect(fullHealth.reason).toMatch(/no HP-safe/);
   });
 });

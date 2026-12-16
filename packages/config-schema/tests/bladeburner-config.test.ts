@@ -20,8 +20,8 @@ function withBladeburner(mutate: (block: Record<string, unknown>) => void): Reco
 
 const newDefaults = {
   cityPolicy: "stay",
-  minCityPopulation: 1_000_000_000,
-  maxCityChaos: 50,
+  minCityPopulation: 500_000_000,
+  maxCityChaos: 100,
   minCityCommunities: 1,
   chaosReductionThreshold: 50,
   chaosReductionTarget: 25,
@@ -53,7 +53,6 @@ describe("config-schema: Bladeburner depth bounds and cross-field rules", () => 
     ["minCityCommunities", (b) => (b.minCityCommunities = -1)],
     ["minCityCommunities", (b) => (b.minCityCommunities = 1.5)],
     ["chaosReductionThreshold", (b) => (b.chaosReductionThreshold = -1)],
-    ["chaosReductionThreshold", (b) => (b.chaosReductionThreshold = 1001)],
     ["chaosReductionTarget", (b) => (b.chaosReductionTarget = -0.1)],
     ["hpLowPercent", (b) => (b.hpLowPercent = -1)],
     ["hpLowPercent", (b) => (b.hpLowPercent = 101)],
@@ -102,5 +101,16 @@ describe("config-schema: Bladeburner depth bounds and cross-field rules", () => 
     );
     expect(ok.bladeburner.hpLowPercent).toBe(0);
     expect(ok.bladeburner.cityPolicy).toBe("stay");
+  });
+
+  it("accepts chaos thresholds above 1000 because game chaos has no cap", () => {
+    const highChaos = validateConfig(
+      withBladeburner((b) => {
+        b.maxCityChaos = 5000;
+        b.chaosReductionThreshold = 5000;
+        b.chaosReductionTarget = 4000;
+      }),
+    );
+    expect(highChaos.bladeburner.chaosReductionThreshold).toBe(5000);
   });
 });

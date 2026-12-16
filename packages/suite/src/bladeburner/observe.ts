@@ -94,9 +94,14 @@ export function observeBladeburner(
   if (!(maxStamina > 0)) {
     return { kind: "failed", at: now, reason: `invalid stamina ${staminaValue}/${maxStamina}` };
   }
-  const hp = player.value.hp;
+  const playerView = player.value as
+    | { readonly hp?: { readonly current: number; readonly max: number } | null }
+    | null
+    | undefined;
+  const hp = playerView?.hp;
   if (
     hp === undefined ||
+    hp === null ||
     !Number.isFinite(hp.current) ||
     !Number.isFinite(hp.max) ||
     !(hp.max > 0)
@@ -118,6 +123,17 @@ export function observeBladeburner(
         kind: "failed",
         at: now,
         reason: `city read failed for ${cityName}: ${failure[0]} failed: ${failure[1]}`,
+      };
+    }
+    if (
+      !Number.isFinite(population.value) ||
+      !Number.isFinite(communities.value) ||
+      !Number.isFinite(chaos.value)
+    ) {
+      return {
+        kind: "failed",
+        at: now,
+        reason: `city read failed for ${cityName}: non-finite city data`,
       };
     }
     cities.push({

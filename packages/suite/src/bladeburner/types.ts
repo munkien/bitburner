@@ -305,10 +305,28 @@ export const BLADEBURNER_CONSTANTS = {
   casualtyFactorHigh: 1,
   blackOpMinCasualties: 1,
   hospitalCostPerHp: 100e3,
+  hospitalMoneyFraction: 0.1,
   chaosPassiveReductionPerSecond: 0.0001,
-  // `Bladeburner.ts` getDiplomacyPercentage.
+  // `City.ts` initial population estimate and `Bladeburner.ts` event table.
+  defaultCityPopulation: 1.2e9,
+  defaultCityPopulationEstimate: 1.1e9,
+  defaultCityCommunities: 30,
+  defaultRandomEventCounter: 300,
+  eventCommunityChance: 0.05,
+  eventCommunityMigrationChance: 0.1,
+  eventNewSynthoidsChance: 0.3,
+  eventMigrationChance: 0.5,
+  eventRiotsChance: 0.7,
+  eventLessSynthoidsChance: 0.9,
+  eventMigrationCommunityChance: 0.05,
+  eventDelayMinSeconds: 240,
+  eventDelayMaxSeconds: 600,
+  // `Bladeburner.ts` getDiplomacyPercentage and contract/operation chaos effects.
   diplomacyCharismaLinearFactor: 1e3,
   diplomacyCharismaExponentialFactor: 0.045,
+  stingOperationChaosGain: 0.1,
+  bountyHunterChaosGain: 0.02,
+  retirementChaosGain: 0.04,
 } as const;
 
 export const BLADEBURNER_CONTRACTS: Readonly<Record<string, BladeburnerActionDef>> = {

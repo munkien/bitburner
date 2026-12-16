@@ -197,20 +197,6 @@ export function decideBladeburner(
     }
   }
 
-  const cityChoice = chooseBladeburnerCity(obs, config);
-  if (cityChoice !== undefined && cityChoice.city.name !== obs.city) {
-    actions.push({
-      type: "switchCity",
-      city: cityChoice.city.name,
-      reason: cityChoice.reason,
-    });
-    return {
-      actions,
-      reason: cityChoice.reason,
-      nextGoal: `switch city to ${cityChoice.city.name}`,
-    };
-  }
-
   const current = obs.currentAction;
   const currentIsHpRecovery =
     current !== null && current.type === "General" && current.name === HP_RECOVERY_ACTION;
@@ -230,6 +216,43 @@ export function decideBladeburner(
       actions,
       reason: `hp recovery: hp ${obs.hpPercent.toFixed(1)}% (low ${config.hpLowPercent}%, high ${config.hpHighPercent}%), action ${HP_RECOVERY_ACTION}`,
       nextGoal: `recover hp to ${config.hpHighPercent}%`,
+    };
+  }
+
+  const ranked = rankCandidates(obs.actions, config);
+  const safety: BladeburnerHpSafety = {
+    hpCurrent: obs.hpCurrent,
+    hpMax: obs.hpMax,
+    hpSafetyPercent: config.hpSafetyPercent,
+  };
+  const safeRanked = rankCandidates(obs.actions, config, safety);
+  if (ranked.length > 0 && safeRanked.length === 0 && obs.hpCurrent < obs.hpMax) {
+    if (!currentIsHpRecovery) {
+      actions.push({
+        type: "startAction",
+        actionType: "General",
+        name: HP_RECOVERY_ACTION,
+        reason: `hp guard blocked all ranked actions at hp ${obs.hpCurrent}/${obs.hpMax} (safety margin ${config.hpSafetyPercent}%): recovery ${HP_RECOVERY_ACTION}`,
+      });
+    }
+    return {
+      actions,
+      reason: `hp guard: no ranked action leaves HP above safety margin ${config.hpSafetyPercent}% while hp is ${obs.hpPercent.toFixed(1)}%; recovery ${HP_RECOVERY_ACTION}`,
+      nextGoal: `recover hp until a ranked action is safe (max ${obs.hpMax})`,
+    };
+  }
+
+  const cityChoice = chooseBladeburnerCity(obs, config);
+  if (cityChoice !== undefined && cityChoice.city.name !== obs.city) {
+    actions.push({
+      type: "switchCity",
+      city: cityChoice.city.name,
+      reason: cityChoice.reason,
+    });
+    return {
+      actions,
+      reason: cityChoice.reason,
+      nextGoal: `switch city to ${cityChoice.city.name}`,
     };
   }
 
@@ -281,42 +304,29 @@ export function decideBladeburner(
     };
   }
 
-  const ranked = rankCandidates(obs.actions, config);
-  const safety: BladeburnerHpSafety = {
-    hpCurrent: obs.hpCurrent,
-    hpMax: obs.hpMax,
-    hpSafetyPercent: config.hpSafetyPercent,
-  };
-  const safeRanked = rankCandidates(obs.actions, config, safety);
   const best = safeRanked[0];
   if (best === undefined) {
-    if (ranked.length > 0 && obs.hpPercent < config.hpHighPercent) {
-      if (!currentIsHpRecovery) {
-        actions.push({
-          type: "startAction",
-          actionType: "General",
-          name: HP_RECOVERY_ACTION,
-          reason: `hp guard blocked all ranked actions at hp ${obs.hpCurrent}/${obs.hpMax} (safety margin ${config.hpSafetyPercent}%): recovery ${HP_RECOVERY_ACTION}`,
-        });
-      }
-      return {
-        actions,
-        reason: `hp guard: no ranked action leaves HP above safety margin ${config.hpSafetyPercent}% while hp is ${obs.hpPercent.toFixed(1)}%; recovery ${HP_RECOVERY_ACTION}`,
-        nextGoal: `recover hp to ${config.hpHighPercent}%`,
-      };
-    }
     if (!currentIsRecovery) {
       actions.push({
         type: "startAction",
         actionType: "General",
         name: recoveryName,
-        reason: `no safe action with avg success >= ${config.minSuccessChance}; using ${recoveryName}`,
+        reason:
+          ranked.length > 0
+            ? `no HP-safe action at hp ${obs.hpCurrent}/${obs.hpMax} (safety margin ${config.hpSafetyPercent}%); using ${recoveryName}`
+            : `no eligible action with avg success >= ${config.minSuccessChance}; using ${recoveryName}`,
       });
     }
     return {
       actions,
-      reason: `no eligible Bladeburner action (minSuccessChance ${config.minSuccessChance}); fallback ${recoveryName}`,
-      nextGoal: `unlock an action with success >= ${config.minSuccessChance}`,
+      reason:
+        ranked.length > 0
+          ? `no HP-safe Bladeburner action at hp ${obs.hpCurrent}/${obs.hpMax} (safety margin ${config.hpSafetyPercent}%); fallback ${recoveryName}`
+          : `no eligible Bladeburner action (minSuccessChance ${config.minSuccessChance}); fallback ${recoveryName}`,
+      nextGoal:
+        ranked.length > 0
+          ? "adjust hpSafetyPercent or recover HP when possible"
+          : `unlock an action with success >= ${config.minSuccessChance}`,
     };
   }
 

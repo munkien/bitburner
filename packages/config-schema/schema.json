@@ -1166,13 +1166,11 @@
         "chaosReductionThreshold": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1000,
           "description": "Switch to Diplomacy while current city chaos is above this threshold"
         },
         "chaosReductionTarget": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1000,
           "description": "Resume ranked actions once current city chaos is at or below this target"
         },
         "hpLowPercent": {

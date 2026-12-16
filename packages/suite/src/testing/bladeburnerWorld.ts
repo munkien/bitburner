@@ -73,6 +73,7 @@ interface BladeState {
   maxStaminaOverride: number | undefined;
   staminaBonus: number;
   hp: { current: number; max: number };
+  hpMaxOverride: number | undefined;
   hospitalizations: number;
   moneyLost: number;
   teamLost: number;
@@ -117,9 +118,9 @@ export function createBladeburnerWorld(
 ) {
   const rng = makeRng(seed?.rngSeed ?? 424242);
   const defaultCity: CityState = {
-    pop: 1.2e9,
-    popEst: 1.1e9,
-    comms: 30,
+    pop: BLADEBURNER_CONSTANTS.defaultCityPopulation,
+    popEst: BLADEBURNER_CONSTANTS.defaultCityPopulationEstimate,
+    comms: BLADEBURNER_CONSTANTS.defaultCityCommunities,
     chaos: 0,
   };
   const cities: Record<string, CityState> = {};
@@ -186,10 +187,11 @@ export function createBladeburnerWorld(
     maxStaminaOverride: seed?.maxStamina,
     staminaBonus: seed?.staminaBonus ?? 0,
     hp: { current: seed?.hpCurrent ?? maxHp, max: maxHp },
+    hpMaxOverride: seed?.hpMax,
     hospitalizations: 0,
     moneyLost: 0,
     teamLost: 0,
-    randomEventCounter: seed?.randomEventCounter ?? 300,
+    randomEventCounter: seed?.randomEventCounter ?? BLADEBURNER_CONSTANTS.defaultRandomEventCounter,
     city: seed?.city ?? "Sector-12",
     cities,
     currentAction: seed?.currentAction ? { ...seed.currentAction } : null,
@@ -225,7 +227,7 @@ export function createBladeburnerWorld(
     city.chaos = Math.max(0, city.chaos * (1 + percentage / 100));
   };
   const improvePopulationEstimate = (city: CityState, percentage: number): void => {
-    const clamped = Math.max(0, Math.min(100, percentage));
+    const clamped = Number.isNaN(percentage) ? 0 : Math.max(0, percentage);
     const factor = clamped / 100;
     if (city.popEst < city.pop) {
       city.popEst = Math.max(0, Math.min(city.pop, (city.popEst + clamped) * (1 + factor)));
@@ -234,7 +236,7 @@ export function createBladeburnerWorld(
     }
   };
   const improvePopulationEstimateByCount = (city: CityState, count: number): void => {
-    const n = Math.max(0, Math.trunc(count));
+    const n = Math.max(0, Math.round(count));
     const diff = Math.abs(city.popEst - city.pop);
     if (diff <= n) {
       city.popEst = city.pop;
@@ -249,18 +251,19 @@ export function createBladeburnerWorld(
     percentage: number,
     options: { readonly changeEstEqually?: boolean; readonly nonZero?: boolean } = {},
   ): void => {
-    let change = Math.trunc(city.pop * (percentage / 100));
+    let change = Math.round(city.pop * (percentage / 100));
     if (options.nonZero === true && change === 0) {
       change = percentage > 0 ? 1 : -1;
     }
-    city.pop = Math.max(0, city.pop + change);
+    city.pop = Math.max(0, Math.round(city.pop + change));
     if (options.changeEstEqually === true) {
-      city.popEst = Math.max(0, city.popEst + change);
+      city.popEst = Math.max(0, Math.round(city.popEst + change));
     }
   };
   const changePopulationByCount = (city: CityState, amount: number): void => {
-    city.pop = Math.max(0, city.pop + Math.trunc(amount));
-    city.popEst = Math.max(0, city.popEst + Math.trunc(amount));
+    const rounded = Math.round(amount);
+    city.pop = Math.max(0, Math.round(city.pop + rounded));
+    city.popEst = Math.max(0, Math.round(city.popEst + rounded));
   };
   const takeDamage = (damage: number): boolean => {
     if (!(damage > 0)) {
@@ -270,7 +273,7 @@ export function createBladeburnerWorld(
     if (state.hp.current <= 0) {
       const money = deps.getMoney?.() ?? 0;
       const cost = Math.min(
-        Math.max(0, money) * 0.1,
+        Math.max(0, money) * BLADEBURNER_CONSTANTS.hospitalMoneyFraction,
         (state.hp.max - state.hp.current) * BLADEBURNER_CONSTANTS.hospitalCostPerHp,
       );
       if (cost > 0) {
@@ -306,8 +309,9 @@ export function createBladeburnerWorld(
     }
     const source = state.cities[sourceName]!;
     const dest = state.cities[destName]!;
+    const rand = rng();
     let percentage = randomInt(3, 15) / 100;
-    if (rng() < 0.05 && source.comms > 0) {
+    if (rand < BLADEBURNER_CONSTANTS.eventMigrationCommunityChance && source.comms > 0) {
       percentage *= randomInt(2, 4);
       source.comms -= 1;
       dest.comms += 1;
@@ -328,14 +332,14 @@ export function createBladeburnerWorld(
     }
     const source = state.cities[sourceName]!;
     const dest = state.cities[destName]!;
-    if (chance <= 0.05) {
+    if (chance <= BLADEBURNER_CONSTANTS.eventCommunityChance) {
       source.comms += 1;
       const count = Math.round(source.pop * (randomInt(10, 20) / 100));
       source.pop += count;
       if (source.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
         source.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
       }
-    } else if (chance <= 0.1) {
+    } else if (chance <= BLADEBURNER_CONSTANTS.eventCommunityMigrationChance) {
       if (source.comms <= 0) {
         source.comms += 1;
         const count = Math.round(source.pop * (randomInt(10, 20) / 100));
@@ -353,18 +357,18 @@ export function createBladeburnerWorld(
           dest.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
         }
       }
-    } else if (chance <= 0.3) {
+    } else if (chance <= BLADEBURNER_CONSTANTS.eventNewSynthoidsChance) {
       const count = Math.round(source.pop * (randomInt(8, 24) / 100));
       source.pop += count;
       if (source.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
         source.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
       }
-    } else if (chance <= 0.5) {
+    } else if (chance <= BLADEBURNER_CONSTANTS.eventMigrationChance) {
       triggerMigration(sourceName);
-    } else if (chance <= 0.7) {
+    } else if (chance <= BLADEBURNER_CONSTANTS.eventRiotsChance) {
       source.chaos += 1;
       changeChaosByPercentage(source, randomInt(5, 20));
-    } else if (chance <= 0.9) {
+    } else if (chance <= BLADEBURNER_CONSTANTS.eventLessSynthoidsChance) {
       const count = Math.round(source.pop * (randomInt(8, 20) / 100));
       source.pop -= count;
     }
@@ -816,7 +820,7 @@ export function createBladeburnerWorld(
         if (success) {
           changePopulationByPercentage(city, -0.1, { changeEstEqually: true, nonZero: true });
         }
-        city.chaos += 0.1;
+        city.chaos += BLADEBURNER_CONSTANTS.stingOperationChaosGain;
         break;
       case "Raid":
         if (success) {
@@ -852,11 +856,11 @@ export function createBladeburnerWorld(
         break;
       case "Bounty Hunter":
         changePopulationByCount(city, -1);
-        city.chaos += 0.02;
+        city.chaos += BLADEBURNER_CONSTANTS.bountyHunterChaosGain;
         break;
       case "Retirement":
         changePopulationByCount(city, -1);
-        city.chaos += 0.04;
+        city.chaos += BLADEBURNER_CONSTANTS.retirementChaosGain;
         break;
     }
   };
@@ -868,11 +872,15 @@ export function createBladeburnerWorld(
     if (type === "General") {
       if (action.name === "Field Analysis") {
         state.rank += actionRankGain("General", BLADEBURNER_CONTRACTS.Tracking!, 1, 1, action.name);
+        const analysisEff =
+          0.04 * Math.pow(state.combatSkills.hacking, 0.3) +
+          0.04 * Math.pow(state.combatSkills.intelligence, 0.9) +
+          0.02 * Math.pow(state.combatSkills.charisma, 0.3);
         improvePopulationEstimate(
           currentCityStats(),
-          0.04 * Math.pow(state.combatSkills.hacking, 0.3) +
-            0.04 * Math.pow(state.combatSkills.intelligence, 0.9) +
-            0.02 * Math.pow(state.combatSkills.charisma, 0.3),
+          analysisEff *
+            (deps.mult("bladeburner_analysis") || 1) *
+            mults().estimate,
         );
       } else if (action.name === "Hyperbolic Regeneration Chamber") {
         state.hp.current = Math.min(
@@ -958,7 +966,10 @@ export function createBladeburnerWorld(
       state.randomEventCounter -= 1;
       if (state.randomEventCounter <= 0) {
         randomEvent();
-        state.randomEventCounter += randomInt(240, 600);
+        state.randomEventCounter += randomInt(
+          BLADEBURNER_CONSTANTS.eventDelayMinSeconds,
+          BLADEBURNER_CONSTANTS.eventDelayMaxSeconds,
+        );
       }
       const max = maxStamina();
       if (state.maxStaminaOverride === undefined) {
@@ -1013,11 +1024,9 @@ export function createBladeburnerWorld(
       if (patch.stamina !== undefined) state.stamina = patch.stamina;
       if (patch.maxStamina !== undefined) state.maxStaminaOverride = patch.maxStamina;
       if (patch.hpMax !== undefined) {
+        state.hpMaxOverride = patch.hpMax;
         state.hp.max = patch.hpMax;
         state.hp.current = Math.min(state.hp.current, state.hp.max);
-      }
-      if (patch.hpCurrent !== undefined) {
-        state.hp.current = Math.min(Math.max(0, patch.hpCurrent), state.hp.max);
       }
       if (patch.randomEventCounter !== undefined) {
         state.randomEventCounter = patch.randomEventCounter;
@@ -1038,6 +1047,14 @@ export function createBladeburnerWorld(
       }
       if (patch.combatSkills !== undefined) {
         state.combatSkills = { ...state.combatSkills, ...patch.combatSkills };
+        if (state.hpMaxOverride === undefined) {
+          const ratio = state.hp.max > 0 ? Math.min(state.hp.current / state.hp.max, 1) : 0;
+          state.hp.max = maxHpForDefense(state.combatSkills.defense);
+          state.hp.current = Math.round(state.hp.max * ratio);
+        }
+      }
+      if (patch.hpCurrent !== undefined) {
+        state.hp.current = Math.min(Math.max(0, patch.hpCurrent), state.hp.max);
       }
       if (patch.skillLevels !== undefined) {
         for (const [name, level] of Object.entries(patch.skillLevels)) {

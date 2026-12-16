@@ -22,6 +22,7 @@ import {
   BLADEBURNER_BLACKOPS,
   BLADEBURNER_CONSTANTS,
   BLADEBURNER_CONTRACTS,
+  BLADEBURNER_OPERATIONS,
   type BladeburnerPlayerSkills,
 } from "../../packages/suite/src/bladeburner/types.ts";
 import type { ResetInfoView } from "../../packages/suite/src/orchestrator/ns.ts";
@@ -150,19 +151,15 @@ describe("Bladeburner rules", () => {
   });
 
   it("computes difficulty multiplier, HP damage bounds and max HP", () => {
-    const raid = BLADEBURNER_CONTRACTS.Tracking!;
-    const difficulty = raid.baseDifficulty;
-    const expectedMult =
-      Math.pow(difficulty, BLADEBURNER_CONSTANTS.diffMultExponentialFactor) +
-      difficulty / BLADEBURNER_CONSTANTS.diffMultLinearFactor;
-    expect(difficultyMultiplier("Contracts", raid, 1)).toBeCloseTo(expectedMult, 12);
-    expect(maxActionHpLoss("Contracts", raid, 1)).toBe(
-      Math.ceil(raid.hpLoss * expectedMult * (1 + BLADEBURNER_CONSTANTS.hpLossOffsetFraction)),
-    );
-    expect(hpDamageForRoll("Contracts", raid, 1, 0)).toBeLessThanOrEqual(
-      hpDamageForRoll("Contracts", raid, 1, 1),
-    );
-    expect(hpDamageForRoll("Contracts", raid, 1, 1)).toBe(maxActionHpLoss("Contracts", raid, 1));
+    const tracking = BLADEBURNER_CONTRACTS.Tracking!;
+    const raid = BLADEBURNER_OPERATIONS.Raid!;
+    // Pinned values from the v3.0.1 formulas.
+    expect(difficultyMultiplier("Contracts", tracking, 1)).toBeCloseTo(4.057176919946412, 12);
+    expect(maxActionHpLoss("Contracts", tracking, 1)).toBe(3);
+    expect(hpDamageForRoll("Contracts", tracking, 1, 0)).toBe(2);
+    expect(hpDamageForRoll("Contracts", tracking, 1, 1)).toBe(3);
+    expect(maxActionHpLoss("Operations", raid, 1)).toBe(426);
+    expect(maxActionHpLoss("Operations", raid, 2)).toBe(433);
     expect(maxHpForDefense(100)).toBe(20);
     expect(maxHpForDefense(150)).toBe(25);
   });
@@ -172,10 +169,6 @@ describe("Bladeburner rules", () => {
     expect(teamCasualtyBounds(4, true, 0)).toEqual({ min: 0, max: 2 });
     expect(teamCasualtyBounds(4, false, 0)).toEqual({ min: 0, max: 4 });
     expect(teamCasualtyBounds(1, true, 1)).toEqual({ min: 1, max: 1 });
-    expect(diplomacyChaosReductionPercent(100)).toBeCloseTo(
-      Math.pow(100, BLADEBURNER_CONSTANTS.diplomacyCharismaExponentialFactor) +
-        100 / BLADEBURNER_CONSTANTS.diplomacyCharismaLinearFactor,
-      12,
-    );
+    expect(diplomacyChaosReductionPercent(100)).toBeCloseTo(1.3302687708123817, 12);
   });
 });
