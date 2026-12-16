@@ -16,6 +16,7 @@ export interface ResolvedReputationPolicy {
   readonly mode: FactionRepMode;
   readonly donationMinRep: number;
   readonly donationMaxCostRatio: number;
+  readonly donationRetryCooldownMs: number;
 }
 
 function validPriority(value: unknown): value is readonly string[] {
@@ -118,6 +119,9 @@ export function resolveReputationPolicy(
   const baseRatio = validRatio(base?.donationMaxCostRatio)
     ? base.donationMaxCostRatio
     : defaults.donationMaxCostRatio;
+  const baseCooldown = validNonNegative(base?.donationRetryCooldownMs)
+    ? base.donationRetryCooldownMs
+    : defaults.donationRetryCooldownMs;
   return {
     mode: validMode(override?.["mode"]) ? override["mode"] : baseMode,
     donationMinRep: validNonNegative(override?.["donationMinRep"])
@@ -126,6 +130,7 @@ export function resolveReputationPolicy(
     donationMaxCostRatio: validRatio(override?.["donationMaxCostRatio"])
       ? override["donationMaxCostRatio"]
       : baseRatio,
+    donationRetryCooldownMs: baseCooldown,
   };
 }
 

@@ -41,6 +41,7 @@ describe("config-schema: progression policy defaults and presets", () => {
       mode: "auto",
       donationMinRep: 0,
       donationMaxCostRatio: 1,
+      donationRetryCooldownMs: 300_000,
       bitnodeOverrides: {},
     });
   });

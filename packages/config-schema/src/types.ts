@@ -65,6 +65,8 @@ export interface FactionReputationPolicy {
   readonly mode: FactionRepMode;
   readonly donationMinRep: number;
   readonly donationMaxCostRatio: number;
+  /** Minimum wait before retrying a state-dependent donation refusal on the same BitNode. */
+  readonly donationRetryCooldownMs: number;
   /** Keyed "1".."15"; replaced wholesale on merge. */
   readonly bitnodeOverrides: Readonly<Record<string, FactionRepPolicyOverride>>;
 }

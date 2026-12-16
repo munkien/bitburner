@@ -296,6 +296,7 @@ const configArb = fc.record({
       mode: fc.constantFrom("work", "auto", "donation"),
       donationMinRep: finiteDouble(0, 1e9),
       donationMaxCostRatio: finiteDouble(0, 1),
+      donationRetryCooldownMs: finiteDouble(0, 600000),
       bitnodeOverrides: fc.dictionary(
         fc.integer({ min: 1, max: 15 }).map(String),
         fc.record(

@@ -199,6 +199,7 @@
             "mode",
             "donationMinRep",
             "donationMaxCostRatio",
+            "donationRetryCooldownMs",
             "bitnodeOverrides"
           ],
           "properties": {
@@ -220,6 +221,11 @@
               "minimum": 0,
               "maximum": 1,
               "description": "Largest share of spendable money (balance minus reserve) one donation may cost in auto mode"
+            },
+            "donationRetryCooldownMs": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Minimum wait before retrying a state-dependent donation refusal on the same BitNode"
             },
             "bitnodeOverrides": {
               "type": "object",

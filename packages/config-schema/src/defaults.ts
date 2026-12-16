@@ -38,6 +38,7 @@ export const DEFAULTS: Config = {
       mode: "auto",
       donationMinRep: 0,
       donationMaxCostRatio: 1,
+      donationRetryCooldownMs: 300000,
       bitnodeOverrides: {},
     },
   },
