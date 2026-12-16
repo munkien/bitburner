@@ -400,12 +400,15 @@ function progressionDecision(view: View): Decision {
         return idle(view, plan.phase, plan.nextGoal, reason, [reason], true);
       }
       if (!faction.isMember) {
-        return joinDecision(
-          view,
-          plan.phase,
-          faction.name,
-          `join ${faction.name}`,
-          `join ${faction.name} before donating: an invitation is not membership`,
+        return withSavingFor(
+          joinDecision(
+            view,
+            plan.phase,
+            faction.name,
+            `join ${faction.name}`,
+            `join ${faction.name} before donating: an invitation is not membership`,
+          ),
+          { name: `donation to ${faction.name}`, price: intent.amount },
         );
       }
       return decision(
@@ -476,12 +479,15 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
       return installDecision(view, "redpill", step.names);
     case "donate": {
       if (!step.faction.isMember) {
-        return joinDecision(
-          view,
-          "redpill",
-          DAEDALUS,
-          `join ${DAEDALUS}`,
-          `join ${DAEDALUS} before donating: an invitation is not membership`,
+        return withSavingFor(
+          joinDecision(
+            view,
+            "redpill",
+            DAEDALUS,
+            `join ${DAEDALUS}`,
+            `join ${DAEDALUS} before donating: an invitation is not membership`,
+          ),
+          { name: `donation to ${DAEDALUS}`, price: step.amount },
         );
       }
       return decision(

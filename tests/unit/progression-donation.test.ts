@@ -292,6 +292,30 @@ describe("progression donation: policy routing", () => {
     expect(decision.thresholds).toMatchObject({ minInstallCount: 2, factionRepMode: "work" });
   });
 
+  it("ignores null per-BitNode override entries without throwing", () => {
+    const base = donationConfig({
+      policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 },
+    });
+    const config: Config = {
+      ...base,
+      augmentations: {
+        ...base.augmentations,
+        bitnodeOverrides: { "1": null as never },
+      },
+      factions: {
+        ...base.factions,
+        reputationPolicy: {
+          ...base.factions.reputationPolicy,
+          bitnodeOverrides: { "1": null as never },
+        },
+      },
+    };
+
+    const plan = planProgression(donationObservation({ node: 1 }), config, createLedger("run", 0));
+
+    expect(plan.intent).toMatchObject({ kind: "donate" });
+  });
+
   it("turns the donation plan into a donate action, joining first when needed", () => {
     const config = donationConfig({ policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 } });
     const member = decide(
@@ -313,6 +337,10 @@ describe("progression donation: policy routing", () => {
       targetRep: 10_000,
     });
     expect(inviteOnly.actions[0]).toMatchObject({ type: "joinFaction", faction: "CyberSec" });
+    expect(inviteOnly.savingFor).toEqual({
+      name: "donation to CyberSec",
+      price: 10_000_000_000,
+    });
   });
 });
 
@@ -410,5 +438,12 @@ describe("progression donation: executor guards", () => {
     const fallback = planProgression(donationObservation(), config, result.ledger);
     expect(fallback.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
     expect(fallback.reason).toMatch(/previously refused/i);
+
+    const nextNode = planProgression(
+      donationObservation({ node: 6 }),
+      config,
+      result.ledger,
+    );
+    expect(nextNode.intent).toMatchObject({ kind: "donate" });
   });
 });

@@ -46,16 +46,45 @@ function currentNode(observation: Observation): number | undefined {
   return observation.bitnode?.node;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function augmentationOverride(
+  observation: Observation,
+  config: Config,
+): Record<string, unknown> | undefined {
+  const node = currentNode(observation);
+  if (node === undefined) {
+    return undefined;
+  }
+  const overrides: unknown = config.augmentations.bitnodeOverrides;
+  return asRecord(asRecord(overrides)?.[String(node)]);
+}
+
+function factionPolicyOverride(
+  observation: Observation,
+  config: Config,
+): Record<string, unknown> | undefined {
+  const node = currentNode(observation);
+  if (node === undefined) {
+    return undefined;
+  }
+  const overrides: unknown = config.factions.reputationPolicy?.bitnodeOverrides;
+  return asRecord(asRecord(overrides)?.[String(node)]);
+}
+
 /** The priority list for the active BitNode, or the base list. */
 export function effectiveAugmentationPriority(
   observation: Observation,
   config: Config,
 ): readonly string[] {
-  const node = currentNode(observation);
-  const override =
-    node === undefined ? undefined : config.augmentations.bitnodeOverrides[String(node)];
-  if (override !== undefined && validPriority(override.priority)) {
-    return override.priority;
+  const override = augmentationOverride(observation, config);
+  const priority = override?.["priority"];
+  if (validPriority(priority)) {
+    return priority;
   }
   return validPriority(config.augmentations.priority)
     ? config.augmentations.priority
@@ -64,11 +93,10 @@ export function effectiveAugmentationPriority(
 
 /** The pending-install trigger for the active BitNode, or the base threshold. */
 export function effectiveMinInstallCount(observation: Observation, config: Config): number {
-  const node = currentNode(observation);
-  const override =
-    node === undefined ? undefined : config.augmentations.bitnodeOverrides[String(node)];
-  if (override !== undefined && validInstallCount(override.minInstallCount)) {
-    return override.minInstallCount;
+  const override = augmentationOverride(observation, config);
+  const value = override?.["minInstallCount"];
+  if (validInstallCount(value)) {
+    return value;
   }
   return validInstallCount(config.augmentations.minInstallCount)
     ? config.augmentations.minInstallCount
@@ -82,26 +110,22 @@ export function resolveReputationPolicy(
 ): ResolvedReputationPolicy {
   const defaults = DEFAULTS.factions.reputationPolicy;
   const base = config.factions.reputationPolicy;
-  const node = currentNode(observation);
-  const override =
-    node === undefined ? undefined : config.factions.reputationPolicy.bitnodeOverrides[String(node)];
-  const baseMode = validMode(base.mode) ? base.mode : defaults.mode;
-  const baseMinRep = validNonNegative(base.donationMinRep)
+  const override = factionPolicyOverride(observation, config);
+  const baseMode = validMode(base?.mode) ? base.mode : defaults.mode;
+  const baseMinRep = validNonNegative(base?.donationMinRep)
     ? base.donationMinRep
     : defaults.donationMinRep;
-  const baseRatio = validRatio(base.donationMaxCostRatio)
+  const baseRatio = validRatio(base?.donationMaxCostRatio)
     ? base.donationMaxCostRatio
     : defaults.donationMaxCostRatio;
   return {
-    mode: override !== undefined && validMode(override.mode) ? override.mode : baseMode,
-    donationMinRep:
-      override !== undefined && validNonNegative(override.donationMinRep)
-        ? override.donationMinRep
-        : baseMinRep,
-    donationMaxCostRatio:
-      override !== undefined && validRatio(override.donationMaxCostRatio)
-        ? override.donationMaxCostRatio
-        : baseRatio,
+    mode: validMode(override?.["mode"]) ? override["mode"] : baseMode,
+    donationMinRep: validNonNegative(override?.["donationMinRep"])
+      ? override["donationMinRep"]
+      : baseMinRep,
+    donationMaxCostRatio: validRatio(override?.["donationMaxCostRatio"])
+      ? override["donationMaxCostRatio"]
+      : baseRatio,
   };
 }
 

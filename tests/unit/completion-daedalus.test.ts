@@ -158,6 +158,42 @@ describe("planRedPill", () => {
     });
   });
 
+  it("joins Daedalus first and reserves the donation amount when invited but not a member", () => {
+    const daedalus = makeFaction({
+      name: DAEDALUS,
+      rep: 0,
+      favor: 200,
+      isMember: false,
+      augmentations: [RED_PILL],
+    });
+    const observation = makeObservation({
+      player: { money: 3_000_000_000_000, hackingLevel: 2_500, portOpeners: [] },
+      installedAugmentations: INSTALLED_30,
+      factions: [daedalus],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      spending: { ...makeConfig().spending, reserve: 0 },
+      augmentations: { ...makeConfig().augmentations, keepReserve: 0 },
+    });
+
+    const decision = decide(observation, config, createLedger("run", 0));
+
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({ type: "joinFaction", faction: DAEDALUS });
+    expect(decision.savingFor).toEqual({
+      name: `donation to ${DAEDALUS}`,
+      price: 2_500_000_000_000,
+    });
+  });
+
   it("installs The Red Pill together with every pending augmentation once purchased", () => {
     const config = makeConfig();
     const daedalus = makeFaction({
