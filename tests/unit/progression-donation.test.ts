@@ -288,11 +288,7 @@ describe("progression donation: policy routing", () => {
         bitnodeOverrides: { "6": { minInstallCount: 2 } },
       },
     };
-    const decision = decide(
-      donationObservation({ node: 6 }),
-      config,
-      createLedger("run", 0),
-    );
+    const decision = decide(donationObservation({ node: 6 }), config, createLedger("run", 0));
 
     expect(decision.thresholds).toMatchObject({ minInstallCount: 2, factionRepMode: "work" });
   });
@@ -322,12 +318,10 @@ describe("progression donation: policy routing", () => {
   });
 
   it("turns the donation plan into a donate action, joining first when needed", () => {
-    const config = donationConfig({ policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 } });
-    const member = decide(
-      donationObservation(),
-      config,
-      createLedger("run", 0),
-    );
+    const config = donationConfig({
+      policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 },
+    });
+    const member = decide(donationObservation(), config, createLedger("run", 0));
     const inviteOnly = decide(
       donationObservation({ member: false }),
       config,
@@ -453,11 +447,7 @@ describe("progression donation: executor guards", () => {
       },
     ]);
 
-    const fallback = planProgression(
-      donationObservation({ favor: 0 }),
-      config,
-      result.ledger,
-    );
+    const fallback = planProgression(donationObservation({ favor: 0 }), config, result.ledger);
     expect(fallback.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
     expect(fallback.reason).toMatch(/previously refused/i);
 
@@ -491,6 +481,41 @@ describe("progression donation: executor guards", () => {
       money: 500,
       amount: 10_000_000_000,
     });
+  });
+
+  it("keeps a local live-balance refusal state-dependent even if later live reads disagree", async () => {
+    const fake = fakeWorld();
+    const config = donationConfig();
+    const observation = observe(fake.ns);
+    fake.mutate.setMoney(500);
+    let playerReads = 0;
+    const changingNs = new Proxy(fake.ns, {
+      get(target, property, receiver) {
+        if (property === "getPlayer") {
+          return () => {
+            playerReads += 1;
+            const player = target.getPlayer();
+            return playerReads === 1 ? player : { ...player, money: 20_000_000_000 };
+          };
+        }
+        return Reflect.get(target, property, receiver);
+      },
+    });
+
+    const result = await createActionExecutor(changingNs, { config }).execute(donationDecision(), {
+      observation,
+      ledger: createLedger("run", 0),
+      now: 2_000,
+    });
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(donationRefusalFor(result.ledger, "CyberSec", 1)).toMatchObject({
+      kind: "state",
+      reason: "money",
+      money: 500,
+      amount: 10_000_000_000,
+    });
+    expect(donationRefusalFor(result.ledger, "CyberSec", 1)?.kind).not.toBe("permanent");
   });
 
   it("keeps the refusal retryable when live precondition reads fail", async () => {
@@ -605,19 +630,24 @@ describe("progression donation: executor guards", () => {
       amount: 10_000_000_000,
     });
 
-    expect(planProgression(donationObservation({ favor: 150 }), config, favorRefusal).intent)
-      .toMatchObject({ kind: "donate", faction: "CyberSec" });
     expect(
-      planProgression(donationObservation({ money: 20_000_000_000 }), config, moneyRefusal)
-        .intent,
+      planProgression(donationObservation({ favor: 150 }), config, favorRefusal).intent,
     ).toMatchObject({ kind: "donate", faction: "CyberSec" });
-    expect(planProgression(donationObservation({ member: true }), config, membershipRefusal).intent)
-      .toMatchObject({ kind: "donate", faction: "CyberSec" });
+    expect(
+      planProgression(donationObservation({ money: 20_000_000_000 }), config, moneyRefusal).intent,
+    ).toMatchObject({ kind: "donate", faction: "CyberSec" });
+    expect(
+      planProgression(donationObservation({ member: true }), config, membershipRefusal).intent,
+    ).toMatchObject({ kind: "donate", faction: "CyberSec" });
 
     // Isolation: the same BitNode still blocks while its state is unchanged, while BN6 is free.
     const blocked = planProgression(donationObservation({ favor: 0 }), config, favorRefusal);
     expect(blocked.reason).toMatch(/previously refused/i);
-    const otherNode = planProgression(donationObservation({ node: 6, favor: 0 }), config, favorRefusal);
+    const otherNode = planProgression(
+      donationObservation({ node: 6, favor: 0 }),
+      config,
+      favorRefusal,
+    );
     expect(otherNode.reason).not.toMatch(/previously refused/i);
   });
 

@@ -1,4 +1,5 @@
 import type { Config } from "../config/types.ts";
+import { CONFIG_PATH, loadConfigFile } from "../config/load.ts";
 import type { NsPort } from "./ns.ts";
 import { observe } from "./observe.ts";
 import { decide } from "./decide.ts";
@@ -69,10 +70,21 @@ export interface TickResult {
   readonly events: readonly OrchestratorEvent[];
 }
 
-function moduleSliceOptions(config: Config): {
+function moduleSliceOptions(
+  ns: Pick<NsPort, "fileExists" | "read">,
+  config: Config,
+): {
   readonly stocks: boolean;
   readonly hacknet: boolean;
 } {
+  try {
+    if (ns.fileExists(CONFIG_PATH, "home")) {
+      const current = loadConfigFile(ns).config;
+      return { stocks: current.stocks.enabled, hacknet: current.hacknet.enabled };
+    }
+  } catch {
+    // Fall back to the startup config when the runtime config is unreadable.
+  }
   return { stocks: config.stocks.enabled, hacknet: config.hacknet.enabled };
 }
 
@@ -279,7 +291,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   const mergedStatus = mergeModuleStatus(
     context.ns,
     status,
-    moduleSliceOptions(context.config),
+    moduleSliceOptions(context.ns, context.config),
   ).status;
   const written = writeStatus(context.ns, mergedStatus);
   const finalStatus = written
@@ -514,7 +526,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   let status = mergeModuleStatus(
     options.ns,
     initialStatus(options.config, runId, startedAt, loadWarnings),
-    moduleSliceOptions(options.config),
+    moduleSliceOptions(options.ns, options.config),
   ).status;
   writeStatus(options.ns, status);
   const recorder = options.recorder;
@@ -666,7 +678,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
             runState: "running",
             warnings: [...status.warnings, `watchdog: ${crash.reason}`],
           },
-          moduleSliceOptions(options.config),
+          moduleSliceOptions(options.ns, options.config),
         ).status;
         writeStatus(options.ns, status);
         emit({ type: "watchdogRestart", restarts: crash.restarts, at });
@@ -683,7 +695,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
           nextGoal: "stopped",
           warnings: [...status.warnings, `watchdog: ${crash.reason}`],
         },
-        moduleSliceOptions(options.config),
+        moduleSliceOptions(options.ns, options.config),
       ).status;
       writeStatus(options.ns, status);
       emit({ type: "watchdogStopped", crashes: crash.recentCrashes, at });

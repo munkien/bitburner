@@ -213,6 +213,51 @@ describe("orchestrator launch and supervisor restart", () => {
     expect(fake.fs.read(HACKNET_PATH)).toBe(staleHacknet);
   });
 
+  it("hot-enabling modules in runtime config merges their slices even with disabled startup config", async () => {
+    const base = loadBn1Fixture("sf4");
+    const startupDisabled: Config = {
+      ...base.config,
+      stocks: { ...base.config.stocks, enabled: false },
+      hacknet: { ...base.config.hacknet, enabled: false },
+    };
+    const { fake } = setup(startupDisabled);
+    const runtimeEnabled: Config = {
+      ...startupDisabled,
+      stocks: { ...startupDisabled.stocks, enabled: true },
+      hacknet: { ...startupDisabled.hacknet, enabled: true },
+    };
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(runtimeEnabled));
+    fake.fs.seed(
+      STOCKS_PATH,
+      JSON.stringify({
+        version: 1,
+        state: { tuning: {} },
+        status: { access: "4s", openPositions: 0, totalPnl: 0, halted: false },
+      }),
+    );
+    fake.fs.seed(
+      HACKNET_PATH,
+      JSON.stringify({ version: 1, status: { mode: "nodes", count: 1, max: null } }),
+    );
+
+    await runOrchestrator({
+      ns: fake.ns,
+      config: startupDisabled,
+      runId: "hot-enable-slices",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      sleep: async (ms) => {
+        await fake.clock.advance(ms);
+      },
+    });
+
+    expect(execsOf(fake, STOCKS_WORKER_SCRIPT)).toHaveLength(1);
+    expect(execsOf(fake, HACKNET_WORKER_SCRIPT)).toHaveLength(1);
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(status["stocks"]).toMatchObject({ access: "4s" });
+    expect(status["hacknet"]).toMatchObject({ mode: "nodes", count: 1 });
+  });
+
   it("supervisor kills both new workers on restart", () => {
     expect(WORKER_SCRIPTS).toContain(STOCKS_WORKER_SCRIPT);
     expect(WORKER_SCRIPTS).toContain(HACKNET_WORKER_SCRIPT);

@@ -529,11 +529,12 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           reserve: effectiveReserve(options.config),
         });
         let donated = false;
+        const localMoneyRefusal = !spend.allowed && liveBalance < action.amount;
         if (!spend.allowed) {
           // A live balance below the donation amount would be refused by the
           // game itself. Record the state-dependent refusal without risking a
           // spend; any other local gate refusal (e.g. the reserve) returns now.
-          if (!(liveBalance < action.amount)) {
+          if (!localMoneyRefusal) {
             return {
               result: result(action.type, false, spend.reason, spend.reason),
               ledger: context.ledger,
@@ -545,20 +546,26 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         }
         const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
         if (!donated) {
-          const snapshot = liveDonationSnapshot(
+          const liveSnapshot = liveDonationSnapshot(
             ns,
             context.observation,
             action.faction,
             action.amount,
           );
-          const classification = classifyDonationRefusal(snapshot, {
-            liveReadsComplete: snapshot.liveReadsComplete,
-          });
+          const snapshot = localMoneyRefusal
+            ? { ...liveSnapshot, money: liveBalance }
+            : liveSnapshot;
+          const classification = localMoneyRefusal
+            ? ({ kind: "state", reason: "money" } as const)
+            : classifyDonationRefusal(snapshot, {
+                liveReadsComplete: snapshot.liveReadsComplete,
+              });
           const refused = recordDonationRefusal(context.ledger, {
             faction: action.faction,
             node,
             at: context.now,
             ...snapshot,
+            ...(localMoneyRefusal ? { classification } : {}),
           });
           const persisted = persistLedger(ns, refused);
           const retry =

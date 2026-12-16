@@ -168,7 +168,9 @@ function withoutLegacyStocks(ledger: Ledger): Ledger {
 export function persistLedger(ns: LedgerIo, ledger: Ledger): boolean {
   try {
     const candidate =
-      Object.hasOwn(ledger, "stocks") && stocksStateOwned(ns) ? withoutLegacyStocks(ledger) : ledger;
+      Object.hasOwn(ledger, "stocks") && stocksStateOwned(ns)
+        ? withoutLegacyStocks(ledger)
+        : ledger;
     ns.write(LEDGER_PATH, `${JSON.stringify(candidate, null, 2)}\n`, "w");
     return true;
   } catch {
@@ -340,16 +342,23 @@ export interface DonationRefusalInput extends DonationRefusalSnapshot {
   readonly node: number;
   readonly at: number;
   readonly liveReadsComplete?: boolean;
+  /** Explicit local classification when the pre-call live gate knew the blocker. */
+  readonly classification?: {
+    readonly kind: DonationRefusalKind;
+    readonly reason: DonationRefusalReason;
+  };
 }
 
 /** Record or refresh a refused donation for this faction on this BitNode. */
 export function recordDonationRefusal(ledger: Ledger, input: DonationRefusalInput): Ledger {
   const key = donationRefusalKey(input.faction, input.node);
-  const classification = classifyDonationRefusal(input, {
-    ...(input.liveReadsComplete === undefined
-      ? {}
-      : { liveReadsComplete: input.liveReadsComplete }),
-  });
+  const classification =
+    input.classification ??
+    classifyDonationRefusal(input, {
+      ...(input.liveReadsComplete === undefined
+        ? {}
+        : { liveReadsComplete: input.liveReadsComplete }),
+    });
   const entry: LedgerDonationRefusal = {
     faction: input.faction,
     node: input.node,
