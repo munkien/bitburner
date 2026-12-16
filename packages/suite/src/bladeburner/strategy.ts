@@ -226,7 +226,16 @@ export function decideBladeburner(
     hpSafetyPercent: config.hpSafetyPercent,
   };
   const safeRanked = rankCandidates(obs.actions, config, safety);
-  if (ranked.length > 0 && safeRanked.length === 0 && obs.hpCurrent < obs.hpMax) {
+  const safeAtMax = rankCandidates(obs.actions, config, {
+    ...safety,
+    hpCurrent: obs.hpMax,
+  });
+  if (
+    ranked.length > 0 &&
+    safeRanked.length === 0 &&
+    safeAtMax.length > 0 &&
+    obs.hpCurrent < obs.hpMax
+  ) {
     if (!currentIsHpRecovery) {
       actions.push({
         type: "startAction",

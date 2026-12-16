@@ -404,9 +404,9 @@ describe("Bladeburner depth strategy", () => {
     const blocked = decideBladeburner(
       available({
         hpCurrent: 50,
-        hpMax: 100,
-        hpPercent: 50,
-        actions: [raid],
+        hpMax: 150,
+        hpPercent: (50 / 150) * 100,
+        actions: [action("Operations", "Stealth Retirement Operation", 0.99)],
       }),
       { ...DEFAULTS.bladeburner, hpSafetyPercent: 10 },
     );
@@ -416,6 +416,27 @@ describe("Bladeburner depth strategy", () => {
       name: "Hyperbolic Regeneration Chamber",
     });
     expect(blocked.actions.some((a) => a.type === "startAction" && a.name === "Raid")).toBe(false);
+
+    const neverSafe = decideBladeburner(
+      available({
+        hpCurrent: 50,
+        hpMax: 100,
+        hpPercent: 50,
+        actions: [action("Operations", "Raid", 0.99)],
+      }),
+      { ...DEFAULTS.bladeburner, hpSafetyPercent: 10 },
+    );
+    expect(neverSafe.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Field Analysis",
+    });
+    expect(
+      neverSafe.actions.some(
+        (a) => a.type === "startAction" && a.name === "Hyperbolic Regeneration Chamber",
+      ),
+    ).toBe(false);
+    expect(neverSafe.reason).toMatch(/no HP-safe/);
 
     const fullHealth = decideBladeburner(
       available({

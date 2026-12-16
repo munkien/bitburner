@@ -35,11 +35,13 @@ chaos recovery.
 1. Upgrade the configured skill when skill points allow it.
 2. HP recovery: `Hyperbolic Regeneration Chamber` below `hpLowPercent`, kept
    until HP reaches `hpHighPercent`.
-3. HP safety guard: when ranked actions are eligible but every one is unsafe
-   and HP is below max HP, continue `Hyperbolic Regeneration Chamber` until an
-   action becomes safe or HP reaches max (even when HP is at or above
-   `hpHighPercent`). When HP is already at max and actions are still unsafe,
-   fall back to the configured recovery action.
+3. HP safety guard: when ranked actions are eligible, every one is unsafe,
+   HP is below max HP and at least one ranked action would become safe at max
+   HP, continue `Hyperbolic Regeneration Chamber` until an action becomes safe
+   or HP reaches max (even when HP is at or above `hpHighPercent`). If no
+   ranked action could be safe even at max HP, do not heal indefinitely;
+   proceed with city/recovery checks and fall back to the configured recovery
+   action when no safe action is available.
 4. Switch city when the configured city policy/thresholds choose another
    eligible city (the city decision returns early so the next tick evaluates
    actions against the new city).
