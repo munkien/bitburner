@@ -520,20 +520,29 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         };
       }
       case "donateToFaction": {
+        spendState.balance = liveWallet(ns, spendState.balance);
+        const liveBalance = spendState.balance;
         const spend = evaluateSpend({
           label: `donation to ${action.faction}`,
-          balance: spendState.balance,
+          balance: liveBalance,
           cost: action.amount,
           reserve: effectiveReserve(options.config),
         });
+        let donated = false;
         if (!spend.allowed) {
-          return {
-            result: result(action.type, false, spend.reason, spend.reason),
-            ledger: context.ledger,
-            events: [],
-          };
+          // A live balance below the donation amount would be refused by the
+          // game itself. Record the state-dependent refusal without risking a
+          // spend; any other local gate refusal (e.g. the reserve) returns now.
+          if (!(liveBalance < action.amount)) {
+            return {
+              result: result(action.type, false, spend.reason, spend.reason),
+              ledger: context.ledger,
+              events: [],
+            };
+          }
+        } else {
+          donated = ns.singularity.donateToFaction(action.faction, action.amount);
         }
-        const donated = ns.singularity.donateToFaction(action.faction, action.amount);
         const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
         if (!donated) {
           const snapshot = liveDonationSnapshot(
@@ -563,7 +572,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
             events: [],
           };
         }
-        spendState.balance = spend.balanceAfter;
+        spendState.balance = liveWallet(ns, spend.balanceAfter);
         const cleared = clearDonationRefusal(context.ledger, action.faction, node);
         let ledger = context.ledger;
         let clearWarning: string | undefined;

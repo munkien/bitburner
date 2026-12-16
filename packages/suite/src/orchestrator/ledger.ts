@@ -142,10 +142,34 @@ export function createLedger(runId: string, now: number): Ledger {
   };
 }
 
+const STOCKS_STATE_PATH = "/data/stocks.json";
+
+function stocksStateOwned(ns: LedgerIo): boolean {
+  try {
+    if (typeof ns.fileExists === "function") {
+      return ns.fileExists(STOCKS_STATE_PATH, "home");
+    }
+    return ns.read(STOCKS_STATE_PATH).trim() !== "";
+  } catch {
+    return false;
+  }
+}
+
+function withoutLegacyStocks(ledger: Ledger): Ledger {
+  if (!Object.hasOwn(ledger, "stocks")) {
+    return ledger;
+  }
+  const copy = { ...ledger } as Record<string, unknown>;
+  delete copy["stocks"];
+  return copy as unknown as Ledger;
+}
+
 /** Write the whole ledger. Returns false instead of throwing so callers can refuse the action. */
 export function persistLedger(ns: LedgerIo, ledger: Ledger): boolean {
   try {
-    ns.write(LEDGER_PATH, `${JSON.stringify(ledger, null, 2)}\n`, "w");
+    const candidate =
+      Object.hasOwn(ledger, "stocks") && stocksStateOwned(ns) ? withoutLegacyStocks(ledger) : ledger;
+    ns.write(LEDGER_PATH, `${JSON.stringify(candidate, null, 2)}\n`, "w");
     return true;
   } catch {
     return false;
@@ -179,6 +203,11 @@ export function loadLedger(ns: LedgerIo, options: LedgerLoadOptions): LedgerLoad
     parsed = undefined;
   }
   if (isLedger(parsed)) {
+    if (Object.hasOwn(parsed, "stocks") && stocksStateOwned(ns)) {
+      const cleaned = withoutLegacyStocks(parsed);
+      persistLedger(ns, cleaned);
+      return { ledger: cleaned, corrupt: false, warnings: [] };
+    }
     return { ledger: parsed, corrupt: false, warnings: [] };
   }
 

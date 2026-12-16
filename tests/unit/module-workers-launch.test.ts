@@ -14,7 +14,9 @@ import {
   ensureHacknetWorker,
   planHacknetLaunch,
 } from "../../packages/suite/src/hacknet/launch";
+import { HACKNET_PATH, STOCKS_PATH } from "../../packages/suite/src/module-status";
 import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop";
+import { STATUS_PATH } from "../../packages/suite/src/orchestrator/signal";
 import {
   STOCKS_WORKER_SCRIPT,
   ensureStocksWorker,
@@ -170,6 +172,45 @@ describe("orchestrator launch and supervisor restart", () => {
 
     expect(execsOf(fake, STOCKS_WORKER_SCRIPT)).toHaveLength(1);
     expect(execsOf(fake, HACKNET_WORKER_SCRIPT)).toHaveLength(1);
+  });
+
+  it("cold-disabled modules never merge stale module status slices", async () => {
+    const base = loadBn1Fixture("sf4");
+    const config: Config = {
+      ...base.config,
+      stocks: { ...base.config.stocks, enabled: false },
+      hacknet: { ...base.config.hacknet, enabled: false },
+    };
+    const { fake } = setup(config);
+    const staleStocks = JSON.stringify({
+      version: 1,
+      state: { tuning: {} },
+      status: { access: "4s", openPositions: 0, totalPnl: 0, halted: false },
+    });
+    const staleHacknet = JSON.stringify({
+      version: 1,
+      status: { mode: "nodes", count: 1, max: null },
+    });
+    fake.fs.seed(STOCKS_PATH, staleStocks);
+    fake.fs.seed(HACKNET_PATH, staleHacknet);
+
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "disabled-stale-slices",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      sleep: async (ms) => {
+        await fake.clock.advance(ms);
+      },
+    });
+
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
+    expect(status).not.toHaveProperty("stocks");
+    expect(status).not.toHaveProperty("hacknet");
+    // The orchestrator never rewrites module-owned files while filtering.
+    expect(fake.fs.read(STOCKS_PATH)).toBe(staleStocks);
+    expect(fake.fs.read(HACKNET_PATH)).toBe(staleHacknet);
   });
 
   it("supervisor kills both new workers on restart", () => {

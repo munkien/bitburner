@@ -32,7 +32,7 @@ No call outside this table may be added. The fake NS must implement exactly thes
 
 ## 4. Module Layout
 
-### 4.1 Hacknet — `packages/suite/src/hacknet/` (runs inside `main.ts`)
+### 4.1 Hacknet — `packages/suite/src/hacknet/` (historical pre-#16 layout; now runs in `hacknet/worker.ts`, see below)
 
 - `types.ts` — `HacknetObservation`, `HacknetCandidate`, `HacknetAction`, `HacknetDecision`, `HacknetPort` (the `ns.hacknet` subset above), `HacknetStatus`.
 - `observe.ts` — `observeHacknet(ns): HacknetObservation`: the only `ns.hacknet` reads. Returns `{ mode: "nodes"|"servers", count, max, nodes: NodeStats[], purchaseCost, upgradeCosts per node, hashes, hashCapacity, hashUpgradeLevels }`. Never throws: a thrown read yields `{ unavailable: reason }`.
@@ -41,7 +41,7 @@ No call outside this table may be added. The fake NS must implement exactly thes
 - `status.ts` — pure `hacknetStatusSummary(...)`, mirroring `stocks/status.ts`.
 - `index.ts` — exports.
 
-### 4.1 Worker extraction (#16)
+### 4.1a Worker extraction (#16)
 
 Hacknet now runs in `hacknet/worker.ts` (pushed entrypoint) rather than inside
 `orchestrator/worker.ts`. The worker owns `ns.hacknet.*` and writes the status
@@ -54,7 +54,7 @@ reads `savingFor` from `/data/status.json`, evaluates with a 1 s overflow
 window, and re-checks live money before every buy against `hacknet.reserve` and
 the cycle cap, so a concurrent phase purchase cannot breach either.
 
-Integration (mirrors stocks, `orchestrator/{observe,decide,act,loop}.ts`):
+Historical pre-#16 orchestrator wiring (superseded by § 4.1a):
 - `observe.ts` adds `observation.hacknet` when `config.hacknet.enabled`.
 - `decide.ts` adds `decision.hacknet` via a `withHacknet` wrapper after `withStocks`. Exceptions inside `decideHacknet` become a decision with zero actions and a `reason` (as stocks do at `decide.ts:560`).
 - `act.ts` executes hacknet **after** the phase actions (so an augmentation purchase in the same tick wins), calling `refreshSpendState` first.

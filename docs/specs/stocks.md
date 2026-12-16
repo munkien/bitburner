@@ -134,7 +134,8 @@ interface OpenOrder {
 }
 ```
 
-Integration (existing files, keep the observe → decide → act contract):
+Integration: the pre-#16 orchestrator wiring below is historical; § 4.0
+supersedes it with the dedicated worker and `/data/stocks.json` ownership.
 
 | File | Change |
 |---|---|
@@ -180,9 +181,11 @@ No stock threshold may be a literal in module code (C1 is enforced by
 `tests/unit/c1-suite-threshold-literals.test.ts`; the deletion/network scanner is
 `tests/unit/suite-safety-static.test.ts`).
 
-## 6. Ledger Schema
+## 6. Durable State Schema
 
-`ledger.stocks` (all optional, defaults derived):
+Persisted as `state` in `/data/stocks.json` (`{ version: 1, state, status? }`)
+since #16; the earlier `ledger.stocks` location is migration-only and is removed
+once the worker file exists. The state shape (all optional, defaults derived):
 
 ```ts
 interface StocksLedger {

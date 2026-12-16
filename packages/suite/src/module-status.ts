@@ -55,38 +55,50 @@ function parseStatusFile(
   return { status: parsed["status"] };
 }
 
+export interface ModuleStatusReadOptions {
+  /** When false, a stale stocks status slice is not read or merged. */
+  readonly stocks?: boolean;
+  /** When false, a stale hacknet status slice is not read or merged. */
+  readonly hacknet?: boolean;
+}
+
 /** Read the stocks and hacknet status slices; corrupt/missing files are omitted. */
-export function readModuleStatusSlices(ns: ReadableFs): ModuleStatusReadResult {
+export function readModuleStatusSlices(
+  ns: ReadableFs,
+  options: ModuleStatusReadOptions = {},
+): ModuleStatusReadResult {
   const slices: { stocks?: StocksStatus; hacknet?: HacknetStatusRecord } = {};
   const warnings: string[] = [];
-  try {
-    if (ns.fileExists(STOCKS_PATH, "home")) {
-      const parsed = parseStatusFile(ns.read(STOCKS_PATH), STOCKS_PATH);
-      if (parsed.warning !== undefined) {
-        warnings.push(`stocks: ${parsed.warning}`);
-      } else if (parsed.status !== undefined) {
-        slices.stocks = parsed.status as unknown as StocksStatus;
+  if (options.stocks !== false)
+    try {
+      if (ns.fileExists(STOCKS_PATH, "home")) {
+        const parsed = parseStatusFile(ns.read(STOCKS_PATH), STOCKS_PATH);
+        if (parsed.warning !== undefined) {
+          warnings.push(`stocks: ${parsed.warning}`);
+        } else if (parsed.status !== undefined) {
+          slices.stocks = parsed.status as unknown as StocksStatus;
+        }
       }
+    } catch (error) {
+      warnings.push(
+        `stocks: ${STOCKS_PATH} unreadable (${error instanceof Error ? error.message : String(error)}); status slice omitted`,
+      );
     }
-  } catch (error) {
-    warnings.push(
-      `stocks: ${STOCKS_PATH} unreadable (${error instanceof Error ? error.message : String(error)}); status slice omitted`,
-    );
-  }
-  try {
-    if (ns.fileExists(HACKNET_PATH, "home")) {
-      const parsed = parseStatusFile(ns.read(HACKNET_PATH), HACKNET_PATH);
-      if (parsed.warning !== undefined) {
-        warnings.push(`hacknet: ${parsed.warning}`);
-      } else if (parsed.status !== undefined) {
-        slices.hacknet = parsed.status as unknown as HacknetStatusRecord;
+  if (options.hacknet !== false)
+    try {
+      if (ns.fileExists(HACKNET_PATH, "home")) {
+        const parsed = parseStatusFile(ns.read(HACKNET_PATH), HACKNET_PATH);
+        if (parsed.warning !== undefined) {
+          warnings.push(`hacknet: ${parsed.warning}`);
+        } else if (parsed.status !== undefined) {
+          slices.hacknet = parsed.status as unknown as HacknetStatusRecord;
+        }
       }
+    } catch (error) {
+      warnings.push(
+        `hacknet: ${HACKNET_PATH} unreadable (${error instanceof Error ? error.message : String(error)}); status slice omitted`,
+      );
     }
-  } catch (error) {
-    warnings.push(
-      `hacknet: ${HACKNET_PATH} unreadable (${error instanceof Error ? error.message : String(error)}); status slice omitted`,
-    );
-  }
   return { slices, warnings };
 }
 
@@ -94,8 +106,9 @@ export function readModuleStatusSlices(ns: ReadableFs): ModuleStatusReadResult {
 export function mergeModuleStatus(
   ns: ReadableFs,
   status: Status,
+  options: ModuleStatusReadOptions = {},
 ): { status: Status; warnings: readonly string[] } {
-  const { slices, warnings } = readModuleStatusSlices(ns);
+  const { slices, warnings } = readModuleStatusSlices(ns, options);
   const unseen = warnings.filter((warning) => !status.warnings.includes(warning));
   const merged: Status = {
     ...status,

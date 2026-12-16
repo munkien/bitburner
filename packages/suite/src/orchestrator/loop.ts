@@ -69,6 +69,13 @@ export interface TickResult {
   readonly events: readonly OrchestratorEvent[];
 }
 
+function moduleSliceOptions(config: Config): {
+  readonly stocks: boolean;
+  readonly hacknet: boolean;
+} {
+  return { stocks: config.stocks.enabled, hacknet: config.hacknet.enabled };
+}
+
 function baseThresholds(config: Config): Readonly<Record<string, number | string | boolean>> {
   return {
     reserve: config.spending.reserve,
@@ -269,7 +276,11 @@ export async function runTick(context: TickContext): Promise<TickResult> {
           },
         }),
   };
-  const mergedStatus = mergeModuleStatus(context.ns, status).status;
+  const mergedStatus = mergeModuleStatus(
+    context.ns,
+    status,
+    moduleSliceOptions(context.config),
+  ).status;
   const written = writeStatus(context.ns, mergedStatus);
   const finalStatus = written
     ? mergedStatus
@@ -503,6 +514,7 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   let status = mergeModuleStatus(
     options.ns,
     initialStatus(options.config, runId, startedAt, loadWarnings),
+    moduleSliceOptions(options.config),
   ).status;
   writeStatus(options.ns, status);
   const recorder = options.recorder;
@@ -646,25 +658,33 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
       emit({ type: "exception", message, at });
       const crash = watchdog.recordCrash(at);
       if (crash.action === "restart") {
-        status = mergeModuleStatus(options.ns, {
-          ...status,
-          updatedAt: at,
-          runState: "running",
-          warnings: [...status.warnings, `watchdog: ${crash.reason}`],
-        }).status;
+        status = mergeModuleStatus(
+          options.ns,
+          {
+            ...status,
+            updatedAt: at,
+            runState: "running",
+            warnings: [...status.warnings, `watchdog: ${crash.reason}`],
+          },
+          moduleSliceOptions(options.config),
+        ).status;
         writeStatus(options.ns, status);
         emit({ type: "watchdogRestart", restarts: crash.restarts, at });
         await sleep(crash.delayMs);
         tick += 1;
         continue;
       }
-      status = mergeModuleStatus(options.ns, {
-        ...status,
-        updatedAt: at,
-        runState: "failed",
-        nextGoal: "stopped",
-        warnings: [...status.warnings, `watchdog: ${crash.reason}`],
-      }).status;
+      status = mergeModuleStatus(
+        options.ns,
+        {
+          ...status,
+          updatedAt: at,
+          runState: "failed",
+          nextGoal: "stopped",
+          warnings: [...status.warnings, `watchdog: ${crash.reason}`],
+        },
+        moduleSliceOptions(options.config),
+      ).status;
       writeStatus(options.ns, status);
       emit({ type: "watchdogStopped", crashes: crash.recentCrashes, at });
       options.ns.tprint(

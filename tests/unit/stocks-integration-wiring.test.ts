@@ -678,6 +678,44 @@ describe("stock worker wiring", () => {
     expect(execution.logs.some((line) => line.includes("stocks: tuning"))).toBe(false);
   });
 
+  it("migrates legacy ledger stocks once and then strips the legacy ledger block", async () => {
+    const fake = fakeFor("rally-one");
+    const config = stockConfig();
+    withConfigFile(fake, config);
+    const legacy = {
+      ...createLedger("legacy", 0),
+      stocks: {
+        shortsDisabled: { reason: "SF8 L2 required (legacy)", at: 5 },
+        tuning: {},
+      },
+    };
+    fake.fs.seed(LEDGER_PATH, JSON.stringify(legacy, null, 2));
+
+    await runStocksWorker(fake.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
+    expect(loadStocksFile(fake.ns).state.shortsDisabled).toEqual({
+      reason: "SF8 L2 required (legacy)",
+      at: 5,
+    });
+
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "after-migration",
+      now: () => 2_000,
+      maxTicks: 1,
+    });
+    const ledger = JSON.parse(fake.fs.read(LEDGER_PATH)) as Record<string, unknown>;
+    expect(ledger).not.toHaveProperty("stocks");
+
+    // Losing the worker file must not resurrect state from the old ledger copy.
+    fake.fs.forget("/data/stocks.json");
+    expect(loadStocksFile(fake.ns).state.shortsDisabled).toBeUndefined();
+  });
+
   it("normalizes a partial stock state instead of dereferencing undefined", () => {
     const partial = {
       shortsDisabled: { reason: "SF8 L2 required", at: 10 },

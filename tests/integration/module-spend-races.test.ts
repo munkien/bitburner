@@ -13,8 +13,10 @@ import type { Config } from "../../packages/suite/src/config/types.ts";
 import { decideHacknet } from "../../packages/suite/src/hacknet/strategy.ts";
 import { executeHacknet } from "../../packages/suite/src/hacknet/execute.ts";
 import { observeHacknet } from "../../packages/suite/src/hacknet/observe.ts";
+import type { HacknetPort } from "../../packages/suite/src/hacknet/types.ts";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act.ts";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger.ts";
+import type { NsPort } from "../../packages/suite/src/orchestrator/ns.ts";
 import { runStocksCycle } from "../../packages/suite/src/stocks/run.ts";
 import { executeStocks } from "../../packages/suite/src/stocks/execute.ts";
 import { decideStocks } from "../../packages/suite/src/stocks/strategy.ts";
@@ -176,6 +178,42 @@ describe("stock + hacknet + phase purchase spend races", () => {
     expect(afterPurchase).toBeGreaterThanOrEqual(RESERVE);
   });
 
+  it("orchestrator donation re-reads the live wallet and never breaches the reserve", async () => {
+    const fake = raceFake();
+    const base = config();
+    const reserve = 10_000_000;
+    const cfg: Config = {
+      ...base,
+      spending: { ...base.spending, reserve },
+      augmentations: { ...base.augmentations, keepReserve: 0 },
+    };
+    // Observation says $100m, but a concurrent spend left only $5m live.
+    fake.mutate.setMoney(5_000_000);
+    const context = phasePurchaseContext(100_000_000);
+    const donationDecision = {
+      ...context.decision,
+      phase: "rep" as const,
+      actions: [
+        {
+          type: "donateToFaction" as const,
+          faction: "NiteSec",
+          amount: 4_000_000,
+          targetRep: 1_000_000,
+          reason: "race donation",
+        },
+      ],
+    };
+    const result = await createActionExecutor(fake.ns, { config: cfg }).execute(donationDecision, {
+      observation: context.observation as never,
+      ledger: context.ledger,
+      now: 1_000,
+    });
+
+    expect(result.results[0]).toMatchObject({ action: "donateToFaction", ok: false });
+    expect(result.results[0]?.detail).toContain("below reserve");
+    expect(fake.peek.money()).toBe(5_000_000);
+  });
+
   it("orchestrator phase purchase re-reads the live wallet after a worker trade and refuses a reserve breach", async () => {
     const fake = raceFake();
     const cfg = config();
@@ -204,5 +242,70 @@ describe("stock + hacknet + phase purchase spend races", () => {
     expect(result.results[0]?.detail).toContain("below reserve");
     expect(fake.peek.money()).toBe(afterTrade);
     expect(fake.peek.money()).toBeGreaterThanOrEqual(RESERVE);
+  });
+
+  it("hacknet re-gates the cycle cap against live money between buys", () => {
+    const base = loadBn1Fixture("sf4");
+    const fake = createFakeNs({
+      fixture: {
+        ...base,
+        servers: [],
+        home: { ...base.home, neighbors: [] },
+        player: { ...base.player, money: 12_000_000 },
+      },
+      scriptRam: {},
+    });
+    const baseConfig = structuredClone(DEFAULTS);
+    const cfg: Config = {
+      ...baseConfig,
+      hacknet: { ...baseConfig.hacknet, maxBuysPerCycle: 1000 },
+    };
+    const observation = observeHacknet(fake.ns, cfg);
+    const decision = decideHacknet(observation, cfg, {
+      money: 12_000_000,
+      savingFor: null,
+    });
+    expect(decision.actions.length).toBeGreaterThan(1);
+
+    let injected = false;
+    const writeMethods = new Set([
+      "purchaseNode",
+      "upgradeLevel",
+      "upgradeRam",
+      "upgradeCore",
+      "upgradeCache",
+    ]);
+    const hacknetProxy = new Proxy(fake.ns.hacknet as unknown as HacknetPort, {
+      get(target, prop, receiver) {
+        const member: unknown = Reflect.get(target, prop, receiver);
+        if (typeof prop !== "string" || !writeMethods.has(prop) || typeof member !== "function") {
+          return member;
+        }
+        return (...args: unknown[]): unknown => {
+          const value = Reflect.apply(member as (...a: unknown[]) => unknown, target, args);
+          if (!injected) {
+            injected = true;
+            // A concurrent phase purchase lands after the first Hacknet buy.
+            fake.mutate.setMoney(fake.peek.money() - 1_000_000);
+          }
+          return value;
+        };
+      },
+    });
+    const ns = new Proxy(fake.ns as unknown as NsPort, {
+      get(target, prop, receiver) {
+        if (prop === "hacknet") {
+          return hacknetProxy;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    const execution = executeHacknet(decision, ns as never, cfg);
+    expect(execution.bought.length).toBeGreaterThan(0);
+    // After the concurrent $1m spend the effective cycle cap is
+    // 0.25 × ($11m − $10m) = $250k, not the initial 0.25 × ($12m − $10m) = $500k.
+    expect(execution.spent).toBeLessThanOrEqual(250_000);
+    expect(execution.stopReason).toMatch(/^cap: /);
   });
 });
