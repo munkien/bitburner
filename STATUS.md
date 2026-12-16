@@ -19,7 +19,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 ## What works today
 
 - **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers.
-- **Progression:** factions, reputation work and configurable donation, augmentation purchases with a minimum-install threshold, per-BitNode augmentation routing, prestige reset and durable ledger.
+- **Progression:** factions, reputation work and configurable donation, augmentation purchases with a minimum-install threshold, per-BitNode augmentation routing, prestige reset and durable ledger. State-dependent donation refusals retry after relevant favor/money/membership changes or the configured cooldown; permanent game-rule refusals stay disabled per BitNode.
 - **BitNode campaign core:** BN1-12 multiplier profiles, live `getBitNodeMultipliers()` reads when Source-File 5 is available, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
 - **Always-on modules:** Hacknet (hash upgrades plus overflow-only cash sales), coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills, and The Blade's Simulacrum coexistence).
@@ -40,4 +40,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 
 ## Last verified gates (2026-12-16)
 
-`typecheck 0` · `1605 tests passed` · `acceptance 78/78 passed`
+`typecheck 0` · `1613 tests passed` · `acceptance 78/78 passed`
