@@ -59,6 +59,22 @@ New: `packages/suite/src/stocks/`
 - `execute.ts` — `executeStocks(decision, ns, config, ledger): StockExecution`: the only stock writes; one-probe fallbacks for shorts/order book; C3 log line per order; ledger-before-trade persistence.
 - `index.ts` — public exports.
 
+### 4.0 Worker extraction (#16)
+
+Stocks now run in `stocks/worker.ts` (pushed entrypoint) rather than inside
+`orchestrator/worker.ts`. The worker owns `ns.stock.*` and the single-writer
+`/data/stocks.json` (`{ version: 1, state: StocksLedger, status?: StocksStatus }`);
+the orchestrator only launches it and merges its `status` block into
+`/data/status.json` without overwriting the module file. Launch requires the
+script on `home` with enough free home RAM; the supervisor kills and restarts
+it on bridge restarts. It re-reads `/data/config.json` every 1 s poll, acts at
+most once per `stocks.actEveryStockUpdates × msPerStockUpdate`, and writes the
+status slice every `stocks.statusEveryTicks` worker cycles. It reads
+`/data/status.json` (`savingFor`, `bitnodeComplete`) and holds new entries and
+access purchases while main is saving for an augmentation; exits still run.
+Every access purchase and entry re-checks live money, so a concurrent phase
+purchase cannot breach the shared reserve or a cap.
+
 ### 4.1 Pinned types
 
 ```ts

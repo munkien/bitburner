@@ -41,6 +41,19 @@ No call outside this table may be added. The fake NS must implement exactly thes
 - `status.ts` — pure `hacknetStatusSummary(...)`, mirroring `stocks/status.ts`.
 - `index.ts` — exports.
 
+### 4.1 Worker extraction (#16)
+
+Hacknet now runs in `hacknet/worker.ts` (pushed entrypoint) rather than inside
+`orchestrator/worker.ts`. The worker owns `ns.hacknet.*` and writes the status
+slice to the single-writer `/data/hacknet.json` (`{ version: 1, status?:
+HacknetStatusRecord }`); the orchestrator merges that slice into
+`/data/status.json` without overwriting the module file. It is launched by the
+orchestrator when enabled and home RAM allows, and the supervisor kills and
+restarts it on bridge restarts. Each 1 s cycle re-reads `/data/config.json`,
+reads `savingFor` from `/data/status.json`, evaluates with a 1 s overflow
+window, and re-checks live money before every buy against `hacknet.reserve` and
+the cycle cap, so a concurrent phase purchase cannot breach either.
+
 Integration (mirrors stocks, `orchestrator/{observe,decide,act,loop}.ts`):
 - `observe.ts` adds `observation.hacknet` when `config.hacknet.enabled`.
 - `decide.ts` adds `decision.hacknet` via a `withHacknet` wrapper after `withStocks`. Exceptions inside `decideHacknet` become a decision with zero actions and a `reason` (as stocks do at `decide.ts:560`).
