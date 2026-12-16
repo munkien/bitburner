@@ -350,6 +350,9 @@ export interface FixtureBladeburnerWorld {
   stamina?: number;
   maxStamina?: number;
   staminaBonus?: number;
+  hpCurrent?: number;
+  hpMax?: number;
+  randomEventCounter?: number;
   city?: string;
   currentAction?: { type: string; name: string } | null;
   teamSize?: number;

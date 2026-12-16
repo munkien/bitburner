@@ -8,6 +8,7 @@ export type {
   Batching,
   Bladeburner,
   Campaign,
+  BladeburnerCityPolicy,
   BladeburnerRecoveryAction,
   BladeburnerSkillName,
   BladeburnerActionType,

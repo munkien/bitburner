@@ -512,6 +512,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       getResetInfo: () => resetInfo(),
       mult: (name) => player.multipliers[name] ?? N.one,
       now: () => clock.now(),
+      getMoney: () => player.money,
+      loseMoney: (amount) => {
+        player.money -= amount;
+      },
     },
   );
   let hacknetMode: "nodes" | "servers" = "nodes";
@@ -999,6 +1003,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       mults: { ...player.multipliers },
       factions: sleeveWorld.memberFactions(),
       karma: sleeveWorld.karma(),
+      hp: bladeburnerWorld.getHp(),
     }),
     /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
     getResetInfo: () => resetInfo(),

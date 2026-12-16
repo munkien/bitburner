@@ -3,19 +3,26 @@ import {
   actionRankGain,
   actionTimeSeconds,
   calculateMaxStamina,
+  difficultyMultiplier,
+  diplomacyChaosReductionPercent,
   effectiveSkill,
   hasBladeburnerAccess,
+  hpDamageForRoll,
   intelligenceBonus,
+  maxActionHpLoss,
+  maxHpForDefense,
   skillMultipliers,
   skillUpgradeCost,
   staminaPenalty,
   successChance,
   successRange,
+  teamCasualtyBounds,
 } from "../../packages/suite/src/bladeburner/rules.ts";
 import {
   BLADEBURNER_BLACKOPS,
   BLADEBURNER_CONSTANTS,
   BLADEBURNER_CONTRACTS,
+  BLADEBURNER_OPERATIONS,
   type BladeburnerPlayerSkills,
 } from "../../packages/suite/src/bladeburner/types.ts";
 import type { ResetInfoView } from "../../packages/suite/src/orchestrator/ns.ts";
@@ -141,5 +148,27 @@ describe("Bladeburner rules", () => {
     expect(skillUpgradeCost("Blade's Intuition", 0, 1)).toBe(3);
     expect(skillUpgradeCost("Blade's Intuition", 0, 2)).toBe(8);
     expect(effectiveSkill(skills, skillMultipliers({ Reaper: 10 }), "strength")).toBeCloseTo(120, 12);
+  });
+
+  it("computes difficulty multiplier, HP damage bounds and max HP", () => {
+    const tracking = BLADEBURNER_CONTRACTS.Tracking!;
+    const raid = BLADEBURNER_OPERATIONS.Raid!;
+    // Pinned values from the v3.0.1 formulas.
+    expect(difficultyMultiplier("Contracts", tracking, 1)).toBeCloseTo(4.057176919946412, 12);
+    expect(maxActionHpLoss("Contracts", tracking, 1)).toBe(3);
+    expect(hpDamageForRoll("Contracts", tracking, 1, 0)).toBe(2);
+    expect(hpDamageForRoll("Contracts", tracking, 1, 1)).toBe(3);
+    expect(maxActionHpLoss("Operations", raid, 1)).toBe(426);
+    expect(maxActionHpLoss("Operations", raid, 2)).toBe(433);
+    expect(maxHpForDefense(100)).toBe(20);
+    expect(maxHpForDefense(150)).toBe(25);
+  });
+
+  it("computes team casualty bounds and Diplomacy chaos reduction", () => {
+    expect(teamCasualtyBounds(0, true, 0)).toBeNull();
+    expect(teamCasualtyBounds(4, true, 0)).toEqual({ min: 0, max: 2 });
+    expect(teamCasualtyBounds(4, false, 0)).toEqual({ min: 0, max: 4 });
+    expect(teamCasualtyBounds(1, true, 1)).toEqual({ min: 1, max: 1 });
+    expect(diplomacyChaosReductionPercent(100)).toBeCloseTo(1.3302687708123817, 12);
   });
 });

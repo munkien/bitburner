@@ -1,11 +1,13 @@
 /** The only reader of `ns.bladeburner` for the Bladeburner worker. Never throws. */
 import { hasBladeburnerAccess } from "./rules.ts";
-import type {
-  BladeburnerActionObservation,
-  BladeburnerActionType,
-  BladeburnerObservation,
-  BladeburnerSkillName,
-  BladeburnerWorkerPort,
+import {
+  BLADEBURNER_CITIES,
+  type BladeburnerActionObservation,
+  type BladeburnerActionType,
+  type BladeburnerCityObservation,
+  type BladeburnerObservation,
+  type BladeburnerSkillName,
+  type BladeburnerWorkerPort,
 } from "./types.ts";
 
 export function bladeburnerErrorText(error: unknown): string {
@@ -50,6 +52,7 @@ export function observeBladeburner(
   const contractNames = tryRead(() => ns.bladeburner.getContractNames());
   const operationNames = tryRead(() => ns.bladeburner.getOperationNames());
   const skillNames = tryRead(() => ns.bladeburner.getSkillNames());
+  const player = tryRead(() => ns.getPlayer());
   const firstFailure = [
     ["getRank", rank],
     ["getSkillPoints", skillPoints],
@@ -61,6 +64,7 @@ export function observeBladeburner(
     ["getContractNames", contractNames],
     ["getOperationNames", operationNames],
     ["getSkillNames", skillNames],
+    ["getPlayer", player],
   ].find(([, result]) => !(result as { ok: boolean }).ok) as
     | [string, { ok: false; error: string }]
     | undefined;
@@ -81,13 +85,63 @@ export function observeBladeburner(
     !nextBlackOp.ok ||
     !contractNames.ok ||
     !operationNames.ok ||
-    !skillNames.ok
+    !skillNames.ok ||
+    !player.ok
   ) {
     return { kind: "failed", at: now, reason: "bladeburner read failed" };
   }
   const [staminaValue, maxStamina] = stamina.value;
   if (!(maxStamina > 0)) {
     return { kind: "failed", at: now, reason: `invalid stamina ${staminaValue}/${maxStamina}` };
+  }
+  const playerView = player.value as
+    | { readonly hp?: { readonly current: number; readonly max: number } | null }
+    | null
+    | undefined;
+  const hp = playerView?.hp;
+  if (
+    hp === undefined ||
+    hp === null ||
+    !Number.isFinite(hp.current) ||
+    !Number.isFinite(hp.max) ||
+    !(hp.max > 0)
+  ) {
+    return { kind: "failed", at: now, reason: "player hp unavailable" };
+  }
+  const cities: BladeburnerCityObservation[] = [];
+  for (const cityName of BLADEBURNER_CITIES) {
+    const population = tryRead(() => ns.bladeburner.getCityEstimatedPopulation(cityName));
+    const communities = tryRead(() => ns.bladeburner.getCityCommunities(cityName));
+    const chaos = tryRead(() => ns.bladeburner.getCityChaos(cityName));
+    if (!population.ok || !communities.ok || !chaos.ok) {
+      const failure = !population.ok
+        ? ["getCityEstimatedPopulation", population.error]
+        : !communities.ok
+          ? ["getCityCommunities", communities.error]
+          : ["getCityChaos", (chaos as { ok: false; error: string }).error];
+      return {
+        kind: "failed",
+        at: now,
+        reason: `city read failed for ${cityName}: ${failure[0]} failed: ${failure[1]}`,
+      };
+    }
+    if (
+      !Number.isFinite(population.value) ||
+      !Number.isFinite(communities.value) ||
+      !Number.isFinite(chaos.value)
+    ) {
+      return {
+        kind: "failed",
+        at: now,
+        reason: `city read failed for ${cityName}: non-finite city data`,
+      };
+    }
+    cities.push({
+      name: cityName,
+      populationEstimate: population.value,
+      communities: communities.value,
+      chaos: chaos.value,
+    });
   }
 
   const actions: BladeburnerActionObservation[] = [];
@@ -215,9 +269,13 @@ export function observeBladeburner(
     rank: rank.value,
     skillPoints: skillPoints.value,
     city: city.value,
+    cities,
     stamina: staminaValue,
     maxStamina,
     staminaPercent: (staminaValue / maxStamina) * 100,
+    hpCurrent: hp.current,
+    hpMax: hp.max,
+    hpPercent: (hp.current / hp.max) * 100,
     currentAction: currentAction.value,
     teamSize: teamSize.value,
     nextBlackOp: nextBlackOp.value,

@@ -247,6 +247,15 @@
     "allowBlackOps": true,
     "autoLevel": true,
     "operationTeamSize": 1,
-    "upgradeSkills": true
+    "upgradeSkills": true,
+    "cityPolicy": "stay",
+    "minCityPopulation": 500000000,
+    "maxCityChaos": 100,
+    "minCityCommunities": 1,
+    "chaosReductionThreshold": 50,
+    "chaosReductionTarget": 25,
+    "hpLowPercent": 30,
+    "hpHighPercent": 70,
+    "hpSafetyPercent": 10
   }
 }

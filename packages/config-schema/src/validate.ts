@@ -90,6 +90,22 @@ function sleeveRelationErrors(config: Config): string[] {
   return errors;
 }
 
+function bladeburnerRelationErrors(config: Config): string[] {
+  const { bladeburner } = config;
+  const errors: string[] = [];
+  if (bladeburner.hpLowPercent > bladeburner.hpHighPercent) {
+    errors.push(
+      `bladeburner.hpLowPercent (${bladeburner.hpLowPercent}) must not exceed hpHighPercent (${bladeburner.hpHighPercent})`,
+    );
+  }
+  if (bladeburner.chaosReductionTarget > bladeburner.chaosReductionThreshold) {
+    errors.push(
+      `bladeburner.chaosReductionTarget (${bladeburner.chaosReductionTarget}) must not exceed chaosReductionThreshold (${bladeburner.chaosReductionThreshold})`,
+    );
+  }
+  return errors;
+}
+
 /** Validate an unknown value as a suite config; throws ConfigError if invalid. */
 export function validateConfig(input: unknown): Config {
   if (!compiled(input)) {
@@ -97,7 +113,11 @@ export function validateConfig(input: unknown): Config {
     throw new ConfigError(`Invalid suite config: ${message}`, compiled.errors);
   }
   const config = input as Config;
-  const relationErrors = [...stockRelationErrors(config), ...sleeveRelationErrors(config)];
+  const relationErrors = [
+    ...stockRelationErrors(config),
+    ...sleeveRelationErrors(config),
+    ...bladeburnerRelationErrors(config),
+  ];
   if (relationErrors.length > 0) {
     throw new ConfigError(`Invalid suite config: ${relationErrors.join("; ")}`, relationErrors);
   }
