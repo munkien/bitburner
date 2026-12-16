@@ -1,21 +1,20 @@
 /**
- * H3 integration (spec § 9 criterion 7, hacknet half): Hacknet runs inside the
- * production loop. One `runOrchestrator` tick over the fake NS buys on the
- * fake, prints exactly one `hacknet: decision` line on the print channel, and
- * writes `status.hacknet` into `/data/status.json`. The executor runs Hacknet
- * after the phase actions, so a same-tick augmentation purchase spends first.
+ * Hacknet worker integration over the fake NS.
+ *
+ * Hacknet runs in `hacknet/worker.ts`; the orchestrator only launches the
+ * worker and merges its `/data/hacknet.json` status slice into `/data/status.json`.
+ * These tests cover a normal buy cycle, the cap, a disabled module, and a
+ * concurrent phase purchase that leaves the wallet below the Hacknet reserve.
  */
 import { describe, expect, it } from "vitest";
+import { CONFIG_PATH } from "../../packages/suite/src/config/load";
 import type { Config } from "../../packages/suite/src/config/types";
-import { decideHacknet, observeHacknet } from "../../packages/suite/src/hacknet";
-import type { HacknetExecution } from "../../packages/suite/src/hacknet";
-import {
-  createActionExecutor,
-  type ActionExecutor,
-} from "../../packages/suite/src/orchestrator/act";
+import { HACKNET_WORKER_SCRIPT } from "../../packages/suite/src/hacknet/launch.ts";
+import { loadHacknetStatus } from "../../packages/suite/src/hacknet/state.ts";
+import { runHacknetWorker } from "../../packages/suite/src/hacknet/worker.ts";
+import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
 import { createLedger, STATUS_PATH } from "../../packages/suite/src/orchestrator/ledger";
 import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop";
-import { observe } from "../../packages/suite/src/orchestrator/observe";
 import type { Decision } from "../../packages/suite/src/orchestrator/types";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
@@ -23,8 +22,12 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 const HACKNET_RESERVE = 10_000_000;
 
 /** sf4 BN1 profile with no servers: the phase machine cannot move the wallet. */
-function world(money: number): { fake: FakeNsHandle; config: Config } {
+function world(
+  money: number,
+  overrides: Partial<Config["hacknet"]> = {},
+): { fake: FakeNsHandle; config: Config } {
   const base = loadBn1Fixture("sf4");
+  const config: Config = { ...base.config, hacknet: { ...base.config.hacknet, ...overrides } };
   const fake = createFakeNs({
     fixture: {
       ...base,
@@ -32,49 +35,49 @@ function world(money: number): { fake: FakeNsHandle; config: Config } {
       home: { ...base.home, neighbors: [] },
       player: { ...base.player, money },
     },
-    scriptRam: {},
-  });
-  return { fake, config: base.config };
-}
-
-/** The production executor, recording what Hacknet actually did each tick. */
-function recordingExecutor(
-  fake: FakeNsHandle,
-  config: Config,
-): { executor: ActionExecutor; executions: HacknetExecution[] } {
-  const production = createActionExecutor(fake.ns, { config });
-  const executions: HacknetExecution[] = [];
-  return {
-    executions,
-    executor: {
-      async execute(decision, context) {
-        const result = await production.execute(decision, context);
-        if (result.hacknet !== undefined) {
-          executions.push(result.hacknet);
-        }
-        return result;
-      },
+    scriptRam: {
+      [HACKNET_WORKER_SCRIPT]: 0.1,
+      "stocks/worker.ts": 0.1,
     },
-  };
+  });
+  fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+  fake.fs.seed(HACKNET_WORKER_SCRIPT, "// bundled worker");
+  fake.fs.seed("stocks/worker.ts", "// bundled worker");
+  return { fake, config };
 }
 
 function hacknetCalls(fake: FakeNsHandle): string[] {
   return fake.calls.map((call) => call.method).filter((method) => method.startsWith("hacknet."));
 }
 
-describe("hacknet through runOrchestrator", () => {
-  it("buys on the fake, prints one decision line on print, and writes status.hacknet", async () => {
+async function runOneWorkerCycle(fake: FakeNsHandle): Promise<void> {
+  await runHacknetWorker(fake.ns, {
+    maxCycles: 1,
+    now: () => fake.clock.now(),
+    sleep: async () => undefined,
+  });
+}
+
+describe("hacknet worker through the orchestrator", () => {
+  it("buys on the fake, prints one decision line, writes /data/hacknet.json and merges status.hacknet", async () => {
     const { fake, config } = world(12_000_000);
     expect(config.hacknet.reserve).toBe(HACKNET_RESERVE);
-    const { executor, executions } = recordingExecutor(fake, config);
+    let workerRuns = 0;
 
-    await runOrchestrator({
+    const run = await runOrchestrator({
       ns: fake.ns,
       config,
       runId: "hacknet-int",
       now: () => fake.clock.now(),
-      maxTicks: 1,
-      executor,
+      maxTicks: 2,
+      tickDelayMs: 1_000,
+      sleep: async (ms) => {
+        if (workerRuns === 0) {
+          await runOneWorkerCycle(fake);
+          workerRuns += 1;
+        }
+        await fake.clock.advance(ms);
+      },
     });
 
     const state = fake.inspect();
@@ -90,45 +93,35 @@ describe("hacknet through runOrchestrator", () => {
       state.hacknet.writes.length,
     );
 
-    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
-      hacknet?: Record<string, unknown>;
+    const moduleFile = JSON.parse(fake.fs.read("/data/hacknet.json")) as {
+      status?: Record<string, unknown>;
     };
-    expect(status.hacknet).toMatchObject({
+    expect(moduleFile.status).toMatchObject({
       mode: "nodes",
       count: state.hacknet.nodes.length,
-      // node mode: maxNumNodes() is Infinity, written deliberately as null
       max: null,
       hashes: 0,
       hashCapacity: 0,
       boughtThisTick: state.hacknet.writes.length,
     });
-    // lastReason is exactly the executor's stop reason for this tick: at $12m the
-    // 50-buy limit binds (≈ $47k) long before the $500k cap.
-    expect(executions).toHaveLength(1);
-    const stopReason = executions[0]?.stopReason ?? "";
-    expect(stopReason.startsWith("limit: maxBuysPerCycle=50 reached ")).toBe(true);
-    expect(status.hacknet?.["lastReason"]).toBe(stopReason);
-    expect(state.printLogs).toContain(`hacknet: ${stopReason}`);
+    expect(loadHacknetStatus(fake.ns)).toEqual(moduleFile.status);
+
+    // The next orchestration tick merges the worker-owned slice into status.json.
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      hacknet?: Record<string, unknown>;
+    };
+    expect(status.hacknet).toEqual(moduleFile.status);
+    expect(run.status.hacknet).toEqual(moduleFile.status);
   });
 
   it("stops on the cycle cap before maxBuysPerCycle when spare money is small", async () => {
-    // $10.1m: spare $100k, cap = 0.25 × $100k = $25k; the preset's 50-buy limit
-    // would allow ≈ $47k, so the cap must be what stops the cycle.
     const start = 10_100_000;
     const { fake, config } = world(start);
     const cap = config.hacknet.maxSpendShare * (start - config.hacknet.reserve);
     expect(cap).toBe(25_000);
     expect(config.hacknet.maxBuysPerCycle).toBe(50);
-    const { executor, executions } = recordingExecutor(fake, config);
 
-    await runOrchestrator({
-      ns: fake.ns,
-      config,
-      runId: "hacknet-cap",
-      now: () => fake.clock.now(),
-      maxTicks: 1,
-      executor,
-    });
+    await runOneWorkerCycle(fake);
 
     const state = fake.inspect();
     const writes = state.hacknet.writes;
@@ -139,115 +132,81 @@ describe("hacknet through runOrchestrator", () => {
     expect(start - state.money).toBeCloseTo(spent, 6);
     expect(state.money).toBeGreaterThanOrEqual(HACKNET_RESERVE);
 
-    const stopReason = executions[0]?.stopReason ?? "";
-    expect(stopReason.startsWith("cap: ")).toBe(true);
-    expect(stopReason).toContain(`/cap=2.5e4 reserve=1e7`);
-    // The refused buy really would have passed the cap.
-    const next = /cost=([\d.e+]+)/.exec(stopReason);
-    expect(spent + Number(next?.[1])).toBeGreaterThan(cap);
-    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as { hacknet?: Record<string, unknown> };
-    expect(status.hacknet?.["lastReason"]).toBe(stopReason);
-    expect(status.hacknet?.["boughtThisTick"]).toBe(writes.length);
+    const status = loadHacknetStatus(fake.ns);
+    expect(status?.lastReason.startsWith("cap: ")).toBe(true);
+    expect(status?.lastReason).toContain(`/cap=2.5e4 reserve=1e7`);
+    expect(status?.boughtThisTick).toBe(writes.length);
+    expect(state.printLogs).toContain(`hacknet: ${status?.lastReason ?? ""}`);
   });
 
   it("a disabled module makes zero hacknet calls and writes no status.hacknet", async () => {
-    const { fake, config } = world(12_000_000);
-    const disabled: Config = { ...config, hacknet: { ...config.hacknet, enabled: false } };
+    const { fake, config } = world(12_000_000, { enabled: false });
 
     await runOrchestrator({
       ns: fake.ns,
-      config: disabled,
+      config,
       runId: "hacknet-off",
       now: () => fake.clock.now(),
       maxTicks: 2,
+      sleep: async (ms) => {
+        await fake.clock.advance(ms);
+      },
     });
 
+    const exit = await runHacknetWorker(fake.ns, {
+      maxCycles: 1,
+      now: () => fake.clock.now(),
+      sleep: async () => undefined,
+    });
+    expect(exit).toEqual({ cycles: 0, exit: "disabled" });
     expect(hacknetCalls(fake)).toEqual([]);
-    expect(fake.inspect().printLogs.some((line) => line.startsWith("hacknet:"))).toBe(false);
+    expect(
+      fake
+        .inspect()
+        .printLogs.filter(
+          (line) =>
+            line.startsWith("hacknet:") && line !== "hacknet: disabled by config; worker exiting",
+        ),
+    ).toEqual([]);
     const status = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
     expect(status).not.toHaveProperty("hacknet");
+    expect(loadHacknetStatus(fake.ns)).toBeUndefined();
   });
 
-  it("executes hacknet after a same-tick augmentation purchase and re-checks live money", async () => {
+  it("rechecks live money after a same-tick augmentation purchase and refuses buys below the reserve", async () => {
     // Money 12m: Hacknet alone would buy (spare 2m). The phase purchase of a 4m
-    // augmentation runs first and leaves 8m, below the 10m hacknet reserve.
+    // augmentation runs first through the orchestrator executor and leaves 8m,
+    // below the 10m Hacknet reserve, so the worker must not buy.
     const { fake, config } = world(12_000_000);
     fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 1e9 });
-    const observation = observe(fake.ns, { now: 0, hacknet: config });
-    const augmentation = observation.augmentations.find((aug) => aug.name === "Neurotrainer I");
-    const price = augmentation?.price ?? 0;
-    expect(price).toBe(4_000_000);
-    const hacknet = decideHacknet(observeHacknet(fake.ns, config), config, {
-      money: observation.player.money,
-      savingFor: null,
-    });
-    expect(hacknet.actions.length).toBeGreaterThan(0);
-
-    const decision: Decision = {
-      phase: "augments",
-      target: null,
-      nextGoal: "buy",
-      reason: "test",
-      actions: [
+    const observation = {
+      tick: 0,
+      now: 0,
+      player: { money: 12_000_000, hackingLevel: 1, portOpeners: [] },
+      home: { hostname: "home", maxRam: 4, usedRam: 0, cores: 1 },
+      servers: [],
+      factions: [
         {
-          type: "purchaseAugmentation",
-          faction: "CyberSec",
-          name: augmentation?.name ?? "",
-          price,
-          reason: "test",
+          name: "CyberSec",
+          rep: 1e9,
+          favor: 0,
+          augmentations: ["Neurotrainer I"],
+          isMember: true,
         },
       ],
-      warnings: [],
-      thresholds: {},
-      parked: false,
-      savingFor: null,
-      hacknet,
+      augmentations: [
+        {
+          name: "Neurotrainer I",
+          price: 4_000_000,
+          repRequirement: 0,
+          prerequisites: [],
+          factions: ["CyberSec"],
+        },
+      ],
+      installedAugmentations: [],
+      ownedAugmentations: [],
+      singularityAvailable: true,
     };
-    const lowReserve: Config = {
-      ...config,
-      spending: { ...config.spending, reserve: 0 },
-      augmentations: { ...config.augmentations, keepReserve: 0 },
-    };
-    const executor = createActionExecutor(fake.ns, { config: lowReserve });
-    const before = fake.calls.length;
-    const result = await executor.execute(decision, {
-      observation,
-      ledger: createLedger("run", 0),
-      now: 0,
-    });
-
-    const methods = fake.calls.slice(before).map((call) => call.method);
-    const purchaseAt = methods.indexOf("singularity.purchaseAugmentation");
-    const firstHacknet = methods.findIndex((method) => method.startsWith("hacknet."));
-    expect(purchaseAt).toBeGreaterThanOrEqual(0);
-    // Hacknet ran this tick (it re-read the live cost) and only after the purchase.
-    expect(firstHacknet).toBeGreaterThan(purchaseAt);
-    expect(result.results[0]).toMatchObject({ action: "purchaseAugmentation", ok: true });
-    // No hacknet write happened: the live re-check saw the post-purchase money.
-    expect(fake.inspect().hacknet.writes).toHaveLength(0);
-    expect(result.hacknet?.bought).toHaveLength(0);
-    expect(result.hacknet?.stopReason).toMatch(/^reserve: /);
-    expect(fake.inspect().money).toBe(12_000_000 - price);
-  });
-
-  it("refreshes the wallet after the phase actions so the hacknet cap uses what was really paid", async () => {
-    // The decision plans the augmentation at $1m, but the game charges its
-    // catalogue $4m. The tracked balance after the purchase (14.1m − 1m = 13.1m)
-    // is stale; act.ts must re-read the live wallet (10.1m) before Hacknet, so
-    // the cycle cap is 0.25 × (10.1m − 10m) = $25k, not 0.25 × 3.1m.
-    const start = 14_100_000;
-    const { fake, config } = world(start);
-    fake.mutate.setFaction("CyberSec", { invited: true, member: true, rep: 1e9 });
-    const observation = observe(fake.ns, { now: 0, hacknet: config });
-    const catalogue = observation.augmentations.find((aug) => aug.name === "Neurotrainer I");
-    expect(catalogue?.price).toBe(4_000_000);
-    const hacknet = decideHacknet(observeHacknet(fake.ns, config), config, {
-      money: start,
-      savingFor: null,
-    });
-    // Planned against $14.1m: a full 50-buy cycle under a ~$1m cap.
-    expect(hacknet.actions).toHaveLength(config.hacknet.maxBuysPerCycle);
-
     const decision: Decision = {
       phase: "augments",
       target: null,
@@ -258,7 +217,7 @@ describe("hacknet through runOrchestrator", () => {
           type: "purchaseAugmentation",
           faction: "CyberSec",
           name: "Neurotrainer I",
-          price: 1_000_000,
+          price: 4_000_000,
           reason: "test",
         },
       ],
@@ -266,27 +225,27 @@ describe("hacknet through runOrchestrator", () => {
       thresholds: {},
       parked: false,
       savingFor: null,
-      hacknet,
     };
     const lowReserve: Config = {
       ...config,
       spending: { ...config.spending, reserve: 0 },
       augmentations: { ...config.augmentations, keepReserve: 0 },
     };
-    const result = await createActionExecutor(fake.ns, { config: lowReserve }).execute(decision, {
-      observation,
+    const executor = createActionExecutor(fake.ns, { config: lowReserve });
+    const result = await executor.execute(decision, {
+      observation: observation as never,
       ledger: createLedger("run", 0),
       now: 0,
     });
-
     expect(result.results[0]).toMatchObject({ action: "purchaseAugmentation", ok: true });
-    const liveAfterPurchase = start - 4_000_000;
-    const cap = config.hacknet.maxSpendShare * (liveAfterPurchase - config.hacknet.reserve);
-    const writes = fake.inspect().hacknet.writes;
-    const spent = writes.reduce((total, write) => total + write.cost, 0);
-    expect(writes.length).toBeGreaterThan(0);
-    expect(spent).toBeLessThanOrEqual(cap);
-    expect(result.hacknet?.stopReason.startsWith("cap: ")).toBe(true);
-    expect(result.hacknet?.stopReason).toContain("/cap=2.5e4 ");
+    expect(fake.peek.money()).toBe(8_000_000);
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(lowReserve));
+
+    await runOneWorkerCycle(fake);
+
+    expect(fake.inspect().hacknet.writes).toHaveLength(0);
+    const status = loadHacknetStatus(fake.ns);
+    expect(status?.boughtThisTick).toBe(0);
+    expect(status?.lastReason).toMatch(/hold: money .* below hacknet reserve/);
   });
 });

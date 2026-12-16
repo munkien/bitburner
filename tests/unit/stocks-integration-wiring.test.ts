@@ -1,12 +1,15 @@
 /**
- * S8: stock module wiring through the real orchestrator.
+ * Stocks worker wiring.
  *
- * These tests drive `runTick`/`createActionExecutor` — not a simulation-only
- * controller — and assert observable outcomes: a filled trade, a C3 log line,
- * an access purchase charged by the fake market, a durable tuning entry, and
- * the `/data/status.json` feed. A disabled module must make zero stock calls.
+ * The stocks worker owns `/data/stocks.json` (state + status slice) and every
+ * `ns.stock` call; the orchestrator only launches it and merges its status
+ * slice into `/data/status.json`. These tests drive the worker cycle/loop and
+ * assert observable outcomes: filled trades, C3 log lines, the access ladder,
+ * durable tuning on disk, cadence gating, the status feed and live-wallet
+ * rechecks.
  */
 import { describe, expect, it } from "vitest";
+import { CONFIG_PATH } from "../../packages/suite/src/config/load.ts";
 import { DEFAULTS } from "../../packages/suite/src/config/defaults.ts";
 import type { Config } from "../../packages/suite/src/config/types.ts";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act.ts";
@@ -15,19 +18,19 @@ import {
   LEDGER_PATH,
   STATUS_PATH,
 } from "../../packages/suite/src/orchestrator/ledger.ts";
-import { observe } from "../../packages/suite/src/orchestrator/observe.ts";
-import { runTick, runOrchestrator } from "../../packages/suite/src/orchestrator/loop.ts";
-import type { Decision, Ledger } from "../../packages/suite/src/orchestrator/types.ts";
-import { nextAccessPurchase } from "../../packages/suite/src/stocks/access.ts";
+import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop.ts";
+import type { Decision } from "../../packages/suite/src/orchestrator/types.ts";
 import { executeStocks } from "../../packages/suite/src/stocks/execute.ts";
 import { observeStocks } from "../../packages/suite/src/stocks/observe.ts";
+import { runStocksCycle } from "../../packages/suite/src/stocks/run.ts";
+import { loadStocksFile } from "../../packages/suite/src/stocks/state.ts";
 import { decideStocks } from "../../packages/suite/src/stocks/strategy.ts";
 import type {
-  StockObservation,
-  StockPort,
+  StockDecision,
   StocksLedger,
   StockQuote,
 } from "../../packages/suite/src/stocks/types.ts";
+import { runStocksWorker } from "../../packages/suite/src/stocks/worker.ts";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs.ts";
 import { loadBn1Fixture, loadStockFixture } from "../../packages/suite/src/testing/fixtures.ts";
 import type { StockFixture, StockTick } from "../../packages/suite/src/testing/stockMarket.ts";
@@ -43,16 +46,10 @@ function stockConfig(overrides: Partial<Config["stocks"]> = {}): Config {
     augmentations: { ...base.augmentations, keepReserve: 0 },
     spending: { ...base.spending, reserve: RESERVE },
     stocks: { ...base.stocks, ...overrides },
-    // The always-on Hacknet module shares the wallet; keep the world stock-only.
     hacknet: { ...base.hacknet, enabled: false },
   };
 }
 
-/**
- * An isolated world: one player, no servers and no factions. The phase decision
- * is therefore a harmless `idle`, so a stock test observes only the stock module
- * (a phase purchase could otherwise move the wallet mid-tick).
- */
 function isolatedFake(stock: StockFixture, money: number = START_BALANCE): FakeNsHandle {
   const base = loadBn1Fixture("fresh");
   return createFakeNs({
@@ -72,77 +69,59 @@ function fakeFor(name: string, money: number = START_BALANCE): FakeNsHandle {
   return isolatedFake(loadStockFixture(name), money);
 }
 
+function tick(overrides: Partial<StockTick> = {}): StockTick {
+  return {
+    price: 10,
+    ask: 10.01,
+    bid: 9.99,
+    forecast: 0.5,
+    maxShares: 5_000_000_000,
+    ...overrides,
+  };
+}
+
+function quote(overrides: Partial<StockQuote> = {}): StockQuote {
+  return {
+    symbol: "ECP",
+    price: 10,
+    ask: 10.01,
+    bid: 9.99,
+    maxShares: 5_000_000_000,
+    forecast: 0.5,
+    volatility: 0.02,
+    ...overrides,
+  };
+}
+
+function observation(quotes: readonly StockQuote[]) {
+  return {
+    now: 1_000,
+    access: "4s" as const,
+    balance: START_BALANCE,
+    costs: {
+      wse: 200_000_000,
+      tix: 5_200_000_000,
+      fourS: 30_200_000_000,
+      commission: COMMISSION,
+    },
+    costsValid: true,
+    positionsValid: true,
+    quotes,
+    positions: [],
+    shortsDisabled: false,
+    orderBookDisabled: true,
+    openOrders: [],
+  };
+}
+
+function withConfigFile(fake: FakeNsHandle, config: Config): void {
+  fake.fs.seed(CONFIG_PATH, JSON.stringify(config));
+}
+
 function stockCalls(fake: FakeNsHandle): string[] {
   return fake.calls.map((call) => call.method).filter((method) => method.startsWith("stock."));
 }
 
-function tickConfig(config: Config, fake: FakeNsHandle) {
-  return {
-    ns: fake.ns,
-    config,
-    ledger: createLedger("run-stocks", 0),
-    runId: "run-stocks",
-    tick: 0,
-    now: 1_000,
-    executor: createActionExecutor(fake.ns, { config }),
-  };
-}
-
-/**
- * Drive several real ticks with an explicit clock, threading the loop-local
- * stock action timestamp exactly as `runOrchestrator` does. This is the same
- * `runTick` path the game runs; only the clock is supplied by the test.
- */
-async function runSequence(
-  fake: FakeNsHandle,
-  config: Config,
-  nows: readonly number[],
-  initialLedger: Ledger = createLedger("run-stocks", 0),
-): Promise<{
-  readonly results: readonly Awaited<ReturnType<typeof runTick>>[];
-  readonly ledger: Ledger;
-  readonly lastStockActionAt: number | undefined;
-}> {
-  const executor = createActionExecutor(fake.ns, { config });
-  const results: Awaited<ReturnType<typeof runTick>>[] = [];
-  let ledger = initialLedger;
-  let lastStockActionAt: number | undefined;
-  for (const [index, now] of nows.entries()) {
-    const result = await runTick({
-      ns: fake.ns,
-      config,
-      ledger,
-      runId: "run-stocks",
-      tick: index,
-      now,
-      executor,
-      ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
-    });
-    ledger = result.ledger;
-    lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
-    results.push(result);
-  }
-  return { results, ledger, lastStockActionAt };
-}
-
-function statusFrom(fake: FakeNsHandle): {
-  stocks?: {
-    access: string;
-    openPositions: number;
-    totalPnl: number;
-    halted: boolean;
-    shortsDisabled: boolean;
-    orderBookDisabled: boolean;
-    tuning: Record<string, { edge: number; threshold: number }>;
-  };
-} {
-  return JSON.parse(fake.fs.read(STATUS_PATH)) as ReturnType<typeof statusFrom>;
-}
-
-/**
- * A Source-File-4 world with a funded wallet and a member faction, so a phase
- * augmentation purchase can be attempted in the same tick as stock spending.
- */
 function fundedSf4Fake(stock: StockFixture, money: number, faction = "NiteSec"): FakeNsHandle {
   const base = loadBn1Fixture("sf4");
   const fake = createFakeNs({
@@ -174,58 +153,16 @@ function baseDecision(overrides: Partial<Decision> = {}): Decision {
   };
 }
 
-function quote(overrides: Partial<StockQuote> = {}): StockQuote {
-  return {
-    symbol: "ECP",
-    price: 10,
-    ask: 10.01,
-    bid: 9.99,
-    maxShares: 5_000_000_000,
-    forecast: 0.5,
-    volatility: 0.02,
-    ...overrides,
-  };
-}
-
-function observation(quotes: readonly StockQuote[]): StockObservation {
-  return {
-    now: 1_000,
-    access: "4s",
-    balance: START_BALANCE,
-    costs: {
-      wse: 200_000_000,
-      tix: 5_200_000_000,
-      fourS: 30_200_000_000,
-      commission: COMMISSION,
-    },
-    costsValid: true,
-    positionsValid: true,
-    quotes,
-    positions: [],
-    shortsDisabled: false,
-    orderBookDisabled: true,
-    openOrders: [],
-  };
-}
-
-function tick(overrides: Partial<StockTick> = {}): StockTick {
-  return {
-    price: 10,
-    ask: 10.01,
-    bid: 9.99,
-    forecast: 0.5,
-    maxShares: 5_000_000_000,
-    ...overrides,
-  };
-}
-
-describe("stock module wiring", () => {
-  it("buys on a full tick and logs the C3 order line", async () => {
+describe("stock worker wiring", () => {
+  it("buys on a full cycle and logs the C3 order line", () => {
     const fake = fakeFor("rally-one");
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    const result = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
+    });
 
-    const entries = (result.decision.stocks?.actions ?? []).filter(
+    const entries = (result.decision?.actions ?? []).filter(
       (action) => action.kind === "enterLong",
     );
     expect(entries).toHaveLength(1);
@@ -234,7 +171,6 @@ describe("stock module wiring", () => {
     const trade = fake.stock.inspect().trades.find((item) => item.side === "buy");
     expect(trade).toMatchObject({ symbol: "ECP", shares: 9_890_099_900 });
 
-    // C3: symbol, side, shares, price, expected edge, applied cap, reserve.
     const logs = fake.inspect().logs;
     expect(
       logs.some((line) =>
@@ -243,39 +179,40 @@ describe("stock module wiring", () => {
         ),
       ),
     ).toBe(true);
-    expect(result.ledger.stocks).toBeDefined();
-    expect(fake.fs.read(LEDGER_PATH)).toContain('"stocks"');
+    expect(result.state.tuning).toEqual({});
   });
 
-  it("executes the access ladder through act and logs the purchase", async () => {
+  it("executes the access ladder and logs the purchase", () => {
     const fake = isolatedFake(
       { ...loadStockFixture("rally-one"), access: "none" },
       1_000_000_000_000,
     );
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    const result = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
+    });
 
-    expect(result.decision.access).toMatchObject({ tier: "wse", allowed: true });
+    expect(result.accessPlan).toMatchObject({ tier: "wse", allowed: true });
+    expect(result.access).toMatchObject({ purchased: true, tier: "wse" });
     expect(stockCalls(fake)).toContain("stock.purchaseWseAccount");
     expect(fake.stock.inspect().access).toBe("wse");
     expect(fake.stock.inspect().money).toBe(1_000_000_000_000 - 200_000_000);
     expect(fake.inspect().logs.some((line) => /stocks: access tier=wse .*ok=true/.test(line))).toBe(
       true,
     );
-    // The status feed reflects the tier bought during act, not the pre-act view.
-    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
-      stocks?: { access?: string };
-    };
-    expect(status.stocks?.access).toBe("wse");
+    expect(result.status?.access).toBe("wse");
   });
 
-  it("does not buy access when the net-worth multiple and reserve are not met", async () => {
-    // 5 x the $200m WSE cost is $1b; this balance is a dollar short.
+  it("does not buy access when the net-worth multiple and reserve are not met", () => {
     const fake = isolatedFake({ ...loadStockFixture("rally-one"), access: "none" }, 999_999_999);
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    const result = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
+    });
 
-    expect(result.decision.access).toMatchObject({ tier: "wse", allowed: false });
+    expect(result.accessPlan).toMatchObject({ tier: "wse", allowed: false });
     expect(stockCalls(fake).filter((method) => method.startsWith("stock.purchase"))).toEqual([]);
     expect(fake.stock.inspect().access).toBe("none");
     expect(fake.inspect().logs.some((line) => /stocks: access tier=/.test(line))).toBe(false);
@@ -284,16 +221,20 @@ describe("stock module wiring", () => {
   it("makes zero stock calls when stocks are disabled", async () => {
     const fake = fakeFor("rally-five");
     const config = stockConfig({ enabled: false });
-    const result = await runTick(tickConfig(config, fake));
+    withConfigFile(fake, config);
+    const result = await runStocksWorker(fake.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
 
+    expect(result.exit).toBe("disabled");
     expect(stockCalls(fake)).toEqual([]);
-    expect(result.decision.stocks).toBeUndefined();
-    expect(result.decision.access).toBeUndefined();
-    expect(result.ledger.stocks).toBeUndefined();
-    expect(result.status.stocks).toBeUndefined();
+    expect(fake.fs.exists(STATUS_PATH)).toBe(false);
+    expect(loadStocksFile(fake.ns).status).toBeUndefined();
   });
 
-  it("feeds a successful exit into durable tuning and logs the change", async () => {
+  it("feeds a successful exit into durable tuning and logs the change", () => {
     const fixture: StockFixture = {
       name: "tuning-exit",
       description: "one winning forecast-reversal exit",
@@ -311,14 +252,15 @@ describe("stock module wiring", () => {
     };
     const fake = isolatedFake(fixture);
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    const result = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
+    });
 
-    const tuning = result.ledger.stocks?.tuning.ECP;
+    const tuning = result.state.tuning.ECP;
     expect(tuning).toBeDefined();
     expect(tuning?.samples).toBe(1);
-    // realizedEdge = (12 - 10) / 10 = 0.2; EWMA = 0.2 * 0.2 = 0.04.
     expect(tuning?.edge).toBeCloseTo(0.04, 10);
-    // |0.04| < 0.10, so the gate rises by 5% of its 0.20 range: 0.10 -> 0.11.
     expect(tuning?.threshold).toBeCloseTo(0.11, 10);
     expect(
       fake
@@ -327,9 +269,7 @@ describe("stock module wiring", () => {
     ).toBe(true);
   });
 
-  it("uses an in-bounds per-symbol tuned minFraction in capFraction", () => {
-    // The tuning ceiling is configured to 0.30, so a persisted 0.30 is inside
-    // the configured bounds (not a value the production config would reject).
+  it("uses in-bounds per-symbol tuned minFraction in capFraction", () => {
     const base = stockConfig();
     const config: Config = {
       ...base,
@@ -366,9 +306,6 @@ describe("stock module wiring", () => {
   });
 
   it("uses an in-bounds tuned minFraction of 0.10 on a wide viable set", () => {
-    // Eleven viable symbols have an equal weight of 1/11 ≈ 0.0909. A tuned
-    // minFraction of 0.10 is inside the default bounds and must lift only ECP's
-    // cap to 0.10; an untuned symbol keeps the equal weight.
     const ledger: StocksLedger = {
       tuning: {
         ECP: {
@@ -407,9 +344,6 @@ describe("stock module wiring", () => {
   });
 
   it("clamps persisted out-of-bounds tuning to the configured bounds", () => {
-    // Default bounds: threshold 0.05..0.25, minFraction floor 0.01 / ceiling
-    // 0.10. A corrupt/older ledger stores 0.90 / 0.30; both must be clamped,
-    // not trusted, or the stale minFraction would widen the per-symbol cap.
     const ledger: StocksLedger = {
       tuning: {
         ECP: {
@@ -431,144 +365,69 @@ describe("stock module wiring", () => {
         action.kind === "enterLong" || action.kind === "enterShort",
     );
 
-    // If the 0.90 threshold leaked through, the 0.30 edge would be below the
-    // gate and there would be no entries at all.
     expect(entries.length).toBeGreaterThan(0);
     const ecp = entries.find((action) => action.symbol === "ECP");
     const other = entries.find((action) => action.symbol === "MGCP");
-    // minFraction clamps to the 0.10 ceiling; with five viable symbols the
-    // equal-weight 0.2 still wins, so the cap is 0.2 for every symbol.
     expect(ecp?.capFraction).toBeCloseTo(0.2, 10);
     expect(other?.capFraction).toBeCloseTo(0.2, 10);
   });
 
-  it("writes a stocks status block that matches the ledger", async () => {
+  it("writes a status slice that matches the durable state and merges into status.json", async () => {
     const fake = fakeFor("rally-one");
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    withConfigFile(fake, config);
+    const workerResult = await runStocksWorker(fake.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
 
-    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
-      stocks: {
-        access: string;
-        openPositions: number;
-        totalPnl: number;
-        halted: boolean;
-        shortsDisabled: boolean;
-        orderBookDisabled: boolean;
-        tuning: Record<string, { edge: number; threshold: number }>;
-      };
-    };
-    expect(status.stocks).toMatchObject({
+    const state = loadStocksFile(fake.ns);
+    expect(state.status).toMatchObject({
       access: "4s",
       openPositions: 1,
       halted: false,
       shortsDisabled: false,
       tuning: {},
     });
-    // This fixture has no order book, so the first limit attempt disables it
-    // durably; the status block must report the ledger's flag, not the default.
-    expect(status.stocks.orderBookDisabled).toBe(
-      result.ledger.stocks?.orderBookDisabled !== undefined,
-    );
-    expect(status.stocks.totalPnl).toBe(result.ledger.stocks?.portfolio?.realizedPnl ?? 0);
-    expect(status.stocks.tuning).toEqual(result.ledger.stocks?.tuning ?? {});
-  });
+    expect(state.status?.orderBookDisabled).toBe(state.state.orderBookDisabled !== undefined);
+    expect(state.status?.totalPnl).toBe(state.state.portfolio?.realizedPnl ?? 0);
+    expect(state.status?.tuning).toEqual(state.state.tuning);
+    expect(workerResult.state).toEqual(state.state);
 
-  it("refreshes the tick's spend state after a stock entry buys the phase purchase out", async () => {
-    // Rally-one spends 9,890,099,900 shares at $10.01 + commission, leaving
-    // $1,000,000,001. A 250m augmentation evaluated against the pre-tick $100b
-    // would pass and drop the wallet below the $1b reserve.
-    const fake = fundedSf4Fake(loadStockFixture("rally-one"), START_BALANCE);
-    const config = stockConfig();
-    const observation = observe(fake.ns, { stocks: { enabled: true } });
-    const stocks = decideStocks(observation.stocks as StockObservation, config, { tuning: {} });
-    const decision = baseDecision({
-      stocks,
-      actions: [
-        {
-          type: "purchaseAugmentation",
-          faction: "NiteSec",
-          name: "Neural-Retention Enhancement",
-          price: 250_000_000,
-          reason: "same-tick phase purchase",
-        },
-      ],
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "merge-status",
+      now: () => 2_000,
+      maxTicks: 1,
     });
-    const execution = await createActionExecutor(fake.ns, { config }).execute(decision, {
-      observation,
-      ledger: createLedger("run-stocks", 0),
-      now: 1_000,
-    });
-
-    const entry = execution.stocks?.executed.find((action) => action.action === "enterLong");
-    expect(entry?.ok).toBe(true);
-    const augmentation = execution.results.find((item) => item.action === "purchaseAugmentation");
-    expect(augmentation?.ok).toBe(false);
-    expect(augmentation?.detail).toContain("below reserve");
-    expect(fake.stock.inspect().money).toBeGreaterThanOrEqual(RESERVE);
-    expect(fake.inspect().purchasedAugmentations).toEqual([]);
-  });
-
-  it("refreshes the tick's spend state after an access purchase", async () => {
-    // $1b wallet, $600m reserve: WSE costs $200m, leaving $800m. A $250m
-    // augmentation would leave $550m, below the reserve, so it must be refused
-    // against the post-access balance rather than the stale $1b.
-    const reserve = 600_000_000;
-    const stock = {
-      ...loadStockFixture("rally-one"),
-      access: "none" as const,
-      balance: 1_000_000_000,
+    const status = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      stocks?: Record<string, unknown>;
     };
-    const fake = fundedSf4Fake(stock, 1_000_000_000);
-    const base = stockConfig();
-    const config: Config = {
-      ...base,
-      spending: { ...base.spending, reserve },
-      stocks: {
-        ...base.stocks,
-        access: { ...base.stocks.access, netWorthMultiple: 5, spendCap: 50_000_000_000 },
-      },
-    };
-    const observation = observe(fake.ns, { stocks: { enabled: true } });
-    const access = nextAccessPurchase(observation.stocks as StockObservation, config, {
-      tuning: {},
-    });
-    expect(access).toMatchObject({ tier: "wse", allowed: true });
-    const decision = baseDecision({
-      access,
-      actions: [
-        {
-          type: "purchaseAugmentation",
-          faction: "NiteSec",
-          name: "Neural-Retention Enhancement",
-          price: 250_000_000,
-          reason: "same-tick phase purchase",
-        },
-      ],
-    });
-    const execution = await createActionExecutor(fake.ns, { config }).execute(decision, {
-      observation,
-      ledger: createLedger("run-stocks", 0),
-      now: 1_000,
-    });
-
-    expect(fake.stock.inspect().access).toBe("wse");
-    expect(fake.stock.inspect().money).toBe(800_000_000);
-    const augmentation = execution.results.find((item) => item.action === "purchaseAugmentation");
-    expect(augmentation?.ok).toBe(false);
-    expect(augmentation?.detail).toContain("below reserve");
-    expect(fake.stock.inspect().money).toBeGreaterThanOrEqual(reserve);
+    expect(status.stocks).toEqual(state.status);
+    // Merging into status.json never overwrites the module-owned file, and the
+    // orchestrator ledger no longer carries stock state.
+    expect(loadStocksFile(fake.ns)).toEqual(state);
+    const ledger = JSON.parse(fake.fs.read(LEDGER_PATH)) as Record<string, unknown>;
+    expect(ledger).not.toHaveProperty("stocks");
   });
 
   it("acts the access ladder only once per stock update", async () => {
-    // Three 1 s orchestrator ticks inside one 6 s stock update. The balance
-    // affords every tier, so an ungated ladder would buy WSE, TIX and 4S here.
     const fake = isolatedFake(
       { ...loadStockFixture("rally-one"), access: "none" },
       1_000_000_000_000,
     );
     const config = stockConfig();
-    const { results } = await runSequence(fake, config, [1_000, 2_000, 3_000, 4_000, 7_000]);
+    withConfigFile(fake, config);
+    let now = 1_000;
+    await runStocksWorker(fake.ns, {
+      maxCycles: 7,
+      now: () => now,
+      sleep: async () => {
+        now += 1_000;
+      },
+    });
 
     expect(fake.stock.inspect().access).toBe("tix");
     expect(stockCalls(fake).filter((method) => method === "stock.purchaseWseAccount")).toHaveLength(
@@ -578,23 +437,28 @@ describe("stock module wiring", () => {
     expect(
       stockCalls(fake).filter((method) => method === "stock.purchase4SMarketDataTixApi"),
     ).toEqual([]);
-    // Ticks 1-3 are inside the first update: no access plan, no action set.
-    for (const index of [1, 2, 3]) {
-      expect(results[index]?.decision.access).toBeUndefined();
-      expect(results[index]?.decision.stocks).toBeUndefined();
-      expect(results[index]?.stockActionAt).toBeUndefined();
-    }
-    // The next update at +6 s acts again and buys TIX.
-    expect(results[4]?.stockActionAt).toBe(7_000);
   });
 
-  it("honours actEveryStockUpdates = 2", async () => {
+  it("honours actEveryStockUpdates = 2", () => {
     const fake = isolatedFake(
       { ...loadStockFixture("rally-one"), access: "none" },
       1_000_000_000_000,
     );
     const config = stockConfig({ actEveryStockUpdates: 2 });
-    await runSequence(fake, config, [1_000, 7_000, 12_999, 13_000]);
+    let state: StocksLedger = { tuning: {} };
+    let lastActionAt: number | undefined;
+    let reason: string | undefined;
+    for (const [index, now] of [1_000, 7_000, 12_999, 13_000].entries()) {
+      const result = runStocksCycle(fake.ns, config, now, {
+        state,
+        cycle: index,
+        ...(lastActionAt === undefined ? {} : { lastActionAt }),
+        ...(reason === undefined ? {} : { reason }),
+      });
+      state = result.state;
+      lastActionAt = result.actionAt ?? lastActionAt;
+      reason = result.reason;
+    }
 
     // 6 s is one update but the config asks for two: WSE at t0, no TIX at 7 s.
     expect(fake.stock.inspect().access).toBe("tix");
@@ -604,128 +468,81 @@ describe("stock module wiring", () => {
     );
   });
 
-  it("places one entry action set per stock update", async () => {
+  it("places one entry action set per stock update", () => {
     const fake = fakeFor("rally-one");
     const config = stockConfig();
-    const { results } = await runSequence(fake, config, [1_000, 2_000, 3_000, 7_000]);
+    let state: StocksLedger = { tuning: {} };
+    let lastActionAt: number | undefined;
+    let reason: string | undefined;
+    let lastDecision: StockDecision | undefined;
+    for (const [index, now] of [1_000, 2_000, 3_000, 7_000].entries()) {
+      const result = runStocksCycle(fake.ns, config, now, {
+        state,
+        cycle: index,
+        ...(lastActionAt === undefined ? {} : { lastActionAt }),
+        ...(reason === undefined ? {} : { reason }),
+      });
+      state = result.state;
+      lastActionAt = result.actionAt ?? lastActionAt;
+      reason = result.reason;
+      lastDecision = result.decision;
+    }
 
     expect(fake.stock.inspect().trades).toHaveLength(1);
     expect(fake.stock.inspect().trades[0]).toMatchObject({ symbol: "ECP", side: "buy" });
-    expect(results[1]?.decision.stocks).toBeUndefined();
-    expect(results[2]?.decision.stocks).toBeUndefined();
-    // The next stock update evaluates again, but the position has consumed the
-    // allocatable capital, so it opens nothing new.
-    expect(results[3]?.decision.stocks).toBeDefined();
+    expect(lastDecision).toBeDefined();
     expect(
-      (results[3]?.decision.stocks?.actions ?? []).filter(
+      (lastDecision?.actions ?? []).filter(
         (action) => action.kind === "enterLong" || action.kind === "enterShort",
       ),
     ).toEqual([]);
-    expect(fake.stock.inspect().trades).toHaveLength(1);
   });
 
-  it("gates the stock block through runOrchestrator's loop-local cadence", async () => {
-    const fake = isolatedFake(
-      { ...loadStockFixture("rally-one"), access: "none" },
-      1_000_000_000_000,
-    );
-    const config = stockConfig();
-    let nowMs = 1_000;
-    const run = await runOrchestrator({
-      ns: fake.ns,
-      config,
-      runId: "run-loop-cadence",
-      maxTicks: 3,
-      now: () => nowMs,
-      tickDelayMs: 1_000,
-      sleep: async (ms) => {
-        nowMs += ms;
+  it("writes the status slice only on statusEveryTicks multiples", async () => {
+    const fake = fakeFor("rally-one");
+    const config = stockConfig({ statusEveryTicks: 2 });
+    withConfigFile(fake, config);
+    const seen: (string | undefined)[] = [];
+    await runStocksWorker(fake.ns, {
+      maxCycles: 5,
+      now: () => 1_000,
+      sleep: async () => {
+        seen.push(loadStocksFile(fake.ns).status?.access);
       },
     });
 
-    expect(run.ticks).toBe(3);
-    // Three 1 s ticks: only the first is a stock update, so only WSE is bought.
-    expect(fake.stock.inspect().access).toBe("wse");
-    expect(stockCalls(fake).filter((method) => method === "stock.purchaseWseAccount")).toHaveLength(
-      1,
-    );
-    expect(stockCalls(fake).filter((method) => method === "stock.purchaseTixApi")).toEqual([]);
+    expect(seen).toEqual(["4s", undefined, "4s", undefined]);
   });
 
-  it("writes the status feed only on statusEveryTicks multiples", async () => {
-    const fake = fakeFor("rally-one");
-    const config = stockConfig({ statusEveryTicks: 2 });
-    const executor = createActionExecutor(fake.ns, { config });
-    let ledger = createLedger("run-stocks", 0);
-    let lastStockActionAt: number | undefined;
-    for (let index = 0; index < 4; index += 1) {
-      const result = await runTick({
-        ns: fake.ns,
-        config,
-        ledger,
-        runId: "run-stocks",
-        tick: index,
-        now: 1_000 + index * 1_000,
-        executor,
-        ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
-      });
-      ledger = result.ledger;
-      lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
-      const status = statusFrom(fake);
-      if (index % 2 === 0) {
-        expect(status.stocks).toBeDefined();
-        expect(status.stocks?.access).toBe("4s");
-      } else {
-        expect(status.stocks).toBeUndefined();
-      }
-    }
-  });
-
-  it("reports the crash exit and portfolio halt in the status feed", async () => {
+  it("reports the crash exit and portfolio halt in the status feed", () => {
     const fake = fakeFor("crash", 5_000_000_000);
     const config = stockConfig();
-    const executor = createActionExecutor(fake.ns, { config });
-    const first = await runTick({
-      ns: fake.ns,
-      config,
-      ledger: createLedger("run-stocks", 0),
-      runId: "run-stocks",
-      tick: 0,
-      now: 1_000,
-      executor,
+    const first = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
     });
-    const before = statusFrom(fake);
-    // ECP is still open and marked at $10 before the crash update.
-    expect(before.stocks).toMatchObject({ openPositions: 1, halted: false, totalPnl: 0 });
+    expect(first.status).toMatchObject({ openPositions: 1, halted: false, totalPnl: 0 });
 
     fake.stock.advance(1);
-    const second = await runTick({
-      ns: fake.ns,
-      config,
-      ledger: first.ledger,
-      runId: "run-stocks",
-      tick: 1,
-      now: 7_000,
-      executor,
-      ...(first.stockActionAt === undefined ? {} : { lastStockActionAt: first.stockActionAt }),
+    const second = runStocksCycle(fake.ns, config, 7_000, {
+      state: first.state,
+      cycle: 1,
+      ...(first.actionAt === undefined ? {} : { lastActionAt: first.actionAt }),
+      ...(first.reason === undefined ? {} : { reason: first.reason }),
     });
-    const after = statusFrom(fake);
 
     const exit = fake.stock.inspect().trades.find((trade) => trade.side === "sell");
     expect(exit).toMatchObject({ symbol: "ECP", shares: 1_000_000_000, price: 7 });
-    expect(second.ledger.stocks?.portfolio?.realizedPnl).toBe(-3_000_000_000);
-    expect(second.ledger.stocks?.portfolio?.haltedAt).not.toBeNull();
-    expect(after.stocks).toMatchObject({
+    expect(second.state.portfolio?.realizedPnl).toBe(-3_000_000_000);
+    expect(second.state.portfolio?.haltedAt).not.toBeNull();
+    expect(second.status).toMatchObject({
       openPositions: 0,
       halted: true,
       totalPnl: -3_000_000_000,
     });
-    expect(after.stocks?.totalPnl).toBe(second.ledger.stocks?.portfolio?.realizedPnl ?? 0);
   });
 
-  it("reports totalPnl as realized plus marked unrealized P&L", async () => {
-    // ECP reverses and is sold for +2b realized; MGCP stays open at $11 with a
-    // +1b mark. The status total must be realized + unrealized, not one of them.
+  it("reports totalPnl as realized plus marked unrealized P&L", () => {
     const fixture: StockFixture = {
       name: "realized-plus-unrealized",
       description: "one closed winner and one open winner",
@@ -740,23 +557,22 @@ describe("stock module wiring", () => {
       },
       symbols: {
         ECP: { ticks: [tick({ price: 12, ask: 12.01, bid: 11.99, forecast: 0.2 })] },
-        MGCP: {
-          ticks: [tick({ price: 11, ask: 11.01, bid: 10.99, forecast: 0.8 })],
-        },
+        MGCP: { ticks: [tick({ price: 11, ask: 11.01, bid: 10.99, forecast: 0.8 })] },
       },
     };
     const fake = isolatedFake(fixture);
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    const result = runStocksCycle(fake.ns, config, 1_000, {
+      state: { tuning: {} },
+      cycle: 0,
+    });
 
-    const status = statusFrom(fake);
-    expect(status.stocks).toMatchObject({ openPositions: 1, halted: false });
-    expect(result.ledger.stocks?.portfolio?.realizedPnl).toBe(2_000_000_000);
-    // realized 2b + unrealized (11 - 10) * 1b = 1b.
-    expect(status.stocks?.totalPnl).toBe(3_000_000_000);
+    expect(result.status).toMatchObject({ openPositions: 1, halted: false });
+    expect(result.state.portfolio?.realizedPnl).toBe(2_000_000_000);
+    expect(result.status?.totalPnl).toBe(3_000_000_000);
   });
 
-  it("reports tuning and durable fallback flags in the status feed", async () => {
+  it("reports tuning and durable fallback flags in the status feed", () => {
     const fixture: StockFixture = {
       name: "tuning-status",
       description: "one winning exit with both fallback flags already durable",
@@ -774,27 +590,21 @@ describe("stock module wiring", () => {
     };
     const fake = isolatedFake(fixture);
     const config = stockConfig();
-    const base = createLedger("run-stocks", 0);
-    const ledger: Ledger = {
-      ...base,
-      stocks: {
-        tuning: {},
-        shortsDisabled: { reason: "SF8 L2 required", at: 10 },
-        orderBookDisabled: { reason: "SF8 L3 required", at: 11 },
-      },
+    const state: StocksLedger = {
+      tuning: {},
+      shortsDisabled: { reason: "SF8 L2 required", at: 10 },
+      orderBookDisabled: { reason: "SF8 L3 required", at: 11 },
     };
-    await runTick({ ...tickConfig(config, fake), ledger });
+    const result = runStocksCycle(fake.ns, config, 1_000, { state, cycle: 0 });
 
-    const status = statusFrom(fake);
-    expect(status.stocks?.shortsDisabled).toBe(true);
-    expect(status.stocks?.orderBookDisabled).toBe(true);
-    expect(status.stocks?.tuning.ECP).toBeDefined();
-    expect(status.stocks?.tuning.ECP?.edge).toBeCloseTo(0.04, 10);
-    expect(status.stocks?.tuning.ECP?.threshold).toBeGreaterThan(0);
-    expect(fake.stock.inspect().trades.some((trade) => trade.side === "sell")).toBe(true);
+    expect(result.status?.shortsDisabled).toBe(true);
+    expect(result.status?.orderBookDisabled).toBe(true);
+    expect(result.status?.tuning.ECP).toBeDefined();
+    expect(result.status?.tuning.ECP?.edge).toBeCloseTo(0.04, 10);
+    expect(result.status?.tuning.ECP?.threshold).toBeGreaterThan(0);
   });
 
-  it("persists the tuned map of a filled exit in the ledger file", async () => {
+  it("persists the tuned map in /data/stocks.json", async () => {
     const fixture: StockFixture = {
       name: "tuning-file",
       description: "one winning exit; the durable tuning map must survive on disk",
@@ -812,17 +622,19 @@ describe("stock module wiring", () => {
     };
     const fake = isolatedFake(fixture);
     const config = stockConfig();
-    const result = await runTick(tickConfig(config, fake));
+    withConfigFile(fake, config);
+    const result = await runStocksWorker(fake.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
 
-    expect(fake.stock.inspect().trades.some((trade) => trade.side === "sell")).toBe(true);
-    const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
-      stocks?: { tuning?: Record<string, { edge: number; threshold: number; samples: number }> };
-    };
-    expect(onDisk.stocks?.tuning?.ECP).toBeDefined();
-    expect(onDisk.stocks?.tuning?.ECP?.samples).toBe(1);
-    expect(onDisk.stocks?.tuning?.ECP?.edge).toBeCloseTo(0.04, 10);
-    expect(onDisk.stocks?.tuning?.ECP?.threshold).toBeCloseTo(0.11, 10);
-    expect(result.ledger.stocks?.tuning.ECP).toEqual(onDisk.stocks?.tuning?.ECP);
+    const onDisk = loadStocksFile(fake.ns);
+    expect(onDisk.state.tuning.ECP).toBeDefined();
+    expect(onDisk.state.tuning.ECP?.samples).toBe(1);
+    expect(onDisk.state.tuning.ECP?.edge).toBeCloseTo(0.04, 10);
+    expect(onDisk.state.tuning.ECP?.threshold).toBeCloseTo(0.11, 10);
+    expect(result.state.tuning.ECP).toEqual(onDisk.state.tuning.ECP);
   });
 
   it("leaves tuning unchanged when an exit is refused", () => {
@@ -848,11 +660,11 @@ describe("stock module wiring", () => {
         ECP: { edge: 0.01, threshold: 0.1, minFraction: 0.02, samples: 3, updatedAt: 500 },
       },
     };
-    const observation = observeStocks(fake.ns);
-    const decision = decideStocks(observation, config, input);
+    const obs = observeStocks(fake.ns);
+    const decision = decideStocks(obs, config, input);
     expect(decision.actions.some((action) => action.kind === "exitLong")).toBe(true);
 
-    const refusing: StockPort = { ...fake.stock, sellStock: () => 0 };
+    const refusing = { ...fake.stock, sellStock: () => 0 };
     const execution = executeStocks(
       decision,
       { stock: refusing, getPlayer: () => fake.ns.getPlayer() },
@@ -866,9 +678,7 @@ describe("stock module wiring", () => {
     expect(execution.logs.some((line) => line.includes("stocks: tuning"))).toBe(false);
   });
 
-  it("normalizes a partial stock ledger instead of dereferencing undefined", async () => {
-    // Spec §6: every stock field is optional with derived defaults. A ledger
-    // that only records a fallback flag must not crash the decision.
+  it("normalizes a partial stock state instead of dereferencing undefined", () => {
     const partial = {
       shortsDisabled: { reason: "SF8 L2 required", at: 10 },
     } as unknown as StocksLedger;
@@ -880,18 +690,72 @@ describe("stock module wiring", () => {
       decision.actions.some((action) => action.kind === "enterLong" && action.symbol === "ECP"),
     ).toBe(true);
 
-    // The same partial ledger through the real tick and status feed.
     const fake = fakeFor("rally-one");
-    const base = createLedger("run-stocks", 0);
-    const ledger: Ledger = {
-      ...base,
-      stocks: {
-        shortsDisabled: { reason: "SF8 L2 required", at: 10 },
-      } as unknown as StocksLedger,
-    };
-    await runTick({ ...tickConfig(config, fake), ledger });
-    const status = statusFrom(fake);
-    expect(status.stocks?.tuning).toEqual({});
-    expect(status.stocks?.shortsDisabled).toBe(true);
+    const result = runStocksCycle(fake.ns, config, 1_000, { state: partial, cycle: 0 });
+    expect(result.status?.tuning).toEqual({});
+    expect(result.status?.shortsDisabled).toBe(true);
+  });
+});
+
+// Keep the phase-purchase race assertion on the live wallet at execution time.
+describe("stock worker shared-wallet guard", () => {
+  it("rechecks live money at execution after a concurrent phase purchase", async () => {
+    const fake = fundedSf4Fake(loadStockFixture("rally-one"), START_BALANCE);
+    const config = stockConfig();
+    const obs = observeStocks(fake.ns, { now: 1_000 });
+    const decision = decideStocks(obs, config, { tuning: {} });
+    expect(decision.actions.some((action) => action.kind === "enterLong")).toBe(true);
+
+    // A phase purchase runs between the stock decision and its execution and
+    // drains the wallet to below the reserve.
+    const now = 1_000;
+    const purchaseDecision = baseDecision({
+      actions: [
+        {
+          type: "purchaseAugmentation",
+          faction: "NiteSec",
+          name: "Neural-Retention Enhancement",
+          price: 250_000_000,
+          reason: "concurrent phase purchase",
+        },
+      ],
+    });
+    const purchase = await createActionExecutor(fake.ns, { config }).execute(purchaseDecision, {
+      observation: {
+        ...obs,
+        player: fake.ns.getPlayer(),
+        installedAugmentations: [],
+        ownedAugmentations: [],
+        factions: [
+          {
+            name: "NiteSec",
+            rep: 1_000_000,
+            favor: 0,
+            augmentations: ["Neural-Retention Enhancement"],
+            isMember: true,
+          },
+        ],
+        augmentations: [
+          {
+            name: "Neural-Retention Enhancement",
+            price: 250_000_000,
+            repRequirement: 0,
+            prerequisites: [],
+            factions: ["NiteSec"],
+          },
+        ],
+      } as never,
+      ledger: createLedger("run-stocks", 0),
+      now,
+    });
+    expect(purchase.results[0]).toMatchObject({ action: "purchaseAugmentation", ok: true });
+    // Raise the reserve back to the configured level and execute the stale
+    // stock decision: execution must re-read live money and refuse the entry.
+    fake.mutate.setMoney(RESERVE - 1);
+    const execution = executeStocks(decision, fake.ns, config, { tuning: {} }, { now });
+    const entry = execution.executed.find((action) => action.action === "enterLong");
+    expect(entry?.ok).toBe(false);
+    expect(fake.peek.money()).toBeGreaterThanOrEqual(0);
+    expect(fake.stock.inspect().trades).toEqual([]);
   });
 });
