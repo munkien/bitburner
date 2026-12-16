@@ -30,6 +30,7 @@ const dryRun = args.includes("--dry-run");
 /** Entrypoints the game runs directly: the suite, the supervisor, the HWGW workers and the contracts worker. */
 const ENTRYPOINTS = [
   { source: "main.ts", gamePath: "main.ts" },
+  { source: "orchestrator/worker.ts", gamePath: "orchestrator/worker.ts" },
   { source: "supervisor.ts", gamePath: "supervisor.ts" },
   { source: "economy/workers/hack.ts", gamePath: "economy/workers/hack.ts" },
   { source: "economy/workers/grow.ts", gamePath: "economy/workers/grow.ts" },
@@ -99,5 +100,5 @@ console.log(
     : `push: wrote ${path.relative(root, outDir)} - ${outputs.length} bundles, ${totalBytes} bytes`,
 );
 console.log(
-  "push: RAM reminder - the entrypoints bundle the whole decision stack; expect ~40-60 GB free on home for one thread.",
+  "push: RAM reminder - main.ts is a small bootstrap; orchestrator/worker.ts bundles the decision stack and still needs home RAM for one thread.",
 );

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS as schemaDefaults, validateConfig } from "../../packages/config-schema/src/index";
 import { DEFAULTS as suiteDefaults } from "../../packages/suite/src/config/defaults";
-import { mergeConfig } from "../../packages/suite/src/main";
+import { mergeConfig } from "../../packages/suite/src/config/load";
 
 describe("in-game entrypoint", () => {
   it("keeps the in-game defaults in sync with the config schema", () => {

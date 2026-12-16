@@ -19,6 +19,7 @@ export const ENTRYPOINT = "main.ts";
  * sees the old workers in ps() and never launches the new code.
  */
 export const WORKER_SCRIPTS = [
+  "orchestrator/worker.ts",
   "contracts/worker.ts",
   "sleeves/worker.ts",
   "gang/worker.ts",
@@ -35,7 +36,7 @@ export interface SupervisorNs extends Pick<
   isRunning(script: string, host: string, ...args: unknown[]): boolean;
 }
 
-interface RestartRequest {
+export interface RestartRequest {
   readonly runId: string;
   readonly hash: string;
   readonly files: readonly string[];
@@ -63,7 +64,9 @@ function parseRequest(raw: string): RestartRequest | null {
   }
 }
 
-function readAck(ns: SupervisorNs): RestartAck | null {
+function readAck(
+  ns: Pick<SupervisorNs, "fileExists" | "read">,
+): RestartAck | null {
   if (!ns.fileExists(RESTART_ACK_PATH, "home")) {
     return null;
   }
@@ -77,17 +80,53 @@ function readAck(ns: SupervisorNs): RestartAck | null {
   }
 }
 
-/** One supervisor cycle. Returns true when a restart was performed. */
-export function supervisorTick(ns: SupervisorNs, now: number): boolean {
+/** Return the restart request only when its hash has not been acknowledged. */
+export function readPendingRestart(
+  ns: Pick<SupervisorNs, "fileExists" | "read">,
+): RestartRequest | null {
   if (!ns.fileExists(RESTART_REQUEST_PATH, "home")) {
-    return false;
+    return null;
   }
   const request = parseRequest(ns.read(RESTART_REQUEST_PATH));
   if (request === null) {
-    return false;
+    return null;
   }
   const ack = readAck(ns);
-  if (ack !== null && ack.hash === request.hash) {
+  return ack !== null && ack.hash === request.hash ? null : request;
+}
+
+/** Kill every long-running module/orchestrator worker; main is not touched. */
+export function killWorkerScripts(ns: Pick<SupervisorNs, "kill">): number {
+  let killed = 0;
+  for (const script of WORKER_SCRIPTS) {
+    try {
+      if (ns.kill(script, "home")) {
+        killed += 1;
+      }
+    } catch {
+      // A worker that is not running (or a transient kill error) must not block the restart.
+    }
+  }
+  return killed;
+}
+
+/** Write the restart acknowledgement for a handled request. */
+export function writeRestartAck(
+  ns: Pick<SupervisorNs, "write">,
+  request: Pick<RestartRequest, "runId" | "hash">,
+  now: number,
+): void {
+  ns.write(
+    RESTART_ACK_PATH,
+    JSON.stringify({ runId: request.runId, hash: request.hash, restartedAt: now }, null, 2),
+    "w",
+  );
+}
+
+/** One supervisor cycle. Returns true when a restart was performed. */
+export function supervisorTick(ns: SupervisorNs, now: number): boolean {
+  const request = readPendingRestart(ns);
+  if (request === null) {
     return false;
   }
 
@@ -97,26 +136,13 @@ export function supervisorTick(ns: SupervisorNs, now: number): boolean {
   } catch {
     killed = false;
   }
-  let killedWorkers = 0;
-  for (const script of WORKER_SCRIPTS) {
-    try {
-      if (ns.kill(script, "home")) {
-        killedWorkers += 1;
-      }
-    } catch {
-      // A worker that is not running (or a transient kill error) must not block the restart.
-    }
-  }
+  const killedWorkers = killWorkerScripts(ns);
   const pid = ns.exec(ENTRYPOINT, "home", 1);
   if (pid === 0) {
     ns.tprint(`[supervisor] restart failed: could not exec ${ENTRYPOINT} (RAM?)`);
     return false;
   }
-  ns.write(
-    RESTART_ACK_PATH,
-    JSON.stringify({ runId: request.runId, hash: request.hash, restartedAt: now }, null, 2),
-    "w",
-  );
+  writeRestartAck(ns, request, now);
   ns.tprint(
     `[supervisor] restarted ${ENTRYPOINT} (run ${request.runId}, ${killed ? "killed old" : "nothing was running"}, killed ${killedWorkers} worker(s), ${request.files.length} file(s) pushed)`,
   );

@@ -539,20 +539,17 @@ describe("A7: main RAM boundary (anti-scenario 7)", () => {
   const SLEEVE_REFERENCE =
     /\.sleeve\b|\.bladeburner\.(?:inBladeburner|joinBladeburnerDivision|joinBladeburnerFaction|getContractNames|getOperationNames|getBlackOpNames|getNextBlackOp|getGeneralActionNames|getSkillNames|startAction|stopBladeburnerAction|getCurrentAction|getActionTime|getActionCurrentTime|getActionEstimatedSuccessChance|getActionRepGain|getActionRankGain|getActionRankLoss|getActionCountRemaining|getActionMaxLevel|getActionCurrentLevel|getActionAutolevel|setActionAutolevel|setActionLevel|getRank|getSkillPoints|getSkillLevel|getSkillUpgradeCost|upgradeSkill|getTeamSize|setTeamSize|getCity|switchCity|getCityEstimatedPopulation|getCityCommunities|getCityChaos|getStamina|getBonusTime)\b|\.gang\.(?:inGang|getGangInformation|getMemberNames|getMemberInformation|canRecruitMember|getRecruitsAvailable|respectForNextRecruit|recruitMember|getTaskNames|setMemberTask|getTaskStats|getEquipmentNames|getEquipmentCost|getEquipmentType|getEquipmentStats|purchaseEquipment|ascendMember|getAscensionResult|setTerritoryWarfare)\b|getSleeve|setToShockRecovery|setToSynchronize|setToCommitCrime|setToGymWorkout|setToBladeburnerAction|purchaseSleeveAug|purchaseSleeve|getMemoryUpgradeCost|upgradeMemory|getActionCountRemaining|getGangInformation/;
 
-  it("main.ts bundles the sleeves launcher but no sleeve/bladeburner/gang reference; the worker has them", async () => {
+  it("main.ts is slim; orchestration worker bundles the sleeves launcher without sleeve/bladeburner/gang references, and the sleeves worker has them", async () => {
     const main = await bundle("main.ts");
-    expect(main.inputs).toContain(path.join("sleeves", "launch.ts"));
-    expect(main.inputs.filter((input) => input.startsWith("sleeves"))).toEqual(
-      expect.arrayContaining([path.join("sleeves", "launch.ts")]),
-    );
-    for (const input of main.inputs.filter((i) => i.startsWith("sleeves"))) {
-      expect([
-        path.join("sleeves", "launch.ts"),
-        path.join("sleeves", "coordination.ts"),
-        path.join("sleeves", "types.ts"),
-      ]).toContain(input);
-    }
+    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
     expect(SLEEVE_REFERENCE.test(main.text)).toBe(false);
+
+    const orchestrator = await bundle(path.join("orchestrator", "worker.ts"));
+    expect(orchestrator.inputs).toContain(path.join("sleeves", "launch.ts"));
+    expect(orchestrator.inputs).toContain(path.join("sleeves", "coordination.ts"));
+    expect(orchestrator.inputs).not.toContain(path.join("sleeves", "types.ts"));
+    expect(SLEEVE_REFERENCE.test(orchestrator.text)).toBe(false);
+
     const worker = await bundle("sleeves/worker.ts");
     expect(SLEEVE_REFERENCE.test(worker.text)).toBe(true);
   });

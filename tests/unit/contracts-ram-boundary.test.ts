@@ -37,17 +37,15 @@ const CONTRACT_REFERENCE =
   /codingcontract|getContractType|getNumTriesRemaining|getContractTypes|\.attempt\(/;
 
 describe("RAM boundary: main.ts never reaches ns.codingcontract", () => {
-  it("the bundled main.ts contains no coding-contract reference but does include the launcher", async () => {
+  it("the slim main.ts contains no coding-contract reference; orchestration worker bundles the launcher", async () => {
     const main = await bundle("main.ts");
-
     expect(main.text).not.toMatch(CONTRACT_REFERENCE);
-    // Non-vacuity: main does bundle the launch path, which names the worker script.
-    expect(main.inputs).toContain(path.join("contracts", "launch.ts"));
-    expect(main.text).toContain("contracts/worker.ts");
-    // The import graph from main.ts stops at the launcher.
-    expect(main.inputs.filter((input) => input.startsWith(`contracts${path.sep}`))).toEqual([
-      path.join("contracts", "launch.ts"),
-    ]);
+    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+
+    const worker = await bundle(path.join("orchestrator", "worker.ts"));
+    expect(worker.inputs).toContain(path.join("contracts", "launch.ts"));
+    expect(worker.text).toContain("contracts/worker.ts");
+    expect(worker.text).not.toMatch(/codingcontract\.attempt\(/);
   }, 30_000);
 
   it("the worker bundle does reference ns.codingcontract (the check would catch a leak)", async () => {

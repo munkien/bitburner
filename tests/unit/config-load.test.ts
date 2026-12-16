@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../../packages/suite/src/config/defaults";
 import { CONFIG_PATH, mergeConfig } from "../../packages/suite/src/config/load";
-import * as main from "../../packages/suite/src/main";
 
 /**
  * Spec § 14.2: `config/load.ts` owns config merging so the contracts worker can
@@ -43,7 +42,4 @@ describe("config/load.ts", () => {
     expect(warnings).toEqual(["config: negative reserve ignored; using default"]);
   });
 
-  it("is the same function main.ts re-exports", () => {
-    expect(main.mergeConfig).toBe(mergeConfig);
-  });
 });

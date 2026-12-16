@@ -78,37 +78,37 @@ const ALLOWED_CORP_FROM_MAIN = [path.join("corporation", "launch.ts")];
 const ALLOWED_BB_FROM_MAIN = [path.join("bladeburner", "launch.ts")];
 
 describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.gang", () => {
-  it("the bundled main.ts contains no sleeve/bladeburner/gang reference but does include the launcher", async () => {
+  it("the slim main.ts contains no module launchers or sleeve/bladeburner/gang references; orchestration worker bundles the launchers", async () => {
     const main = await bundle("main.ts");
-
     expect(main.text).not.toMatch(NAMESPACE_REFERENCE);
     for (const name of MEMBER_NAMES) {
       expect(main.text, name).not.toContain(name);
     }
-    // Non-vacuity: main bundles the launch path, which names the worker script.
-    expect(main.inputs).toContain(path.join("sleeves", "launch.ts"));
-    expect(main.inputs).toContain(path.join("sleeves", "coordination.ts"));
-    expect(main.text).toContain("sleeves/worker.ts");
-    // The import graph from main.ts stops at the launcher and the coordination
-    // builder; types.ts is reached type-only (erased), never as a runtime input.
-    const sleevesInputs = main.inputs.filter((input) => input.startsWith(`sleeves${path.sep}`));
+    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+
+    const worker = await bundle(path.join("orchestrator", "worker.ts"));
+    expect(worker.text).not.toMatch(NAMESPACE_REFERENCE);
+    expect(worker.inputs).toContain(path.join("sleeves", "launch.ts"));
+    expect(worker.inputs).toContain(path.join("sleeves", "coordination.ts"));
+    expect(worker.text).toContain("sleeves/worker.ts");
+    const sleevesInputs = worker.inputs.filter((input) => input.startsWith(`sleeves${path.sep}`));
     expect([...sleevesInputs].sort()).toEqual([...ALLOWED_FROM_MAIN].sort());
-    expect(main.inputs).not.toContain(path.join("sleeves", "types.ts"));
-    expect(main.inputs).toContain(path.join("gang", "launch.ts"));
-    expect(main.text).toContain("gang/worker.ts");
-    const gangInputs = main.inputs.filter((input) => input.startsWith(`gang${path.sep}`));
+    expect(worker.inputs).not.toContain(path.join("sleeves", "types.ts"));
+    expect(worker.inputs).toContain(path.join("gang", "launch.ts"));
+    expect(worker.text).toContain("gang/worker.ts");
+    const gangInputs = worker.inputs.filter((input) => input.startsWith(`gang${path.sep}`));
     expect([...gangInputs].sort()).toEqual([...ALLOWED_GANG_FROM_MAIN].sort());
-    expect(main.inputs).not.toContain(path.join("gang", "types.ts"));
-    expect(main.inputs).toContain(path.join("corporation", "launch.ts"));
-    expect(main.text).toContain("corporation/worker.ts");
-    const corpInputs = main.inputs.filter((input) => input.startsWith(`corporation${path.sep}`));
+    expect(worker.inputs).not.toContain(path.join("gang", "types.ts"));
+    expect(worker.inputs).toContain(path.join("corporation", "launch.ts"));
+    expect(worker.text).toContain("corporation/worker.ts");
+    const corpInputs = worker.inputs.filter((input) => input.startsWith(`corporation${path.sep}`));
     expect([...corpInputs].sort()).toEqual([...ALLOWED_CORP_FROM_MAIN].sort());
-    expect(main.inputs).not.toContain(path.join("corporation", "types.ts"));
-    expect(main.inputs).toContain(path.join("bladeburner", "launch.ts"));
-    expect(main.text).toContain("bladeburner/worker.ts");
-    const bbInputs = main.inputs.filter((input) => input.startsWith(`bladeburner${path.sep}`));
+    expect(worker.inputs).not.toContain(path.join("corporation", "types.ts"));
+    expect(worker.inputs).toContain(path.join("bladeburner", "launch.ts"));
+    expect(worker.text).toContain("bladeburner/worker.ts");
+    const bbInputs = worker.inputs.filter((input) => input.startsWith(`bladeburner${path.sep}`));
     expect([...bbInputs].sort()).toEqual([...ALLOWED_BB_FROM_MAIN].sort());
-    expect(main.inputs).not.toContain(path.join("bladeburner", "types.ts"));
+    expect(worker.inputs).not.toContain(path.join("bladeburner", "types.ts"));
   }, 30_000);
 
   it("the worker bundle does reference them (the check would catch a leak)", async () => {
@@ -158,5 +158,6 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     expect(output).toContain("gang/worker.ts");
     expect(output).toContain("corporation/worker.ts");
     expect(output).toContain("bladeburner/worker.ts");
+    expect(output).toContain("orchestrator/worker.ts");
   }, 60_000);
 });

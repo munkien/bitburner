@@ -12,3 +12,7 @@ Created 2026-12-16 on `munkien/bitburner`:
 - [#9](https://github.com/munkien/bitburner/issues/9) — Runtime control and coexistence: module pause/resume, manual takeover and offline elevated scripts
 - [#10](https://github.com/munkien/bitburner/issues/10) — Progression depth: per-BitNode augmentation routing and donation-based faction reputation
 - [#11](https://github.com/munkien/bitburner/issues/11) — Bridge-backed React UI (U1-U11)
+- [#12](https://github.com/munkien/bitburner/issues/12) — Bridge persistence: polling, rotating save snapshots, history store and local API
+- [#13](https://github.com/munkien/bitburner/issues/13) — Fresh BN1 bootstrap: automate the first economy-only world-daemon flow without Source-File 4
+- [#14](https://github.com/munkien/bitburner/issues/14) — Repository surface: README, MIT license and NS/Remote API coverage matrix
+- [#15](https://github.com/munkien/bitburner/issues/15) — Progression: hold augmentations until a meaningful install

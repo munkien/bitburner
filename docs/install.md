@@ -21,8 +21,8 @@ runtime import is not a relative path.
 In the game: **Files** (or terminal `ls`) → **Upload** → select the contents of
 `game-upload/` and upload to **home**.
 
-You should end up with `main.ts` at the root of home, the module folders beside
-it, and `data/config.json`.
+You should end up with `main.ts` at the root of home, `orchestrator/worker.ts`
+beside it, the module folders, and `data/config.json`.
 
 ## 3. Run it
 
@@ -32,22 +32,31 @@ In the terminal:
 run main.ts
 ```
 
-The suite reads `/data/config.json` (falls back to built-in balanced defaults),
-creates `/data/ledger.json`, and then ticks once per second.
+`main.ts` is a small bootstrap (~3.7 GB derived static RAM) that starts and
+supervises `orchestrator/worker.ts`. The worker reads `/data/config.json` (falls
+back to built-in balanced defaults), creates `/data/ledger.json`, and then ticks
+once per second. The decision stack — singularity, stocks, hacknet and the
+module launchers — lives in `orchestrator/worker.ts`, not in `main.ts`.
+
+If the bridge writes `/data/restart.request.json`, `main.ts` also kills the old
+workers, launches a fresh `orchestrator/worker.ts`, and writes
+`/data/restart.ack.json` without needing a separate supervisor.
 
 ## 4. Watch it
 
 - `cat /data/status.json` — phase, target, money, hacking level, next goal, warnings.
-- `tail main.ts` — the log lines.
+- `tail orchestrator/worker.ts` — the decision log lines (and `tail main.ts` for bootstrap/restart lines).
 - `cat /data/ledger.json` — survived installs and restarts.
 
-Stopping it: `kill main.ts`. A restart resumes from the ledger.
+Stopping it: `kill main.ts` and `kill orchestrator/worker.ts` (or kill the
+module workers too if you want them gone). A restart resumes from the ledger.
 
 ## 5. Know the limits
 
-- **RAM.** The orchestrator imports the whole decision stack. If `run main.ts`
-  reports insufficient RAM, buy home RAM or wait; the script needs one thread but
-  a lot of it.
+- **RAM.** `main.ts` itself fits in a 4 GB home, but it launches
+  `orchestrator/worker.ts`, which still bundles the whole decision stack. If the
+  worker reports insufficient RAM, buy home RAM or wait; the worker needs one
+  thread but a lot of it.
 - **First-run divergence is expected.** Real server values, RAM costs and API
   shapes will differ from the fixtures somewhere. When they do, the suite parks
   the phase and writes a warning to `status.json` rather than guessing.

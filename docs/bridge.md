@@ -11,9 +11,11 @@ restart is split:
 1. **Bridge** (`packages/bridge`) listens on `ws://127.0.0.1:12525`, pushes the
    suite tree, watches `packages/suite/src` for changes, and after a push writes
    `/data/restart.request.json` containing a hash and a run id.
-2. **Supervisor** (`packages/suite/src/supervisor.ts`, running in-game) polls that
-   file, and when the hash changes it kills `main.ts` and re-execs it, then writes
-   `/data/restart.ack.json`.
+2. **Bootstrap/supervisor** (`main.ts`, with helpers in `supervisor.ts`) polls that
+   file and, when the hash changes, kills the old orchestrator and module workers,
+   launches a fresh `orchestrator/worker.ts`, and writes
+   `/data/restart.ack.json`. `supervisor.ts` can still be run standalone for the
+   legacy full-`main.ts` restart path.
 
 That is why `status.json` can say "restarted" with proof rather than a hope.
 
@@ -46,14 +48,16 @@ path the game would reject.
 
 ## Run it in-game
 
-With the bridge running, upload `supervisor.ts` + `main.ts` once by hand, then:
+With the bridge running, upload the `game-upload/` tree once by hand (including
+`main.ts` and `orchestrator/worker.ts`), then:
 
 ```sh
-run supervisor.ts
+run main.ts
 ```
 
-From then on the supervisor owns the lifecycle: edit locally, save, and within a
-second or two the new code is pushed and the suite restarts.
+From then on `main.ts` handles bridge restart requests: edit locally, save, and
+within a second or two the new code is pushed, old workers are killed, the new
+orchestrator worker starts, and the ack is written.
 
 ## Known limits
 

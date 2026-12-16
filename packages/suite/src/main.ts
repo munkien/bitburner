@@ -1,66 +1,126 @@
 /**
- * In-game entrypoint. Wiring only: config load, ledger load, watchdog arm, loop.
- * Every decision belongs to the orchestrator.
+ * Slim in-game entrypoint and restart supervisor.
+ *
+ * `main.ts` launches `orchestrator/worker.ts`, which holds the decision stack
+ * (singularity, stocks, hacknet and the module launchers). The game charges
+ * static RAM for every namespace referenced in this bundle, so none of those
+ * APIs may be imported here.
+ *
+ * It also consumes `/data/restart.request.json` from the bridge: on a new hash
+ * it kills the old long-running workers, starts a fresh orchestrator worker
+ * and writes `/data/restart.ack.json`. The standalone `supervisor.ts` remains
+ * available for the legacy full-main restart path.
  *
  * Run on `home` after pushing the tree: `run main.ts`
  */
-import { createRecorder, createRunId, runOrchestrator } from "./orchestrator/index.ts";
-import type { RunOrchestratorOptions } from "./orchestrator/index.ts";
-import { createBatchLauncher } from "./economy/batch.ts";
-import { CONFIG_PATH, mergeConfig } from "./config/load.ts";
-import type { NsPort } from "./orchestrator/ns.ts";
-import type { Config } from "./config/types.ts";
+import type { ProcessInfo } from "./orchestrator/ns.ts";
+import {
+  killWorkerScripts,
+  readPendingRestart,
+  writeRestartAck,
+  type RestartRequest,
+} from "./supervisor.ts";
 
-export { CONFIG_PATH, mergeConfig };
+export const ORCHESTRATOR_WORKER_SCRIPT = "orchestrator/worker.ts";
+const HOME = "home";
+/** How often the bootstrap checks that the orchestrator worker is alive. */
+export const ORCHESTRATOR_MONITOR_MS = 1_000;
 
-/**
- * Everything the loop needs, wired once. Exported so a test can prove the
- * economy launcher is present: without it the first `runBatches` action throws
- * "runBatches has no batch launcher".
- */
-export function runtimeOptions(ns: NsPort, config: Config): RunOrchestratorOptions {
-  const startedAt = Date.now();
-  const runId = createRunId(startedAt);
-  const recorder = createRecorder(ns, {
-    runId,
-    maxLines: config.logging.maxLines,
-    now: () => Date.now(),
-  });
-  return {
-    ns,
-    config,
-    runId,
-    recorder,
-    batchLauncher: createBatchLauncher(ns, config),
-    tickDelayMs: 1_000,
-  };
+export interface BootstrapNs {
+  ps(host?: string): readonly ProcessInfo[];
+  exec(
+    script: string,
+    host: string,
+    threads?: number | { readonly threads?: number },
+    ...args: unknown[]
+  ): number;
+  kill(script: string, host: string, ...args: unknown[]): boolean;
+  read(path: string): string;
+  write(path: string, data: string, mode?: "w" | "a"): void;
+  fileExists(path: string, host?: string): boolean;
+  sleep(ms: number): Promise<void>;
+  tprint(...args: unknown[]): void;
 }
 
-export async function main(ns: NsPort): Promise<void> {
-  ns.tprint(`[suite] starting BN1 run`);
+export type OrchestratorLaunchOutcome =
+  | { readonly state: "running" }
+  | { readonly state: "launched"; readonly pid: number }
+  | { readonly state: "failed"; readonly pid: number };
 
-  let raw: unknown = {};
-  if (ns.fileExists(CONFIG_PATH, "home")) {
+export interface BootstrapTickResult {
+  readonly outcome: OrchestratorLaunchOutcome;
+  readonly restarted: boolean;
+  readonly request?: RestartRequest;
+  readonly killedWorkers?: number;
+}
+
+/** True when the long-running orchestrator worker is already on home. */
+export function orchestratorWorkerRunning(ns: Pick<BootstrapNs, "ps">): boolean {
+  return ns
+    .ps(HOME)
+    .some((proc) => proc.filename.replace(/^\//, "") === ORCHESTRATOR_WORKER_SCRIPT);
+}
+
+/** Start the orchestrator worker once if it is not already running. */
+export function ensureOrchestratorWorker(ns: Pick<BootstrapNs, "ps" | "exec">): OrchestratorLaunchOutcome {
+  if (orchestratorWorkerRunning(ns)) {
+    return { state: "running" };
+  }
+  let pid = 0;
+  try {
+    pid = ns.exec(ORCHESTRATOR_WORKER_SCRIPT, HOME, 1);
+  } catch {
+    pid = 0;
+  }
+  return pid > 0 ? { state: "launched", pid } : { state: "failed", pid };
+}
+
+/** One bootstrap cycle: handle a pending bridge restart, then ensure the worker. */
+export function bootstrapTick(ns: BootstrapNs, now: number): BootstrapTickResult {
+  let request: RestartRequest | null = null;
+  try {
+    request = readPendingRestart(ns);
+  } catch (error) {
+    ns.tprint(
+      `[suite] restart request read failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    request = null;
+  }
+  if (request !== null) {
+    const killedWorkers = killWorkerScripts(ns);
+    const outcome = ensureOrchestratorWorker(ns);
+    if (outcome.state === "failed") {
+      ns.tprint(
+        `[suite] restart failed: could not start ${ORCHESTRATOR_WORKER_SCRIPT} (exec returned ${outcome.pid}; check home RAM)`,
+      );
+      return { outcome, restarted: false, request, killedWorkers };
+    }
+    writeRestartAck(ns, request, now);
+    ns.tprint(
+      `[suite] restarted ${ORCHESTRATOR_WORKER_SCRIPT} (run ${request.runId}, killed ${killedWorkers} worker(s), ${request.files.length} file(s) pushed)`,
+    );
+    return { outcome, restarted: true, request, killedWorkers };
+  }
+
+  const outcome = ensureOrchestratorWorker(ns);
+  if (outcome.state === "launched") {
+    ns.tprint(`[suite] started ${ORCHESTRATOR_WORKER_SCRIPT} pid=${outcome.pid}`);
+  } else if (outcome.state === "failed") {
+    ns.tprint(
+      `[suite] could not start ${ORCHESTRATOR_WORKER_SCRIPT} (exec returned ${outcome.pid}; check home RAM and pushed files)`,
+    );
+  }
+  return { outcome, restarted: false };
+}
+
+export async function main(ns: BootstrapNs): Promise<void> {
+  ns.tprint(`[suite] bootstrap supervising ${ORCHESTRATOR_WORKER_SCRIPT}`);
+  for (;;) {
     try {
-      raw = JSON.parse(ns.read(CONFIG_PATH));
-    } catch {
-      ns.tprint(`[suite] ${CONFIG_PATH} is not valid JSON; using defaults`);
+      bootstrapTick(ns, Date.now());
+    } catch (error) {
+      ns.tprint(`[suite] bootstrap cycle error: ${error instanceof Error ? error.message : String(error)}`);
     }
-  } else {
-    ns.tprint(`[suite] no ${CONFIG_PATH}; using built-in balanced defaults`);
-  }
-
-  const { config, warnings } = mergeConfig(raw);
-  for (const warning of warnings) {
-    ns.tprint(`[suite] ${warning}`);
-  }
-
-  const run = await runOrchestrator(runtimeOptions(ns, config));
-
-  ns.tprint(`[suite] stopped: ${run.stoppedBecause} after ${run.ticks} ticks`);
-  if (run.status.warnings.length > 0) {
-    for (const warning of run.status.warnings) {
-      ns.tprint(`[suite] warning: ${warning}`);
-    }
+    await ns.sleep(ORCHESTRATOR_MONITOR_MS);
   }
 }
