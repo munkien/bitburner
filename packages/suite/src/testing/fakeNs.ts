@@ -763,7 +763,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         return "You have not created a corporation.";
       case "Exchange for Bladeburner Rank":
       case "Exchange for Bladeburner SP":
-        return "You have not joined Bladeburner.";
+        return bladeburnerWorld.inspect().inBladeburner
+          ? undefined
+          : "You have not joined Bladeburner.";
       case "Reduce Minimum Security":
       case "Increase Maximum Money": {
         const host = servers.get(target);

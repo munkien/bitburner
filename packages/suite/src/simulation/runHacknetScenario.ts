@@ -19,7 +19,7 @@ import type { HacknetExecution } from "../hacknet/execute.ts";
 import type { HacknetPort, HacknetUpgradeKind } from "../hacknet/types.ts";
 import { runHacknetCycle } from "../hacknet/run.ts";
 import { loadHacknetStatus, saveHacknetStatus } from "../hacknet/state.ts";
-import { decide } from "../orchestrator/decide.ts";
+import { decide, currentEconomyTarget } from "../orchestrator/decide.ts";
 import { createLedger } from "../orchestrator/ledger.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import { observe } from "../orchestrator/observe.ts";
@@ -39,7 +39,13 @@ export interface HacknetScenarioOptions {
   /** Servers mode. */
   hashes?: number;
   hashCapacity?: number;
-  hashSpend?: { upgrade: string; target?: string; maxLevel?: number }[];
+  hashSpend?: {
+    upgrade: string;
+    target?: string;
+    targetFrom?: "currentTarget";
+    when?: "bladeburnerActive" | "bladeburnerInactive";
+    maxLevel?: number;
+  }[];
   /**
    * The fixture makes the planner report an unaffordable augmentation for the
    * first N ticks (real planner path, not a decision override).
@@ -106,6 +112,8 @@ function scenarioConfig(fixture: Bn1Fixture, options: HacknetScenarioOptions): C
       : options.hashSpend.map((entry) => ({
           upgrade: entry.upgrade as HashUpgradeName,
           ...(entry.target === undefined ? {} : { target: entry.target }),
+          ...(entry.targetFrom === undefined ? {} : { targetFrom: entry.targetFrom }),
+          ...(entry.when === undefined ? {} : { when: entry.when }),
           ...(entry.maxLevel === undefined ? {} : { maxLevel: entry.maxLevel }),
         }));
   return { ...base, hacknet: { ...base.hacknet, ...options.hacknet, hashSpend } };
@@ -255,6 +263,8 @@ export async function runHacknetScenario(
     const cycle = runHacknetCycle(ns, config, now, {
       savingFor: decision.savingFor ?? null,
       secondsUntilNextEvaluation: tickMs / 1000,
+      target: currentEconomyTarget(observation, config)?.hostname ?? null,
+      bladeburnerActive: observation.player.bladeburnerActive === true,
     });
     saveHacknetStatus(fake.ns, cycle.status);
     record(cycle.execution);

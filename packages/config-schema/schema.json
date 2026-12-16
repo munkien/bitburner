@@ -484,6 +484,7 @@
         "maxBuysPerCycle",
         "projectionDriftTolerance",
         "hashSellThreshold",
+        "signalMaxAgeMs",
         "hashSpend"
       ],
       "properties": {
@@ -526,6 +527,12 @@
           "maximum": 1,
           "description": "Sell hashes for money once hashes reach this share of capacity"
         },
+        "signalMaxAgeMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000,
+          "description": "Maximum age in ms of the main status signal before Hacknet ignores economyTarget and bladeburnerActive"
+        },
         "hashSpend": {
           "type": "array",
           "items": {
@@ -556,6 +563,21 @@
                 "minLength": 1,
                 "description": "Target server or company; required for targeted upgrades only"
               },
+              "targetFrom": {
+                "type": "string",
+                "enum": [
+                  "currentTarget"
+                ],
+                "description": "Resolve the target from the current economy target each tick; mutually exclusive with target"
+              },
+              "when": {
+                "type": "string",
+                "enum": [
+                  "bladeburnerActive",
+                  "bladeburnerInactive"
+                ],
+                "description": "Only apply this entry under the named campaign condition"
+              },
               "maxLevel": {
                 "type": "integer",
                 "minimum": 1,
@@ -571,19 +593,52 @@
                     "Company Favor"
                   ]
                 }
-              }
+              },
+              "required": [
+                "upgrade"
+              ]
             },
             "then": {
-              "required": [
-                "target"
+              "oneOf": [
+                {
+                  "required": [
+                    "target"
+                  ],
+                  "not": {
+                    "required": [
+                      "targetFrom"
+                    ]
+                  }
+                },
+                {
+                  "required": [
+                    "targetFrom"
+                  ],
+                  "not": {
+                    "required": [
+                      "target"
+                    ]
+                  }
+                }
               ]
             },
             "else": {
-              "not": {
-                "required": [
-                  "target"
-                ]
-              }
+              "allOf": [
+                {
+                  "not": {
+                    "required": [
+                      "target"
+                    ]
+                  }
+                },
+                {
+                  "not": {
+                    "required": [
+                      "targetFrom"
+                    ]
+                  }
+                }
+              ]
             }
           }
         }

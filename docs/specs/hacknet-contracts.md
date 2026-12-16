@@ -35,9 +35,9 @@ No call outside this table may be added. The fake NS must implement exactly thes
 ### 4.1 Hacknet — `packages/suite/src/hacknet/` (historical pre-#16 layout; now runs in `hacknet/worker.ts`, see below)
 
 - `types.ts` — `HacknetObservation`, `HacknetCandidate`, `HacknetAction`, `HacknetDecision`, `HacknetPort` (the `ns.hacknet` subset above), `HacknetStatus`.
-- `observe.ts` — `observeHacknet(ns): HacknetObservation`: the only `ns.hacknet` reads. Returns `{ mode: "nodes"|"servers", count, max, nodes: NodeStats[], purchaseCost, upgradeCosts per node, hashes, hashCapacity, hashUpgradeLevels }`. Never throws: a thrown read yields `{ unavailable: reason }`.
-- `strategy.ts` — pure `decideHacknet(obs, config, context): HacknetDecision` where `context = { money, savingFor: SavingFor | null }`. No `ns`, no clock, no module state.
-- `execute.ts` — `executeHacknet(decision, ns, config): HacknetExecution`: the only `ns.hacknet` writes; re-checks reserve against live money before every buy (via `evaluateSpend`, `packages/suite/src/orchestrator/budget.ts`).
+- `observe.ts` — `observeHacknet(ns): HacknetObservation`: the only `ns.hacknet` observation reader. Returns `{ mode: "nodes"|"servers", count, max, nodes: NodeStats[], purchaseCost, upgradeCosts per node, hashes, hashCapacity, hashUpgradeLevels }`. Never throws: a thrown read yields `{ unavailable: reason }`.
+- `strategy.ts` — pure `decideHacknet(obs, config, context): HacknetDecision` where `context = { money, savingFor, secondsUntilNextEvaluation?, target?, bladeburnerActive? }`. No `ns`, no clock, no module state. Resolves `hashSpend` conditions (`when`) and `targetFrom: "currentTarget"` from the tick context, reports unavailable target-required entries once, and returns the resolved `hashList` for execution fallback.
+- `execute.ts` — `executeHacknet(decision, ns, config): HacknetExecution`: performs `ns.hacknet` writes; re-checks reserve against live money before every buy (via `evaluateSpend`, `packages/suite/src/orchestrator/budget.ts`). On a refused/unavailable hash spend it logs once and continues with lower-priority entries using live hash reads (`numHashes`, `hashCost`, `getHashUpgradeLevel`) for the fallback; leave-one-interval overflow headroom and strict affordability still hold.
 - `status.ts` — pure `hacknetStatusSummary(...)`, mirroring `stocks/status.ts`.
 - `index.ts` — exports.
 
@@ -50,9 +50,18 @@ HacknetStatusRecord }`); the orchestrator merges that slice into
 `/data/status.json` without overwriting the module file. It is launched by the
 orchestrator when enabled and home RAM allows, and the supervisor kills and
 restarts it on bridge restarts. Each 1 s cycle re-reads `/data/config.json`,
-reads `savingFor` from `/data/status.json`, evaluates with a 1 s overflow
-window, and re-checks live money before every buy against `hacknet.reserve` and
-the cycle cap, so a concurrent phase purchase cannot breach either.
+reads the main status signal (`savingFor`, `economyTarget`, `bladeburnerActive`,
+`updatedAt`) from `/data/status.json`, evaluates with a 1 s overflow window, and
+re-checks live money before every buy against `hacknet.reserve` and the cycle
+cap, so a concurrent phase purchase cannot breach either. `economyTarget` and
+`bladeburnerActive` are ignored when `updatedAt` is absent or older than
+`hacknet.signalMaxAgeMs`, falling back to no target and inactive Bladeburner.
+Watchdog crash/stop status writes clear `economyTarget` and `bladeburnerActive`
+so refreshing `updatedAt` on a crash cannot revive stale campaign fields. The
+orchestrator derives `economyTarget` with `currentEconomyTarget(observation,
+config)` and `bladeburnerActive` from the current observation every tick before
+writing `/data/status.json`; the Hacknet worker never reads servers or
+Bladeburner state itself.
 
 Historical pre-#16 orchestrator wiring (superseded by § 4.1a):
 - `observe.ts` adds `observation.hacknet` when `config.hacknet.enabled`.
@@ -97,7 +106,8 @@ Add `hacknet` and `contracts` to `packages/config-schema/schema.json`, `packages
 | `hacknet.maxBuysPerCycle` | integer | 50 | 50 | 50 | 1–1000 |
 | `hacknet.projectionDriftTolerance` | number | 0.01 | 0.01 | 0.01 | 0–0.5 |
 | `hacknet.hashSellThreshold` | number | 0.9 | 0.9 | 0.9 | 0.1–1 |
-| `hacknet.hashSpend` | array of `{ upgrade: HashUpgradeName, target?: string, maxLevel?: integer ≥ 1 }` | `[{upgrade:"Sell for Money"}]` | same | same | `upgrade` ∈ the 11 `HashUpgradeEnum` names (schema `enum`); `target` required for "Reduce Minimum Security", "Increase Maximum Money", "Company Favor" and forbidden otherwise |
+| `hacknet.signalMaxAgeMs` | integer | 10_000 | 10_000 | 10_000 | 1000–60000 |
+| `hacknet.hashSpend` | array of `{ upgrade: HashUpgradeName, target?: string, targetFrom?: "currentTarget", when?: "bladeburnerActive" \| "bladeburnerInactive", maxLevel?: integer ≥ 1 }` | goal-aware default (below) | same | same | `upgrade` ∈ the 11 `HashUpgradeEnum` names (schema `enum`); targeted upgrades require exactly one of `target` or `targetFrom: "currentTarget"`, both forbidden otherwise; `targetFrom` and `when` are optional |
 | `contracts.enabled` | boolean | true | true | true | — |
 | `contracts.scanIntervalMs` | integer | 60000 | 60000 | 60000 | ≥ 10000 |
 | `contracts.minTriesRemaining` | integer | 1 | 1 | 1 | ≥ 1 |
@@ -139,7 +149,8 @@ For each owned node `i` and each upgrade kind (level, RAM, cores; + cache in ser
 Order each tick, independent of the buy pause:
 1. **Overflow guard:** if `hashes ≥ hashSellThreshold × capacity` and `capacity > 0`, call `spendHashes("Sell for Money", "", n)` with the smallest `n` such that `hashes − n·cost < threshold × capacity` (cost via `hashCost("Sell for Money", 1)`; flat 4). Exactly at the threshold counts as overflow (`≥`).
    > **Amendment 2026-11-28 (orchestrator, after H3 eval):** the sell-down target is `min(hashSellThreshold × capacity, capacity − hashRate × secondsUntilNextEvaluation)` (floored at 0), so one evaluation interval of production always fits below capacity; the trigger uses the same target. Hashes produced between evaluations must never be lost to the cap when one interval's production is < capacity (criterion 4, anti-scenario 6). If one interval's production ≥ capacity, sell everything sellable and log `hacknet: hashes: capacity < one interval of production` (the cache rule, step 3, is then the only remedy). Acceptance A6's setup must assert `hashesWasted === 0`.
-2. **Ordered list:** for each `hashSpend` entry in order: while `hashCost(upgrade) ≤ hashes` and (`maxLevel` unset or `getHashUpgradeLevel(upgrade) < maxLevel`), spend one (with `target` when present) — at most `maxBuysPerCycle` spends per tick in total. When an entry is unaffordable, **stop the list for this tick** (strict priority: a lower entry never jumps ahead of an unaffordable higher one). When an entry is capped (`maxLevel` reached), continue to the next entry. `spendHashes` returning `false` → warn, stop the list for this tick.
+2. **Ordered list (resolved for this tick):** skip entries whose `when` condition does not hold. For `when: "bladeburnerActive"` use the main status signal `bladeburnerActive`, derived by the orchestrator from `/data/bladeburner.json` (`state === "running"` **and** `inDivision === true`; a running-status failure with `inDivision: false` is not active); `bladeburnerInactive` applies otherwise. For `targetFrom: "currentTarget"`, use the main status signal `economyTarget` when fresh (absent or older than `hacknet.signalMaxAgeMs` falls back to no target), resolved every orchestrator tick from the current observation's best rooted eligible economy server (same target scoring as the money phase; a stale or absent signal is never used, and hostnames are never invented); when no target exists, report `unavailable "<upgrade>": no current economy target` once and skip the entry. For each remaining entry in order: while `hashCost(upgrade) ≤ hashes` and (`maxLevel` unset or `getHashUpgradeLevel(upgrade) < maxLevel`), spend one (with the resolved `target` when present) — at most `maxBuysPerCycle` spends per tick in total. When an entry is unaffordable, **stop the list for this tick** (strict priority: a lower entry never jumps ahead of an unaffordable higher one). When an entry is capped (`maxLevel` reached), continue to the next entry. If `spendHashes` returns `false` / throws or the entry is unavailable, report it **once** with `skipping to lower-priority entries`, skip the rest of that entry, and continue with lower-priority eligible entries using the resolved list and live hash reads (an unaffordable new head still stops the list; `maxBuysPerCycle` still caps total calls). The default policy is `[{upgrade:"Exchange for Bladeburner Rank", when:"bladeburnerActive", maxLevel:1}, {upgrade:"Exchange for Bladeburner SP", when:"bladeburnerActive"}, {upgrade:"Increase Maximum Money", targetFrom:"currentTarget", when:"bladeburnerInactive", maxLevel:1}, {upgrade:"Reduce Minimum Security", targetFrom:"currentTarget", when:"bladeburnerInactive"}]`. The leading `maxLevel: 1` caps keep each branch's second entry reachable under strict priority; operators can change caps or replace `hacknet.hashSpend` wholesale in `/data/config.json` or a preset overlay.
+   `Sell for Money` is overflow-only by default and is spent from the ordered list only when the operator explicitly includes it as a cash goal. An uncapped higher-priority entry keeps strict priority over lower entries; use `maxLevel` to rotate to lower entries.
 3. **Cache:** if after steps 1–2 `capacity < hashCost` of the first list entry that is not capped (the list can never afford its head), the cheapest cache upgrade becomes a candidate in § 7.2 with payback computed as if it were worth one head-entry purchase. (Rare; covered by one unit test.)
 If every entry is capped or the list is empty, step 2 does nothing; the overflow guard alone keeps hashes below capacity.
 
@@ -175,12 +186,12 @@ No UI surface in this run; `phases/03-visuals.md` is skipped (recorded). `docs/d
 1. **A4 reserve (property):** over ≥ 200 fast-check seeds of fuzzed node sets, money, multipliers and configs, after any cycle `liveMoney ≥ hacknet.reserve`, total cycle spend ≤ `maxSpendShare × (startMoney − reserve)`, every executed buy had `payback ≤ maxPaybackHours`, no at-max upgrade was attempted, ≤ `maxBuysPerCycle` writes.
 2. **Selection:** unit tests show cheapest-eligible ordering and each tie-break, and that an expensive short-payback item is not bought before a cheaper eligible one.
 3. **Pause:** with `savingFor` set, zero hacknet buy calls and a `paused: saving for` line; hash overflow selling still occurs.
-4. **Hashes:** a simulated 24 h server-mode run with the fake never has `hashes > capacity`; strict ordered priority and `maxLevel` caps hold; node mode makes zero hash calls.
+4. **Hashes:** a simulated 24 h server-mode run with the fake never has `hashes > capacity`; strict ordered priority and `maxLevel` caps hold; default goal-aware priority resolves Bladeburner vs current-target economy entries, refuses no stale/invented target, reports unavailable/refused entries once without blocking lower entries, and node mode makes zero hash calls.
 5. **A5 solvers:** for all 30 types, ≥ 50 seeded instances each from the committed fixture `packages/suite/src/testing/data/contracts-v3.0.1.json`, the solver's answer is accepted by the type's equivalence check (§ 13). The registry key set equals the 30 pinned names.
 6. **Unknown/wrong:** unknown type → `attempt` never called, skip logged; `""` result → contract never re-attempted in later cycles; format throw → skipped, no crash.
 7. **Integration:** a test through `runOrchestrator` with the fake NS shows, in one tick, hacknet buys, the `hacknet: decision` print line, and `status.hacknet` in `/data/status.json`; a second test shows `main.ts` launching `contracts/worker.ts` when RAM allows and logging when it does not.
 8. **RAM boundary:** a static test over the bundled `game-upload/main.js` (or the source import graph from `main.ts`) proves no `codingcontract` reference reaches `main.ts`.
-9. **Config:** schema/validator tests reject an unknown `hashSpend[].upgrade`, a missing required `target`, out-of-bounds numbers; all three presets load (C4).
+9. **Config:** schema/validator tests reject an unknown `hashSpend[].upgrade`, a targeted upgrade without exactly one of `target`/`targetFrom`, `target` on non-targeted entries, unknown `when` values and out-of-bounds numbers; all three presets load (C4).
 10. **Sim:** `npm run test:sim` BN1 run with hacknet enabled finishes < 120 s, ends with ≥ 1 node bought, and reserve never breached.
 11. All existing gates stay green: `npm run typecheck && npm test && npm run test:acceptance && npm run lint && npm run format:check`.
 

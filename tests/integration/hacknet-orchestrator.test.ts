@@ -46,6 +46,24 @@ function world(
   return { fake, config };
 }
 
+/** Server mode with a rooted economy target and hashes, money held below reserve. */
+function serverWorld(hashes: number): { fake: FakeNsHandle; config: Config } {
+  const base = loadBn1Fixture("sf4");
+  base.player.money = 0;
+  const fake = createFakeNs({
+    fixture: base,
+    scriptRam: { [HACKNET_WORKER_SCRIPT]: 0.1 },
+  });
+  fake.fs.seed(CONFIG_PATH, JSON.stringify(base.config));
+  fake.fs.seed(HACKNET_WORKER_SCRIPT, "// bundled worker");
+  fake.mutate.setHacknetMode("servers");
+  fake.mutate.setHacknetNodes([{ level: 100, ram: 64, cores: 8, cache: 1 }]);
+  fake.mutate.setHashCapacity(1024);
+  fake.mutate.setHashes(hashes);
+  fake.mutate.setServer("n00dles", { hasAdminRights: true });
+  return { fake, config: base.config };
+}
+
 function hacknetCalls(fake: FakeNsHandle): string[] {
   return fake.calls.map((call) => call.method).filter((method) => method.startsWith("hacknet."));
 }
@@ -137,6 +155,134 @@ describe("hacknet worker through the orchestrator", () => {
     expect(status?.lastReason).toContain(`/cap=2.5e4 reserve=1e7`);
     expect(status?.boughtThisTick).toBe(writes.length);
     expect(state.printLogs).toContain(`hacknet: ${status?.lastReason ?? ""}`);
+  });
+
+  it("spends default goal hashes on the current rooted economy target", async () => {
+    const { fake, config } = serverWorld(100);
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-target",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+    const signal = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      economyTarget?: string | null;
+      bladeburnerActive?: boolean;
+    };
+    expect(signal.economyTarget).toBe("n00dles");
+    expect(signal.bladeburnerActive).toBe(false);
+
+    await runOneWorkerCycle(fake);
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
+    ]);
+    expect(fake.inspect().hacknet.hashUpgradeLevels["Increase Maximum Money"]).toBe(1);
+    expect(fake.inspect().hacknet.hashUpgradeLevels["Reduce Minimum Security"]).toBe(1);
+  });
+
+  it("spends default goal hashes on Bladeburner when its session is active", async () => {
+    const { fake, config } = serverWorld(500);
+    fake.mutate.setBladeburnerWorld({ inBladeburner: true });
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", inDivision: true, currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-bladeburner",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+    const signal = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      bladeburnerActive?: boolean;
+    };
+    expect(signal.bladeburnerActive).toBe(true);
+
+    await runOneWorkerCycle(fake);
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { upgrade: "Exchange for Bladeburner SP", count: 1 },
+    ]);
+  });
+
+  it("treats a running Bladeburner status outside the division as inactive", async () => {
+    const { fake, config } = serverWorld(100);
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", inDivision: false, currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config,
+      runId: "hacknet-bladeburner-inactive",
+      now: () => fake.clock.now(),
+      maxTicks: 1,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+    const signal = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      economyTarget?: string | null;
+      bladeburnerActive?: boolean;
+    };
+    expect(signal.economyTarget).toBe("n00dles");
+    expect(signal.bladeburnerActive).toBe(false);
+
+    await runOneWorkerCycle(fake);
+
+    expect(fake.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
+    ]);
+  });
+
+  it("clears campaign signal fields on watchdog crash writes so refreshed timestamps cannot revive stale targets", async () => {
+    const { fake, config } = serverWorld(100);
+    const crashConfig: Config = {
+      ...config,
+      watchdog: { ...config.watchdog, maxCrashes: 1, restartDelayMs: 0 },
+    };
+    fake.mutate.setBladeburnerWorld({ inBladeburner: true });
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", inDivision: true, currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config: crashConfig,
+      runId: "hacknet-crash-signal",
+      now: () => fake.clock.now(),
+      maxTicks: 2,
+      shouldCrash: (tick) => tick === 1,
+      sleep: async () => undefined,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+
+    const signal = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      updatedAt?: number;
+      economyTarget?: string | null;
+      bladeburnerActive?: boolean;
+      runState?: string;
+    };
+    expect(signal.updatedAt).toBe(fake.clock.now());
+    expect(signal.economyTarget).toBeNull();
+    expect(signal.bladeburnerActive).toBe(false);
+    expect(signal.runState).toBe("running");
+
+    await runOneWorkerCycle(fake);
+    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
+    expect(
+      fake
+        .inspect()
+        .printLogs.some((line) =>
+          line.includes('unavailable "Increase Maximum Money": no current economy target'),
+        ),
+    ).toBe(true);
   });
 
   it("a disabled module makes zero hacknet calls and writes no status.hacknet", async () => {

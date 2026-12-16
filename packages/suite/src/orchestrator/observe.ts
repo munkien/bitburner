@@ -98,20 +98,23 @@ const BLADEBURNER_STATUS_PATH = "/data/bladeburner.json";
 function observeBladeburnerExclusivity(ns: NsPort): {
   readonly bladesSimulacrum?: boolean;
   readonly bladeburnerExclusive?: boolean;
+  readonly bladeburnerActive?: boolean;
 } {
+  let statusRunning = false;
   let statusActive = false;
   try {
     if (ns.fileExists(BLADEBURNER_STATUS_PATH, "home")) {
       const raw = JSON.parse(ns.read(BLADEBURNER_STATUS_PATH)) as {
         state?: unknown;
+        inDivision?: unknown;
         currentAction?: unknown;
       };
+      statusRunning = raw.state === "running" && raw.inDivision === true;
       statusActive =
-        raw.state === "running" &&
-        raw.currentAction !== null &&
-        typeof raw.currentAction === "object";
+        statusRunning && raw.currentAction !== null && typeof raw.currentAction === "object";
     }
   } catch {
+    statusRunning = false;
     statusActive = false;
   }
   let simulacrum = false;
@@ -121,6 +124,7 @@ function observeBladeburnerExclusivity(ns: NsPort): {
     simulacrum = false;
   }
   return {
+    ...(statusRunning ? { bladeburnerActive: true } : {}),
     ...(simulacrum ? { bladesSimulacrum: true } : {}),
     ...(statusActive && !simulacrum ? { bladeburnerExclusive: true } : {}),
   };

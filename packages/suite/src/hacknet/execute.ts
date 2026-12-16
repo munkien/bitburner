@@ -1,10 +1,14 @@
 /**
- * The only `ns.hacknet` writer (spec § 4.1, § 7.2–7.4, § 7.6).
+ * The `ns.hacknet` write executor (spec § 4.1, § 7.2–7.4, § 7.6).
  *
  * Hash spends run first (they spend hashes, never money): the overflow sell is
  * one `spendHashes("Sell for Money", "", n)` call; list entries are spent one
- * level per call so a refusal stops the list at once. A `false` result stops
- * the list for this tick.
+ * level per call so a refusal stops the rest of that entry at once. A refused
+ * or unavailable list effect is reported once and execution continues with
+ * lower-priority resolved entries using live hash reads (`numHashes`,
+ * `hashCost`, `getHashUpgradeLevel`), while an unaffordable head still stops
+ * the list for the tick (strict priority) and `maxBuysPerCycle` still caps the
+ * total calls.
  *
  * Buys then re-check every action against the live game before writing:
  * - the live cost is re-read; `Infinity` (at max) stops the cycle;
@@ -104,9 +108,105 @@ function executeHashSpends(
 ): HacknetExecutedHashSpend[] {
   const done: HacknetExecutedHashSpend[] = [];
   let listCalls = 0;
+  const resolvedList = decision.hashList ?? [];
+  const capReachedLine = (): void => {
+    log(`hacknet: hash spend list stopped: maxBuysPerCycle=${config.hacknet.maxBuysPerCycle} reached`);
+  };
+  const targetNoteOf = (target: string | undefined): string =>
+    target === undefined ? "" : ` target=${target}`;
+
+  // Fallback after a refused/unavailable entry: continue with the lower-priority
+  // resolved entries using live hash state. The failed entry is skipped as a
+  // whole; unaffordability of the new head still stops the list for this tick
+  // (strict priority), and the global maxBuysPerCycle cap still holds.
+  const runFallback = (startIndex: number): void => {
+    for (let index = startIndex; index < resolvedList.length; index += 1) {
+      const entry = resolvedList[index]!;
+      const targetNote = targetNoteOf(entry.target);
+      let level: number;
+      try {
+        level = hacknet.getHashUpgradeLevel(entry.upgrade);
+      } catch (error) {
+        log(
+          `hacknet: hash spend "${entry.upgrade}"${targetNote} unavailable: ${messageOf(error)}; skipping to lower-priority entries`,
+        );
+        continue;
+      }
+      if (entry.maxLevel !== undefined && level >= entry.maxLevel) {
+        continue;
+      }
+      let spent = 0;
+      let failure: string | undefined;
+      let stop: "max" | "unaffordable" | undefined;
+      while (failure === undefined && stop === undefined) {
+        if (listCalls >= config.hacknet.maxBuysPerCycle) {
+          stop = "max";
+          break;
+        }
+        let hashes: number;
+        let cost: number;
+        try {
+          hashes = hacknet.numHashes();
+          cost = hacknet.hashCost(entry.upgrade, 1);
+        } catch (error) {
+          failure = messageOf(error);
+          break;
+        }
+        if (!Number.isFinite(cost) || !(cost > 0)) {
+          failure = `invalid hash cost ${fmt(cost)}`;
+          break;
+        }
+        if (cost > hashes) {
+          stop = "unaffordable";
+          break;
+        }
+        listCalls += 1;
+        try {
+          if (hacknet.spendHashes(entry.upgrade, entry.target ?? "", 1)) {
+            spent += 1;
+            level += 1;
+            done.push({
+              source: "list",
+              upgrade: entry.upgrade,
+              ...(entry.target === undefined ? {} : { target: entry.target }),
+              count: 1,
+            });
+            if (entry.maxLevel !== undefined && level >= entry.maxLevel) {
+              break;
+            }
+          } else {
+            failure = "spendHashes returned false";
+          }
+        } catch (error) {
+          failure = messageOf(error);
+        }
+      }
+      if (spent > 0) {
+        const capNote = entry.maxLevel === undefined ? "" : ` maxLevel=${entry.maxLevel}`;
+        log(
+          `hacknet: hash spend list "${entry.upgrade}"${targetNote} count=${spent}${capNote} (strict priority)`,
+        );
+      }
+      if (failure !== undefined) {
+        log(
+          `hacknet: hash spend "${entry.upgrade}"${targetNote} failed: ${failure}; skipping to lower-priority entries`,
+        );
+        continue;
+      }
+      if (stop === "max") {
+        capReachedLine();
+        return;
+      }
+      if (stop === "unaffordable") {
+        return;
+      }
+    }
+  };
+
+  let searchFrom = 0;
   for (const spend of decision.hashSpends) {
     const target = spend.target ?? "";
-    const targetNote = spend.target === undefined ? "" : ` target=${spend.target}`;
+    const targetNote = targetNoteOf(spend.target);
     if (spend.source === "overflow") {
       let ok: boolean;
       try {
@@ -125,16 +225,27 @@ function executeHashSpends(
       );
       continue;
     }
-    // One level per call, so a refusal stops the list at once; one line per entry.
-    const entry = config.hacknet.hashSpend.find(
+    const resolvedIndex = resolvedList.findIndex(
+      (entry, index) =>
+        index >= searchFrom && entry.upgrade === spend.upgrade && entry.target === spend.target,
+    );
+    if (resolvedIndex >= 0) {
+      searchFrom = resolvedIndex + 1;
+    }
+    // One level per call, so a refusal skips the rest of this entry at once;
+    // one line per entry.
+    const resolvedEntry = resolvedIndex >= 0 ? resolvedList[resolvedIndex] : undefined;
+    const configEntry = config.hacknet.hashSpend.find(
       (candidate) => candidate.upgrade === spend.upgrade && candidate.target === spend.target,
     );
-    const capNote = entry?.maxLevel === undefined ? "" : ` maxLevel=${entry.maxLevel}`;
+    const maxLevel = resolvedEntry?.maxLevel ?? configEntry?.maxLevel;
+    const capNote = maxLevel === undefined ? "" : ` maxLevel=${maxLevel}`;
     let spent = 0;
     let failure: string | undefined;
-    while (spent < spend.count && failure === undefined) {
+    let maxReached = false;
+    while (spent < spend.count && failure === undefined && !maxReached) {
       if (listCalls >= config.hacknet.maxBuysPerCycle) {
-        failure = `maxBuysPerCycle=${config.hacknet.maxBuysPerCycle} reached`;
+        maxReached = true;
         break;
       }
       listCalls += 1;
@@ -161,8 +272,16 @@ function executeHashSpends(
     }
     if (failure !== undefined) {
       log(
-        `hacknet: hash spend "${spend.upgrade}"${targetNote} failed: ${failure}; list stopped for this tick`,
+        `hacknet: hash spend "${spend.upgrade}"${targetNote} failed: ${failure}; skipping to lower-priority entries`,
       );
+      if (resolvedIndex >= 0) {
+        runFallback(resolvedIndex + 1);
+        return done;
+      }
+      continue;
+    }
+    if (maxReached) {
+      capReachedLine();
       return done;
     }
   }

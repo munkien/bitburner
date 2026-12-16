@@ -197,7 +197,8 @@ export interface HacknetObservation {
   readonly hashUpgradeLevels: Readonly<Partial<Record<HashUpgradeName, number>>>;
   /**
    * Live `hashCost(upgrade, 1)` for "Sell for Money" and every upgrade the
-   * config's `hashSpend` list names. Empty in node mode (spec § 14.3).
+   * config's `hashSpend` list names (including conditional entries, so a
+   * branch switch never lacks a cost read). Empty in node mode (spec § 14.3).
    */
   readonly hashCosts?: Readonly<Partial<Record<HashUpgradeName, number>>>;
   /** `getPlayer().mults.hacknet_node_money`, or 1 when unavailable. */
@@ -243,9 +244,25 @@ export interface HacknetHashSpend {
   readonly count: number;
 }
 
+/** One resolved hash-list entry (conditions applied, dynamic target resolved). */
+export interface HacknetHashListEntry {
+  readonly upgrade: HashUpgradeName;
+  /** Resolved target for a targeted upgrade; omitted for untargeted ones. */
+  readonly target?: string;
+  /** Stop buying this entry once its level reaches this cap. */
+  readonly maxLevel?: number;
+}
+
 export interface HacknetDecision {
   readonly actions: readonly HacknetAction[];
   readonly hashSpends: readonly HacknetHashSpend[];
+  /**
+   * The resolved ordered hash-spend list (conditions applied, dynamic target
+   * resolved) that execution may use to continue with lower-priority entries
+   * after a refused spend. Absent in node mode or when every entry was filtered
+   * out. Still capped by `hacknet.maxBuysPerCycle` during execution.
+   */
+  readonly hashList?: readonly HacknetHashListEntry[];
   /** The one-line C3 rule/threshold summary for this evaluation. */
   readonly reason: string;
   /** Why the buy loop stopped (cap, reserve, no eligible candidate, pause). */

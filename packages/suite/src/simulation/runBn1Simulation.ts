@@ -301,6 +301,8 @@ export async function runBn1Simulation(
         const cycle = runHacknetCycle(fake.ns as unknown as NsPort, fixture.config, now, {
           savingFor: signal.savingFor,
           secondsUntilNextEvaluation: ms / 1000,
+          target: signal.economyTarget,
+          bladeburnerActive: signal.bladeburnerActive,
         });
         saveHacknetStatus(fake.ns, cycle.status);
       }

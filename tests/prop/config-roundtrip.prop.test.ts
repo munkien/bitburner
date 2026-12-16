@@ -62,6 +62,8 @@ const HASH_SPEND_ENTRIES = [
   { upgrade: "Sell for Money" },
   { upgrade: "Improve Studying", maxLevel: 3 },
   { upgrade: "Reduce Minimum Security", target: "n00dles" },
+  { upgrade: "Increase Maximum Money", targetFrom: "currentTarget", when: "bladeburnerInactive" },
+  { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive" },
 ] as const;
 
 const hacknetArb = fc.record({
@@ -72,6 +74,7 @@ const hacknetArb = fc.record({
   maxBuysPerCycle: fc.integer({ min: 1, max: 1000 }),
   projectionDriftTolerance: finiteDouble(0, 0.5),
   hashSellThreshold: finiteDouble(0.1, 1),
+  signalMaxAgeMs: fc.integer({ min: 1000, max: 60_000 }),
   hashSpend: fc.array(fc.constantFrom(...HASH_SPEND_ENTRIES), { maxLength: 4 }),
 });
 

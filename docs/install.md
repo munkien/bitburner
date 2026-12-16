@@ -57,11 +57,13 @@ orchestrator when enabled and home RAM covers the script:
   evaluation interval of hash production below capacity. While main is saving
   for an augmentation it pauses buys, while overflow hash selling still runs.
 
-Both workers read the main signal (`savingFor`, `bitnodeComplete`) from
-`/data/status.json`, never write that file, and re-check live money before every
-spend. The orchestrator merges their status slices into `/data/status.json`
-without overwriting the module files, and the supervisor kills all module
-workers (including Stocks and Hacknet) on a bridge restart.
+Both workers read the main signal (`savingFor`, `bitnodeComplete`, plus
+`economyTarget` and `bladeburnerActive` for Hacknet — ignored once older than
+`hacknet.signalMaxAgeMs`) from `/data/status.json`, never write that file, and
+re-check live money before every spend. The orchestrator merges their status
+slices into `/data/status.json` without overwriting the module files, and the
+supervisor kills all module workers (including Stocks and Hacknet) on a bridge
+restart.
 
 If the bridge writes `/data/restart.request.json`, `main.ts` also kills the old
 workers, launches a fresh `orchestrator/worker.ts`, and writes

@@ -6,7 +6,7 @@
  * to `decideHacknet`, which pauses buys while it is set.
  */
 import { describe, expect, it } from "vitest";
-import { decide } from "../../packages/suite/src/orchestrator/decide";
+import { decide, currentEconomyTarget } from "../../packages/suite/src/orchestrator/decide";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import { decideHacknet } from "../../packages/suite/src/hacknet/strategy.ts";
 import type { HacknetObservation } from "../../packages/suite/src/hacknet/types";
@@ -20,6 +20,7 @@ import {
   makeConfig,
   makeFaction,
   makeObservation,
+  makeServer,
 } from "./orchestrator-fixtures";
 
 const GEN1_PRICE = 70_000_000;
@@ -307,5 +308,77 @@ describe("Hacknet strategy inputs", () => {
         savingFor: null,
       }),
     ).toThrow("nodes exploded");
+  });
+
+  function serverHashes(hashes: number): HacknetObservation {
+    const base = oneNode();
+    return {
+      ...base,
+      mode: "servers",
+      count: 1,
+      max: 20,
+      nodes: [{ ...base.nodes[0]!, cache: 1, hashCapacity: 1024, ramUsed: 0 }],
+      purchaseCost: Number.POSITIVE_INFINITY,
+      hashes,
+      hashCapacity: 1024,
+      hashUpgradeLevels: {},
+      hashCosts: {},
+    };
+  }
+
+  it("resolves currentEconomyTarget from rooted eligible servers each observation", () => {
+    const n00dles = makeServer({
+      hostname: "n00dles",
+      hasAdminRights: true,
+      moneyMax: 1_000,
+      minDifficulty: 1,
+      hackDifficulty: 1,
+      requiredHackingSkill: 1,
+    });
+    const alpha = makeServer({
+      hostname: "alpha",
+      hasAdminRights: true,
+      moneyMax: 1_000_000_000,
+      minDifficulty: 1,
+      hackDifficulty: 1,
+      requiredHackingSkill: 1,
+    });
+    const first = makeObservation({
+      singularityAvailable: false,
+      player: { money: 0, hackingLevel: 1, portOpeners: [] },
+      servers: [n00dles, alpha],
+    });
+    expect(currentEconomyTarget(first, config())?.hostname).toBe("alpha");
+
+    const next = makeObservation({
+      singularityAvailable: false,
+      player: { money: 0, hackingLevel: 1, portOpeners: [] },
+      servers: [n00dles, { ...alpha, hasAdminRights: false }],
+    });
+    expect(currentEconomyTarget(next, config())?.hostname).toBe("n00dles");
+  });
+
+  it("derives the goal-aware hash decision from the supplied target and Bladeburner activity", () => {
+    const economy = decideHacknet(serverHashes(150), config(), {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: false,
+    });
+    expect(economy.hashSpends).toEqual([
+      { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { source: "list", upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
+    ]);
+
+    const bladeburner = decideHacknet(serverHashes(500), config(), {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: true,
+    });
+    expect(bladeburner.hashSpends).toEqual([
+      { source: "list", upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { source: "list", upgrade: "Exchange for Bladeburner SP", count: 1 },
+    ]);
   });
 });

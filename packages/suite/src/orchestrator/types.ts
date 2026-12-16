@@ -92,6 +92,12 @@ export interface PlayerObservation {
    * the action cancels work, so the planner defers regular work.
    */
   readonly bladeburnerExclusive?: boolean;
+  /**
+   * True while the Bladeburner worker's home status reports a running division
+   * session (v3.0.1 `inBladeburner()`). Hacknet's goal-aware default uses this
+   * to choose Bladeburner Rank/SP hash upgrades over economy upgrades.
+   */
+  readonly bladeburnerActive?: boolean;
 }
 
 export interface HomeObservation {
@@ -229,6 +235,18 @@ export interface Status {
   readonly savingFor?: SavingFor | null;
   /** True when the ledger marks the current BitNode complete. */
   readonly bitnodeComplete?: boolean;
+  /**
+   * Current best rooted economy target hostname (re-derived from the
+   * observation every orchestrator tick); Hacknet reads it for
+   * `targetFrom: "currentTarget"` entries. Null when none is farmable.
+   */
+  readonly economyTarget?: string | null;
+  /**
+   * True while `/data/bladeburner.json` reports a running division session
+   * (`state === "running"` and `inDivision === true`); module workers read it
+   * for campaign-conditioned hash entries.
+   */
+  readonly bladeburnerActive?: boolean;
   /**
    * The main → sleeves-worker coordination signal (spec § 4.3), written every
    * tick while `sleeves.enabled`. Absent when the module is disabled.

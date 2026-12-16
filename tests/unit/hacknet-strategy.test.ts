@@ -277,16 +277,135 @@ describe("criterion 3: pause while saving for an augmentation", () => {
   });
 });
 
-  it("never sells hashes for cash from the list below the overflow guard", () => {
+  it("keeps Sell for Money overflow-only by default and spends it from the list only when explicitly configured", () => {
     const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
     fake.mutate.setHashCapacity(1024);
     fake.mutate.setHashes(500);
-    const cfg = config({ hashSpend: [{ upgrade: "Sell for Money" }] });
-    const obs = observeHacknet(fake.ns, cfg);
-    const decision = decideHacknet(obs, cfg, { money: 0, savingFor: null });
-    expect(decision.hashSpends).toEqual([]);
-    expect(obs.hashes).toBe(500);
+    const defaultCfg = config();
+    const defaultObs = observeHacknet(fake.ns, defaultCfg);
+    // The default list has goal entries only; below the overflow threshold
+    // nothing is sold into cash even when no target is available.
+    const defaultDecision = decideHacknet(defaultObs, defaultCfg, {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: false,
+    });
+    expect(defaultDecision.hashSpends.every((spend) => spend.upgrade !== "Sell for Money")).toBe(
+      true,
+    );
+    expect(defaultObs.hashes).toBe(500);
+
+    const cashCfg = config({ maxBuysPerCycle: 2, hashSpend: [{ upgrade: "Sell for Money" }] });
+    const cashObs = observeHacknet(fake.ns, cashCfg);
+    const cashDecision = decideHacknet(cashObs, cashCfg, { money: 0, savingFor: null });
+    expect(cashDecision.hashSpends).toEqual([
+      { source: "list", upgrade: "Sell for Money", count: 2 },
+    ]);
   });
+
+describe("goal-aware default hash priority", () => {
+  function serverObsWith(cfg: Config, hashes: number) {
+    const fake = observeFake([{ level: 100, ram: 64, cores: 8, cache: 1 }], { mode: "servers" });
+    fake.mutate.setHashCapacity(1024);
+    fake.mutate.setHashes(hashes);
+    return observeHacknet(fake.ns, cfg);
+  }
+  function serverObs(hashes: number, cfg: Config) {
+    return serverObsWith(cfg, hashes);
+  }
+
+  it("uses the economy branch with the current target when Bladeburner is inactive", () => {
+    const cfg = config();
+    const obs = serverObs(150, cfg);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: false,
+    });
+    expect(decision.hashList).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", maxLevel: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles" },
+    ]);
+    expect(decision.hashSpends).toEqual([
+      { source: "list", upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { source: "list", upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
+    ]);
+  });
+
+  it("uses Bladeburner Rank/SP when Bladeburner is active", () => {
+    const cfg = config();
+    const obs = serverObs(500, cfg);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: true,
+    });
+    expect(decision.hashList).toEqual([
+      { upgrade: "Exchange for Bladeburner Rank", maxLevel: 1 },
+      { upgrade: "Exchange for Bladeburner SP" },
+    ]);
+    expect(decision.hashSpends).toEqual([
+      { source: "list", upgrade: "Exchange for Bladeburner Rank", count: 1 },
+      { source: "list", upgrade: "Exchange for Bladeburner SP", count: 1 },
+    ]);
+  });
+
+  it("reports a target-required entry unavailable once and skips it when no economy target exists", () => {
+    const cfg = config();
+    const obs = serverObs(100, cfg);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      target: null,
+      bladeburnerActive: false,
+    });
+    expect(decision.hashSpends).toEqual([]);
+    expect(decision.hashList).toBeUndefined();
+    expect(decision.hashWarnings).toEqual([
+      'unavailable "Increase Maximum Money": no current economy target',
+      'unavailable "Reduce Minimum Security": no current economy target',
+    ]);
+  });
+
+  it("reports a target-required entry with no current target once and still runs lower entries", () => {
+    const cfg = config({
+      maxBuysPerCycle: 5,
+      hashSpend: [
+        { upgrade: "Increase Maximum Money", targetFrom: "currentTarget" },
+        { upgrade: "Generate Coding Contract" },
+      ],
+    });
+    const obs = serverObsWith(cfg, 100);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      target: null,
+      bladeburnerActive: false,
+    });
+    expect(decision.hashWarnings).toEqual([
+      'unavailable "Increase Maximum Money": no current economy target',
+    ]);
+    expect(decision.hashSpends).toEqual([
+      { source: "list", upgrade: "Generate Coding Contract", count: 2 },
+    ]);
+  });
+
+  it("excludes entries whose campaign condition does not hold without reporting them unavailable", () => {
+    const cfg = config();
+    const obs = serverObs(500, cfg);
+    const decision = decideHacknet(obs, cfg, {
+      money: 0,
+      savingFor: null,
+      target: "n00dles",
+      bladeburnerActive: true,
+    });
+    expect(decision.hashList?.some((entry) => entry.target !== undefined)).toBe(false);
+    expect(decision.hashWarnings).toBeUndefined();
+  });
+});
 
 describe("§ 7.4 step 3: the cache-rule head", () => {
   function serversObs(hashes: number, capacity: number, cfg: Config) {
@@ -298,14 +417,13 @@ describe("§ 7.4 step 3: the cache-rule head", () => {
 
   it("an entry capped by this tick's spending is no longer the head, so no cache is bought", () => {
     const cfg = config({
-      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 1 }, { upgrade: "Sell for Money" }],
+      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 1 }],
       // Room for every eligible buy, so a cache candidate would be reached.
       maxBuysPerCycle: 1000,
     });
     const obs = serversObs(60, 64, cfg);
     const decision = decideHacknet(obs, cfg, { money: 1e11, savingFor: null });
     // 60 ≥ 57.6 → overflow sells 1 (56 left); studying 50 → level 1 = capped (6 left).
-    // The Sell for Money list entry is ignored; cash is only the overflow guard.
     expect(decision.hashSpends).toEqual([
       { source: "overflow", upgrade: "Sell for Money", count: 1 },
       { source: "list", upgrade: "Improve Studying", count: 1 },
@@ -316,7 +434,7 @@ describe("§ 7.4 step 3: the cache-rule head", () => {
 
   it("the same uncapped head (100 > capacity 64) does make cache a candidate", () => {
     const cfg = config({
-      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 2 }, { upgrade: "Sell for Money" }],
+      hashSpend: [{ upgrade: "Improve Studying", maxLevel: 2 }],
       maxBuysPerCycle: 1000,
     });
     const obs = serversObs(60, 64, cfg);

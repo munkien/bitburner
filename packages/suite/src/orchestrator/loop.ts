@@ -2,7 +2,7 @@ import type { Config } from "../config/types.ts";
 import { CONFIG_PATH, loadConfigFile } from "../config/load.ts";
 import type { NsPort } from "./ns.ts";
 import { observe } from "./observe.ts";
-import { decide } from "./decide.ts";
+import { decide, currentEconomyTarget } from "./decide.ts";
 import type { ActionExecutor, BatchLauncher, DestroyWorldDaemon } from "./act.ts";
 import { createActionExecutor } from "./act.ts";
 import {
@@ -268,6 +268,8 @@ export async function runTick(context: TickContext): Promise<TickResult> {
   const status: Status = {
     ...baseStatus,
     bitnodeComplete: isBitnodeComplete(context.ledger, String(bitnode)),
+    economyTarget: currentEconomyTarget(observation, context.config)?.hostname ?? null,
+    bladeburnerActive: observation.player.bladeburnerActive === true,
     ...(execution.gangLaunch === undefined
       ? {}
       : { gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason } }),
@@ -474,6 +476,8 @@ function initialStatus(
     runState: "running",
     savingFor: null,
     bitnodeComplete: false,
+    economyTarget: null,
+    bladeburnerActive: false,
   };
 }
 
@@ -676,6 +680,8 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
             ...status,
             updatedAt: at,
             runState: "running",
+            economyTarget: null,
+            bladeburnerActive: false,
             warnings: [...status.warnings, `watchdog: ${crash.reason}`],
           },
           moduleSliceOptions(options.ns, options.config),
@@ -693,6 +699,8 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
           updatedAt: at,
           runState: "failed",
           nextGoal: "stopped",
+          economyTarget: null,
+          bladeburnerActive: false,
           warnings: [...status.warnings, `watchdog: ${crash.reason}`],
         },
         moduleSliceOptions(options.ns, options.config),

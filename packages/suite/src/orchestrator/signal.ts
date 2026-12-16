@@ -2,9 +2,11 @@
  * Main → module-worker signal read from `/data/status.json`.
  *
  * The orchestrator worker writes `savingFor` (the augmentation the planner is
- * saving for) and `bitnodeComplete` on every status write. Module workers read
- * only those fields; they never write `/data/status.json` themselves, so the
- * status file stays single-writer while the workers own their own state files.
+ * saving for), `bitnodeComplete`, `economyTarget` and `bladeburnerActive` on
+ * every status write. Module workers read only those fields; they never write
+ * `/data/status.json` themselves, so the status file stays single-writer while
+ * the workers own their own state files. `updatedAt` lets Hacknet reject stale
+ * signal fields using `hacknet.signalMaxAgeMs`.
  */
 import type { SavingFor } from "./types.ts";
 
@@ -14,12 +16,22 @@ export interface MainSignal {
   readonly savingFor: SavingFor | null;
   readonly bitnodeComplete: boolean;
   readonly updatedAt: number | null;
+  /**
+   * Current best rooted economy target hostname from the orchestrator's
+   * observation, used by Hacknet `targetFrom: "currentTarget"`. Null when none
+   * is farmable.
+   */
+  readonly economyTarget: string | null;
+  /** True while /data/bladeburner.json reports state running + inDivision true. */
+  readonly bladeburnerActive: boolean;
 }
 
 const EMPTY_SIGNAL: MainSignal = Object.freeze({
   savingFor: null,
   bitnodeComplete: false,
   updatedAt: null,
+  economyTarget: null,
+  bladeburnerActive: false,
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -70,10 +82,17 @@ export function parseMainSignal(text: string | null): MainSignal {
     }
   }
   const bitnodeComplete = parsed["bitnodeComplete"] === true;
+  const economyTarget =
+    typeof parsed["economyTarget"] === "string" && parsed["economyTarget"].length > 0
+      ? parsed["economyTarget"]
+      : null;
+  const bladeburnerActive = parsed["bladeburnerActive"] === true;
   return {
     savingFor: savingFor ?? null,
     bitnodeComplete,
     updatedAt,
+    economyTarget,
+    bladeburnerActive,
   };
 }
 

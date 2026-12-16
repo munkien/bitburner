@@ -2,9 +2,11 @@
  * Hacknet worker: the separate game script (`hacknet/worker.ts`) that owns
  * every `ns.hacknet` reference and writes `/data/hacknet.json`.
  *
- * Each loop re-reads `/data/config.json` (hot disable), reads `savingFor` from
- * `/data/status.json`, runs one Hacknet evaluation with a one-second overflow
- * window, writes its status file and sleeps one second. The launcher
+ * Each loop re-reads `/data/config.json` (hot disable), reads the main status
+ * signal (`savingFor`, `economyTarget`, `bladeburnerActive`, `updatedAt`) and
+ * ignores `economyTarget`/`bladeburnerActive` once older than
+ * `hacknet.signalMaxAgeMs`, runs one Hacknet evaluation with a one-second
+ * overflow window, writes its status file and sleeps one second. The launcher
  * (`hacknet/launch.ts`) is called by the orchestrator worker; neither `main.ts`
  * nor `orchestrator/worker.ts` references `ns.hacknet`.
  */
@@ -63,9 +65,15 @@ export async function runHacknetWorker(
       return { cycles, exit: "disabled" };
     }
     const signal = readMainSignal(ns);
-    const result = runHacknetCycle(ns, config, now(), {
+    const nowMs = now();
+    const signalFresh =
+      signal.updatedAt !== null &&
+      Math.abs(nowMs - signal.updatedAt) <= config.hacknet.signalMaxAgeMs;
+    const result = runHacknetCycle(ns, config, nowMs, {
       savingFor: signal.savingFor,
       secondsUntilNextEvaluation: EVAL_INTERVAL_SEC,
+      target: signalFresh ? signal.economyTarget : null,
+      bladeburnerActive: signalFresh ? signal.bladeburnerActive : false,
     });
     const failure = saveHacknetStatus(ns, result.status);
     if (failure !== null) {

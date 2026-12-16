@@ -130,6 +130,21 @@ function selectTarget(
   )[0];
 }
 
+/**
+ * The current best rooted economy target, re-derived from the observation
+ * every tick. Hacknet uses this for `targetFrom: "currentTarget"` entries so a
+ * hash upgrade can never point at a stale or invented hostname.
+ */
+export function currentEconomyTarget(
+  observation: Observation,
+  config: Config,
+): ServerObservation | undefined {
+  const rooted = observation.servers.filter((server) =>
+    isTargetEligible(server, observation.player.hackingLevel),
+  );
+  return selectTarget(rooted, config);
+}
+
 /** C3 line for the capacity step; the caps and reserve are applied by the budget function. */
 const capacityReason =
   "buy home RAM or a cloud server when spending.homeRam.cap, spending.cloudServers.cap and the reserve allow";
@@ -683,7 +698,8 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
   return progressionDecision(view);
 }
 
-/** Pure decision step. Same observation, config and ledger always produce the
+/**
+ * Pure decision step. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
 export function decide(observation: Observation, config: Config, ledger: Ledger): Decision {
