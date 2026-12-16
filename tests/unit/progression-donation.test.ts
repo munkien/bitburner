@@ -521,6 +521,22 @@ describe("progression donation: executor guards", () => {
       kind: "state",
       reason: "unknown",
     });
+
+    // Money changes every tick from income; an unknown refusal must stay
+    // bounded by the cooldown instead of retrying every tick.
+    const changedMoney = planProgression(
+      { ...donationObservation({ money: 25_000_000_000 }), now: 3_000 },
+      config,
+      result.ledger,
+    );
+    expect(changedMoney.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
+    expect(changedMoney.reason).toMatch(/previously refused/i);
+    const afterCooldown = planProgression(
+      { ...donationObservation({ money: 25_000_000_000 }), now: 302_000 },
+      config,
+      result.ledger,
+    );
+    expect(afterCooldown.intent).toMatchObject({ kind: "donate", faction: "CyberSec" });
   });
 
   it("keeps a permanent game-rule refusal disabled on its BitNode only", () => {

@@ -194,9 +194,13 @@ function liveDonationSnapshot(
     const player = ns.getPlayer();
     if (typeof player.money === "number" && Number.isFinite(player.money)) {
       money = player.money;
+    } else {
+      liveReadsComplete = false;
     }
     if (player.factions !== undefined) {
       isMember = player.factions.includes(factionName);
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
     liveReadsComplete = false;
@@ -205,6 +209,8 @@ function liveDonationSnapshot(
     const liveFavor = ns.singularity.getFactionFavor(factionName);
     if (typeof liveFavor === "number" && Number.isFinite(liveFavor)) {
       favor = liveFavor;
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
     liveReadsComplete = false;
@@ -213,6 +219,8 @@ function liveDonationSnapshot(
     const liveRequired = ns.getFavorToDonate();
     if (typeof liveRequired === "number" && Number.isFinite(liveRequired)) {
       favorRequired = liveRequired;
+    } else {
+      liveReadsComplete = false;
     }
   } catch {
     liveReadsComplete = false;

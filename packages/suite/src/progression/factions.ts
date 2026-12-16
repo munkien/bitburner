@@ -226,13 +226,9 @@ function refusalStateChanged(
     case "money":
       return observation.player.money !== refusal.money || amount !== refusal.amount;
     case "unknown":
-      return (
-        faction.isMember !== refusal.isMember ||
-        faction.favor !== refusal.favor ||
-        favorRequired !== refusal.favorRequired ||
-        observation.player.money !== refusal.money ||
-        amount !== refusal.amount
-      );
+      // An incomplete snapshot cannot distinguish a relevant change from
+      // normal income/drift, so only the configured cooldown may retry it.
+      return false;
   }
 }
 
