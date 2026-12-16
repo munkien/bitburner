@@ -16,3 +16,4 @@ Created 2026-12-16 on `munkien/bitburner`:
 - [#13](https://github.com/munkien/bitburner/issues/13) — Fresh BN1 bootstrap: automate the first economy-only world-daemon flow without Source-File 4
 - [#14](https://github.com/munkien/bitburner/issues/14) — Repository surface: README, MIT license and NS/Remote API coverage matrix
 - [#15](https://github.com/munkien/bitburner/issues/15) — Progression: hold augmentations until a meaningful install
+- [#16](https://github.com/munkien/bitburner/issues/16) — Entrypoint RAM: extract stocks and hacknet into dedicated workers
