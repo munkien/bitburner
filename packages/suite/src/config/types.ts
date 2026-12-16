@@ -208,6 +208,12 @@ export interface Hacknet {
   readonly projectionDriftTolerance: number;
   /** Sell hashes for money once hashes reach this share of capacity. */
   readonly hashSellThreshold: number;
+  /**
+   * Maximum age of the `/data/status.json` main signal before Hacknet ignores
+   * its `economyTarget` and `bladeburnerActive` fields (stale/missing signal
+   * falls back to no target and inactive Bladeburner).
+   */
+  readonly signalMaxAgeMs: number;
   /** Ordered hash upgrades; strict priority, lower entries never jump the head for affordability. */
   readonly hashSpend: readonly HashSpendEntry[];
 }

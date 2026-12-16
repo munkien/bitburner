@@ -15,7 +15,7 @@ import { runHacknetWorker } from "../../packages/suite/src/hacknet/worker";
 import { parseMainSignal, STATUS_PATH } from "../../packages/suite/src/orchestrator/signal";
 import { loadStocksFile } from "../../packages/suite/src/stocks/state";
 import { runStocksWorker } from "../../packages/suite/src/stocks/worker";
-import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
+import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture, loadStockFixture } from "../../packages/suite/src/testing/fixtures";
 
 function seedStatus(
@@ -124,6 +124,85 @@ describe("main signal parsing", () => {
 });
 
 describe("hacknet worker honors the saving signal", () => {
+  function serverHacknetFake(updatedAt: number): FakeNsHandle {
+    const base = loadBn1Fixture("sf4");
+    base.player.money = 0;
+    const fake = createFakeNs({ fixture: base, scriptRam: {} });
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(base.config));
+    fake.mutate.setServer("n00dles", { hasAdminRights: true });
+    fake.mutate.setHacknetMode("servers");
+    fake.mutate.setHacknetNodes([{ level: 100, ram: 64, cores: 8, cache: 1 }]);
+    fake.mutate.setHashCapacity(1024);
+    fake.mutate.setHashes(100);
+    fake.fs.seed(
+      STATUS_PATH,
+      JSON.stringify({
+        updatedAt,
+        savingFor: null,
+        bitnodeComplete: false,
+        economyTarget: "n00dles",
+        bladeburnerActive: true,
+      }),
+    );
+    return fake;
+  }
+
+  it("uses fresh signal fields and ignores stale economyTarget/bladeburnerActive", async () => {
+    const fresh = serverHacknetFake(1_000);
+    await runHacknetWorker(fresh.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
+    // Fresh: Bladeburner branch takes priority over economy, but 100 hashes
+    // cannot afford Bladeburner Rank (250), so no stale economy target is used.
+    expect(fresh.inspect().hacknet.hashSpends).toEqual([]);
+    expect(
+      fresh
+        .inspect()
+        .logs.some((line) => line.includes('Exchange for Bladeburner Rank')),
+    ).toBe(true);
+
+    const economyFresh = serverHacknetFake(1_000);
+    economyFresh.fs.seed(
+      STATUS_PATH,
+      JSON.stringify({
+        updatedAt: 1_000,
+        savingFor: null,
+        bitnodeComplete: false,
+        economyTarget: "n00dles",
+        bladeburnerActive: false,
+      }),
+    );
+    await runHacknetWorker(economyFresh.ns, {
+      maxCycles: 1,
+      now: () => 1_000,
+      sleep: async () => undefined,
+    });
+    expect(economyFresh.inspect().hacknet.hashSpends).toEqual([
+      { upgrade: "Increase Maximum Money", target: "n00dles", count: 1 },
+      { upgrade: "Reduce Minimum Security", target: "n00dles", count: 1 },
+    ]);
+
+    const stale = serverHacknetFake(1_000);
+    const signalMaxAgeMs = DEFAULTS.hacknet.signalMaxAgeMs;
+    await runHacknetWorker(stale.ns, {
+      maxCycles: 1,
+      now: () => 1_000 + signalMaxAgeMs + 1,
+      sleep: async () => undefined,
+    });
+    // Stale: both fields are dropped, so neither stale Bladeburner nor the
+    // stale economy target is used (target-required entries report unavailable).
+    expect(stale.inspect().hacknet.hashSpends).toEqual([]);
+    expect(
+      stale
+        .inspect()
+        .printLogs.some((line) =>
+          line.includes('unavailable "Increase Maximum Money": no current economy target'),
+        ),
+    ).toBe(true);
+  });
+
   it("pauses buys while savingFor is set in status.json and resumes when cleared", async () => {
     const config = loadBn1Fixture("sf4").config;
     const fake = hacknetFake(config);

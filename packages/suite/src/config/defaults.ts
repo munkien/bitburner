@@ -129,6 +129,7 @@ export const DEFAULTS: Config = {
     maxBuysPerCycle: 50,
     projectionDriftTolerance: 0.01,
     hashSellThreshold: 0.9,
+    signalMaxAgeMs: 10_000,
     hashSpend: [
       { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive", maxLevel: 1 },
       { upgrade: "Exchange for Bladeburner SP", when: "bladeburnerActive" },

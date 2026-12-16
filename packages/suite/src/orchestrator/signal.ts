@@ -2,9 +2,11 @@
  * Main → module-worker signal read from `/data/status.json`.
  *
  * The orchestrator worker writes `savingFor` (the augmentation the planner is
- * saving for) and `bitnodeComplete` on every status write. Module workers read
- * only those fields; they never write `/data/status.json` themselves, so the
- * status file stays single-writer while the workers own their own state files.
+ * saving for), `bitnodeComplete`, `economyTarget` and `bladeburnerActive` on
+ * every status write. Module workers read only those fields; they never write
+ * `/data/status.json` themselves, so the status file stays single-writer while
+ * the workers own their own state files. `updatedAt` lets Hacknet reject stale
+ * signal fields using `hacknet.signalMaxAgeMs`.
  */
 import type { SavingFor } from "./types.ts";
 

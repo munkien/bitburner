@@ -484,6 +484,7 @@
         "maxBuysPerCycle",
         "projectionDriftTolerance",
         "hashSellThreshold",
+        "signalMaxAgeMs",
         "hashSpend"
       ],
       "properties": {
@@ -525,6 +526,12 @@
           "minimum": 0.1,
           "maximum": 1,
           "description": "Sell hashes for money once hashes reach this share of capacity"
+        },
+        "signalMaxAgeMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 60000,
+          "description": "Maximum age in ms of the main status signal before Hacknet ignores economyTarget and bladeburnerActive"
         },
         "hashSpend": {
           "type": "array",

@@ -133,6 +133,7 @@
     "maxBuysPerCycle": 50,
     "projectionDriftTolerance": 0.01,
     "hashSellThreshold": 0.9,
+    "signalMaxAgeMs": 10000,
     "hashSpend": [
       {
         "upgrade": "Exchange for Bladeburner Rank",

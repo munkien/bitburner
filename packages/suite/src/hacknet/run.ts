@@ -2,10 +2,10 @@
  * One Hacknet worker cycle: observe → decide → execute → status.
  *
  * Runs in `hacknet/worker.ts` once per second (the old orchestrator tick), with
- * the `savingFor` signal read from `/data/status.json` and live money from
- * `getPlayer()`. `executeHacknet` re-checks live money before every buy against
- * `hacknet.reserve` and the cycle cap, so a concurrent phase purchase cannot
- * make the worker breach either.
+ * the `savingFor`, `economyTarget` and `bladeburnerActive` signal read from
+ * `/data/status.json` and live money from `getPlayer()`. `executeHacknet`
+ * re-checks live money before every buy against `hacknet.reserve` and the cycle
+ * cap, so a concurrent phase purchase cannot make the worker breach either.
  */
 import type { Config } from "../config/types.ts";
 import type { NsPort } from "../orchestrator/ns.ts";

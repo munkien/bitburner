@@ -74,6 +74,7 @@ const hacknetArb = fc.record({
   maxBuysPerCycle: fc.integer({ min: 1, max: 1000 }),
   projectionDriftTolerance: finiteDouble(0, 0.5),
   hashSellThreshold: finiteDouble(0.1, 1),
+  signalMaxAgeMs: fc.integer({ min: 1000, max: 60_000 }),
   hashSpend: fc.array(fc.constantFrom(...HASH_SPEND_ENTRIES), { maxLength: 4 }),
 });
 

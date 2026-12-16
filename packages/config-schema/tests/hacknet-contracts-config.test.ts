@@ -69,6 +69,7 @@ const SPEC_BALANCED_HACKNET = {
   maxBuysPerCycle: 50,
   projectionDriftTolerance: 0.01,
   hashSellThreshold: 0.9,
+  signalMaxAgeMs: 10_000,
   hashSpend: [
     { upgrade: "Exchange for Bladeburner Rank", when: "bladeburnerActive", maxLevel: 1 },
     { upgrade: "Exchange for Bladeburner SP", when: "bladeburnerActive" },
@@ -138,6 +139,9 @@ describe("config-schema: hacknet bound rejection matrix", () => {
     ],
     ["hashSellThreshold", (h) => (h.hashSellThreshold = 0.09), "/hacknet/hashSellThreshold"],
     ["hashSellThreshold", (h) => (h.hashSellThreshold = 1.01), "/hacknet/hashSellThreshold"],
+    ["signalMaxAgeMs", (h) => (h.signalMaxAgeMs = 999), "/hacknet/signalMaxAgeMs"],
+    ["signalMaxAgeMs", (h) => (h.signalMaxAgeMs = 60001), "/hacknet/signalMaxAgeMs"],
+    ["signalMaxAgeMs", (h) => (h.signalMaxAgeMs = 1000.5), "/hacknet/signalMaxAgeMs"],
   ];
 
   for (const [name, mutate, path] of rejections) {
@@ -158,10 +162,12 @@ describe("config-schema: hacknet bound rejection matrix", () => {
         h.maxBuysPerCycle = 1;
         h.projectionDriftTolerance = 0;
         h.hashSellThreshold = 0.1;
+        h.signalMaxAgeMs = 1_000;
       }),
     );
     expect(config.hacknet.maxPaybackHours).toBe(0.1);
     expect(config.hacknet.maxBuysPerCycle).toBe(1);
+    expect(config.hacknet.signalMaxAgeMs).toBe(1_000);
 
     const upper = validateConfig(
       withHacknet((h) => {
@@ -170,10 +176,12 @@ describe("config-schema: hacknet bound rejection matrix", () => {
         h.maxBuysPerCycle = 1000;
         h.projectionDriftTolerance = 0.5;
         h.hashSellThreshold = 1;
+        h.signalMaxAgeMs = 60_000;
       }),
     );
     expect(upper.hacknet.maxPaybackHours).toBe(168);
     expect(upper.hacknet.maxBuysPerCycle).toBe(1000);
+    expect(upper.hacknet.signalMaxAgeMs).toBe(60_000);
   });
 });
 
