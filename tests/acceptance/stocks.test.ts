@@ -48,8 +48,8 @@ describe("A9 fixture oracles", () => {
     expect(exits[0]).toMatchObject({ symbol: "ECP", shares: 1_000_000_000 });
     const sell = result.trades.find((trade) => trade.side === "sell");
     expect(sell).toMatchObject({ symbol: "ECP", shares: 1_000_000_000, price: 7 });
-    expect(result.ledger.stocks?.portfolio?.realizedPnl).toBe(-3_000_000_000);
-    expect(result.ledger.stocks?.portfolio?.haltedAt).not.toBeNull();
+    expect(result.state.portfolio?.realizedPnl).toBe(-3_000_000_000);
+    expect(result.state.portfolio?.haltedAt).not.toBeNull();
     expect(result.actions.some((action) => action.kind === "enterLong")).toBe(false);
   });
 
@@ -57,7 +57,7 @@ describe("A9 fixture oracles", () => {
     const result = await runStockScenario("flat");
     expect(result.actions).toHaveLength(0);
     expect(result.trades).toHaveLength(0);
-    expect(result.ledger.stocks?.portfolio?.realizedPnl ?? 0).toBe(0);
+    expect(result.state.portfolio?.realizedPnl ?? 0).toBe(0);
   });
 
   it("thin-liquidity: clipped to getMaxShares without error", async () => {
@@ -71,13 +71,13 @@ describe("A9 fixture oracles", () => {
   it("short-refusing: one probe disables shorts durably, longs still trade", async () => {
     const result = await runStockScenario("short-refusing");
     expect(result.calls.buyShort ?? 0).toBeLessThanOrEqual(1);
-    expect(result.ledger.stocks?.shortsDisabled).toBeTruthy();
+    expect(result.state.shortsDisabled).toBeTruthy();
     const longs = result.actions.filter((action) => action.kind === "enterLong");
     expect(longs).toHaveLength(1);
     expect(longs[0]).toMatchObject({ symbol: "MGCP" });
 
     const resumed = await runStockScenario("short-refusing", {
-      resumeLedger: result.ledger,
+      resumeState: result.state,
     });
     expect(resumed.calls.buyShort ?? 0).toBe(0);
   });

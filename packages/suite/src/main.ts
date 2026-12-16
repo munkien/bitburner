@@ -2,9 +2,10 @@
  * Slim in-game entrypoint and restart supervisor.
  *
  * `main.ts` launches `orchestrator/worker.ts`, which holds the decision stack
- * (singularity, stocks, hacknet and the module launchers). The game charges
- * static RAM for every namespace referenced in this bundle, so none of those
- * APIs may be imported here.
+ * (singularity and the module launchers). Stocks and Hacknet run in their own
+ * workers, so this bundle carries no `ns.stock` or `ns.hacknet` reference. The
+ * game charges static RAM for every namespace referenced in a bundle, so none
+ * of those APIs may be imported here.
  *
  * It also consumes `/data/restart.request.json` from the bridge: on a new hash
  * it kills the old long-running workers, starts a fresh orchestrator worker
@@ -94,7 +95,9 @@ export function orchestratorWorkerRunning(ns: Pick<BootstrapNs, "ps">): boolean 
 }
 
 /** Start the orchestrator worker once if it is not already running. */
-export function ensureOrchestratorWorker(ns: Pick<BootstrapNs, "ps" | "exec">): OrchestratorLaunchOutcome {
+export function ensureOrchestratorWorker(
+  ns: Pick<BootstrapNs, "ps" | "exec">,
+): OrchestratorLaunchOutcome {
   if (orchestratorWorkerRunning(ns)) {
     return { state: "running" };
   }
@@ -177,7 +180,9 @@ export async function main(ns: BootstrapNs): Promise<void> {
       }
       lastState = result.outcome.state;
     } catch (error) {
-      ns.tprint(`[suite] bootstrap cycle error: ${error instanceof Error ? error.message : String(error)}`);
+      ns.tprint(
+        `[suite] bootstrap cycle error: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     await ns.sleep(ORCHESTRATOR_MONITOR_MS);
   }

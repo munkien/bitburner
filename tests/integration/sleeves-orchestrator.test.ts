@@ -179,7 +179,11 @@ describe("SC4: no sleeve access is a silent, reasoned no-op", () => {
     const status = statusFile(fake);
     expect(status.sleeves).toEqual({ state: "disabled", reason: "sleeves.enabled is false" });
     expect(status.coordination).toBeUndefined();
-    expect(fake.calls.some((call) => call.method === "getScriptRam")).toBe(false);
+    expect(
+      fake.calls.some(
+        (call) => call.method === "getScriptRam" && call.args[0] === "sleeves/worker.ts",
+      ),
+    ).toBe(false);
     expect(sleeveNamespaceCalls(fake)).toEqual([]);
     expect(workerExecs(fake)).toEqual([]);
     expect(

@@ -75,7 +75,6 @@ export interface ResetInfoView {
   readonly ownedAugs?: ReadonlyMap<string, number>;
 }
 
-
 /** One running script, as reported by `ns.ps`. */
 export interface ProcessInfo {
   readonly pid: number;
@@ -256,4 +255,6 @@ export interface NsPort {
 export interface LedgerIo {
   read(path: string): string;
   write(path: string, data: string, mode?: "w" | "a"): void;
+  /** Optional so tiny test IO objects can still load/persist ledgers. */
+  fileExists?(path: string, host?: string): boolean;
 }

@@ -293,6 +293,9 @@ export interface HacknetStatus {
   readonly boughtThisTick: number;
 }
 
+/** `HacknetStatus` as written to JSON: node mode's Infinity becomes `null`. */
+export type HacknetStatusRecord = Omit<HacknetStatus, "max"> & { readonly max: number | null };
+
 /**
  * The exact v3.0.1 `ns.hacknet` subset this suite may call (spec § 3, research
  * note § Hacknet). Unknown names are deliberately absent: the real namespace

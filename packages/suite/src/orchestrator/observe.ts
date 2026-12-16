@@ -1,8 +1,5 @@
-import type { Config } from "../config/types.ts";
-import { observeHacknet } from "../hacknet/observe.ts";
 import type { NsPort, ServerInfo } from "./ns.ts";
 import { BLADES_SIMULACRUM } from "./simulacrum.ts";
-import { observeStocks } from "../stocks/observe.ts";
 import {
   canReadBitNodeMultipliers,
   selectBitNodeStrategy,
@@ -16,32 +13,9 @@ import type {
   HomeObservation,
 } from "./types.ts";
 
-/** The stock slice the orchestrator may read for one tick. */
-export interface ObserveStocksOptions {
-  /** When false the stock module is skipped entirely: zero `ns.stock.*` calls. */
-  readonly enabled: boolean;
-  /** Durable `ledger.stocks.shortsDisabled` flag. */
-  readonly shortsDisabled?: boolean;
-  /** Durable `ledger.stocks.orderBookDisabled` flag. */
-  readonly orderBookDisabled?: boolean;
-  /** Read `getOrders()` only when the ledger tracks a live submission. */
-  readonly reconcileOrders?: boolean;
-}
-
 export interface ObserveOptions {
   readonly now?: number;
   readonly tick?: number;
-  /**
-   * Stock observation request. Omitted or `enabled: false` means the module is
-   * disabled and `observe()` makes no stock call at all.
-   */
-  readonly stocks?: ObserveStocksOptions;
-  /**
-   * Hacknet observation request: the config whose `hacknet` block names the
-   * hash upgrades to read. Omitted or `hacknet.enabled: false` means zero
-   * `ns.hacknet` calls.
-   */
-  readonly hacknet?: Pick<Config, "hacknet">;
 }
 
 function deepFreeze<T>(value: T): T {
@@ -170,10 +144,7 @@ function observeBitnode(ns: NsPort): BitNodeObservation {
     // Reset info is always available in the game; keep the BN1 profile fallback.
   }
   let multipliers: Readonly<Record<string, unknown>> | null = null;
-  if (
-    canReadBitNodeMultipliers(node, ownedSF) &&
-    typeof ns.getBitNodeMultipliers === "function"
-  ) {
+  if (canReadBitNodeMultipliers(node, ownedSF) && typeof ns.getBitNodeMultipliers === "function") {
     try {
       multipliers = ns.getBitNodeMultipliers() as Readonly<Record<string, unknown>>;
     } catch {
@@ -314,18 +285,6 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
   }
   const factionRepMultiplier = player.mults?.["faction_rep"];
   const now = options.now ?? Date.now();
-  const stocks =
-    options.stocks?.enabled === true
-      ? observeStocks(ns, {
-          now,
-          shortsDisabled: options.stocks.shortsDisabled === true,
-          orderBookDisabled: options.stocks.orderBookDisabled === true,
-          reconcileOrders: options.stocks.reconcileOrders === true,
-        })
-      : undefined;
-  const hacknetConfig = options.hacknet;
-  const hacknet =
-    hacknetConfig?.hacknet.enabled === true ? observeHacknet(ns, hacknetConfig) : undefined;
 
   return deepFreeze({
     tick: options.tick ?? 0,
@@ -349,8 +308,6 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     singularityAvailable,
     ...(singularityError === undefined ? {} : { singularityError }),
     ...(favorToDonate === undefined ? {} : { favorToDonate }),
-    ...(stocks === undefined ? {} : { stocks }),
-    ...(hacknet === undefined ? {} : { hacknet }),
     bitnode: observeBitnode(ns),
   });
 }

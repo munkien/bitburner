@@ -12,8 +12,8 @@ restart is split:
    suite tree, watches `packages/suite/src` for changes, and after a push writes
    `/data/restart.request.json` containing a hash and a run id.
 2. **Bootstrap/supervisor** (`main.ts`, with helpers in `supervisor.ts`) polls that
-   file and, when the hash changes, kills the old orchestrator and module workers,
-   launches a fresh `orchestrator/worker.ts`, and writes
+   file and, when the hash changes, kills the old orchestrator and module workers
+   (including `stocks/worker.ts` and `hacknet/worker.ts`), launches a fresh `orchestrator/worker.ts`, and writes
    `/data/restart.ack.json`. `supervisor.ts` can still be run standalone for the
    legacy full-`main.ts` restart path.
 
@@ -48,8 +48,7 @@ path the game would reject.
 
 ## Run it in-game
 
-With the bridge running, upload the `game-upload/` tree once by hand (including
-`main.ts` and `orchestrator/worker.ts`), then:
+With the bridge running, upload the `game-upload/` tree once by hand (including `main.ts`, `orchestrator/worker.ts`, `stocks/worker.ts`, `hacknet/worker.ts` and the other module workers), then:
 
 ```sh
 run main.ts

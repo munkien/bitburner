@@ -1,14 +1,9 @@
 import type { Config } from "../config/types.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
 import { isTargetEligible, securityExcess } from "../economy/scoring.ts";
-import { decideHacknet } from "../hacknet/strategy.ts";
-import type { HacknetDecision } from "../hacknet/types.ts";
 import { capReached, evaluateNextAugmentation } from "../progression/augmentations.ts";
 import { planProgression } from "../progression/planner.ts";
 import { effectiveMinInstallCount, resolveReputationPolicy } from "../progression/policy.ts";
-import { nextAccessPurchase } from "../stocks/access.ts";
-import { decideStocks } from "../stocks/strategy.ts";
-import { stocksLedgerOrEmpty } from "../stocks/types.ts";
 import { effectiveReserve } from "./budget.ts";
 import { isBitnodeComplete } from "./ledger.ts";
 import { BLADES_SIMULACRUM } from "./simulacrum.ts";
@@ -30,7 +25,6 @@ import type {
   ServerObservation,
 } from "./types.ts";
 import type { Ledger } from "./types.ts";
-import type { StockDecision } from "../stocks/types.ts";
 
 type Thresholds = Readonly<Record<string, number | string | boolean>>;
 
@@ -358,7 +352,11 @@ function purchasedThisTick(decision: Decision): SavingFor | null {
  * slot: starting faction work would cancel it (and the game would cancel the
  * Bladeburner action in turn). Farm instead and keep the rep goal parked.
  */
-function exclusiveBladeburnerDeferral(view: View, phase: Phase, faction: string): Decision | undefined {
+function exclusiveBladeburnerDeferral(
+  view: View,
+  phase: Phase,
+  faction: string,
+): Decision | undefined {
   if (view.obs.player.bladeburnerExclusive !== true) {
     return undefined;
   }
@@ -701,129 +699,9 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
 }
 
 /**
- * Optional, non-game inputs to the pure decision. Every option is an explicit
- * caller input, so the same observation/config/ledger/options still produce the
- * same decision.
- */
-export interface DecideOptions {
-  /**
-   * Whether the stock module may produce an action set this tick. The
-   * orchestrator sets this false between stock updates so `actEveryStockUpdates`
-   * is honoured; observations may still be read for the status feed. Defaults to
-   * true for direct callers/tests.
-   */
-  readonly stocksActionDue?: boolean;
-  /**
-   * Game seconds until the next evaluation (the loop delay), so Hacknet's
-   * overflow guard leaves one interval of hash production free. Defaults to 0.
-   */
-  readonly secondsUntilNextEvaluation?: number;
-}
-
-/**
- * Attach the always-on stock module to a phase decision.
- *
- * The phase machine is untouched: stocks never decide a phase, never block one,
- * and are omitted entirely when the module is disabled (so a disabled run makes
- * zero stock calls). Both `nextAccessPurchase` and `decideStocks` are pure, so
- * the whole decision remains a function of observation + config + ledger.
- */
-function withStocks(
-  observation: Observation,
-  config: Config,
-  ledger: Ledger,
-  decision: Decision,
-  options: DecideOptions,
-): Decision {
-  const stockObservation = observation.stocks;
-  if (!config.stocks.enabled || stockObservation === undefined) {
-    return decision;
-  }
-  // Not a stock update: no access plan and no action set, so the executor
-  // cannot place a second set inside one market update. The observation itself
-  // stays available for the status feed.
-  if (options.stocksActionDue === false) {
-    return decision;
-  }
-  const stocks = stocksLedgerOrEmpty(ledger.stocks);
-  try {
-    const stockDecision = decideStocks(stockObservation, config, stocks, {
-      ...(isBitnodeComplete(ledger, String(currentBitnodeNode(observation)))
-        ? { bitnodeComplete: true }
-        : {}),
-    });
-    const access = nextAccessPurchase(stockObservation, config, stocks);
-    return Object.freeze({ ...decision, stocks: stockDecision, access });
-  } catch (error) {
-    // A thrown evaluation must not wedge the tick (spec § 3.2). Synthesize the
-    // same decision shape a normal "nothing to do" evaluation produces, with the
-    // failure text as the reason the loop logs and persists. No access plan is
-    // emitted on a failed evaluation: buying a tier against unknown state would
-    // be an irreversible action taken blind.
-    const message = error instanceof Error ? error.message : String(error);
-    const failed: StockDecision = Object.freeze({
-      actions: Object.freeze([]),
-      halt: "none",
-      reason: `evaluation failed: ${message}`,
-      tuning: stocks.tuning,
-    });
-    return Object.freeze({ ...decision, stocks: failed, access: null });
-  }
-}
-
-/**
- * Attach the always-on Hacknet module (spec § 4.1, § 14.10). It reads the phase
- * decision's `savingFor` (never recomputes it) and the observed money; a
- * disabled module or a missing observation leaves the decision untouched.
- */
-function withHacknet(
-  observation: Observation,
-  config: Config,
-  decision: Decision,
-  options: DecideOptions,
-): Decision {
-  const hacknetObservation = observation.hacknet;
-  if (!config.hacknet.enabled || hacknetObservation === undefined) {
-    return decision;
-  }
-  try {
-    const hacknet = decideHacknet(hacknetObservation, config, {
-      money: observation.player.money,
-      savingFor: decision.savingFor ?? null,
-      secondsUntilNextEvaluation: options.secondsUntilNextEvaluation ?? 0,
-      target: currentEconomyTarget(observation, config)?.hostname ?? null,
-      bladeburnerActive: observation.player.bladeburnerActive === true,
-    });
-    return Object.freeze({ ...decision, hacknet });
-  } catch (error) {
-    // A thrown evaluation must not wedge the tick: zero actions, the failure as
-    // the reason (mirrors `withStocks`).
-    const message = error instanceof Error ? error.message : String(error);
-    const stopReason = `hold: hacknet evaluation failed: ${message}`;
-    const failed: HacknetDecision = Object.freeze({
-      actions: Object.freeze([]),
-      hashSpends: Object.freeze([]),
-      reason: stopReason,
-      stopReason,
-    });
-    return Object.freeze({ ...decision, hacknet: failed });
-  }
-}
-
-/**
  * Pure decision step. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
-export function decide(
-  observation: Observation,
-  config: Config,
-  ledger: Ledger,
-  options: DecideOptions = {},
-): Decision {
-  return withHacknet(
-    observation,
-    config,
-    withStocks(observation, config, ledger, decidePhase(observation, config, ledger), options),
-    options,
-  );
+export function decide(observation: Observation, config: Config, ledger: Ledger): Decision {
+  return decidePhase(observation, config, ledger);
 }

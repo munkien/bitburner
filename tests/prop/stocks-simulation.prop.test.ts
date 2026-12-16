@@ -547,7 +547,7 @@ describe("stock simulation property gates", () => {
         const result = await runStockFixtureScenario(fixture, { runAllUpdates: true });
         expect(result.actions).toEqual([]);
         expect(result.trades).toEqual([]);
-        expect(result.ledger.stocks?.tuning ?? {}).toEqual({});
+        expect(result.state.tuning ?? {}).toEqual({});
         checked += 1;
       }
       expect(checked).toBe(SEEDS.length);

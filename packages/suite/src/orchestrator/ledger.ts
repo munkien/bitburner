@@ -9,10 +9,11 @@ import type {
   LedgerMilestone,
 } from "./types.ts";
 import type { LedgerIo } from "./ns.ts";
+import { STATUS_PATH } from "./signal.ts";
 
 export const LEDGER_PATH = "/data/ledger.json";
 export const LEDGER_CORRUPT_PATH = "/data/ledger.corrupt.json";
-export const STATUS_PATH = "/data/status.json";
+export { STATUS_PATH };
 export const LEDGER_VERSION = 1;
 export const DEFAULT_BITNODE = "1";
 
@@ -141,10 +142,36 @@ export function createLedger(runId: string, now: number): Ledger {
   };
 }
 
+const STOCKS_STATE_PATH = "/data/stocks.json";
+
+function stocksStateOwned(ns: LedgerIo): boolean {
+  try {
+    if (typeof ns.fileExists === "function") {
+      return ns.fileExists(STOCKS_STATE_PATH, "home");
+    }
+    return ns.read(STOCKS_STATE_PATH).trim() !== "";
+  } catch {
+    return false;
+  }
+}
+
+function withoutLegacyStocks(ledger: Ledger): Ledger {
+  if (!Object.hasOwn(ledger, "stocks")) {
+    return ledger;
+  }
+  const copy = { ...ledger } as Record<string, unknown>;
+  delete copy["stocks"];
+  return copy as unknown as Ledger;
+}
+
 /** Write the whole ledger. Returns false instead of throwing so callers can refuse the action. */
 export function persistLedger(ns: LedgerIo, ledger: Ledger): boolean {
   try {
-    ns.write(LEDGER_PATH, `${JSON.stringify(ledger, null, 2)}\n`, "w");
+    const candidate =
+      Object.hasOwn(ledger, "stocks") && stocksStateOwned(ns)
+        ? withoutLegacyStocks(ledger)
+        : ledger;
+    ns.write(LEDGER_PATH, `${JSON.stringify(candidate, null, 2)}\n`, "w");
     return true;
   } catch {
     return false;
@@ -178,6 +205,11 @@ export function loadLedger(ns: LedgerIo, options: LedgerLoadOptions): LedgerLoad
     parsed = undefined;
   }
   if (isLedger(parsed)) {
+    if (Object.hasOwn(parsed, "stocks") && stocksStateOwned(ns)) {
+      const cleaned = withoutLegacyStocks(parsed);
+      persistLedger(ns, cleaned);
+      return { ledger: cleaned, corrupt: false, warnings: [] };
+    }
     return { ledger: parsed, corrupt: false, warnings: [] };
   }
 
@@ -310,16 +342,23 @@ export interface DonationRefusalInput extends DonationRefusalSnapshot {
   readonly node: number;
   readonly at: number;
   readonly liveReadsComplete?: boolean;
+  /** Explicit local classification when the pre-call live gate knew the blocker. */
+  readonly classification?: {
+    readonly kind: DonationRefusalKind;
+    readonly reason: DonationRefusalReason;
+  };
 }
 
 /** Record or refresh a refused donation for this faction on this BitNode. */
 export function recordDonationRefusal(ledger: Ledger, input: DonationRefusalInput): Ledger {
   const key = donationRefusalKey(input.faction, input.node);
-  const classification = classifyDonationRefusal(input, {
-    ...(input.liveReadsComplete === undefined
-      ? {}
-      : { liveReadsComplete: input.liveReadsComplete }),
-  });
+  const classification =
+    input.classification ??
+    classifyDonationRefusal(input, {
+      ...(input.liveReadsComplete === undefined
+        ? {}
+        : { liveReadsComplete: input.liveReadsComplete }),
+    });
   const entry: LedgerDonationRefusal = {
     faction: input.faction,
     node: input.node,

@@ -337,7 +337,7 @@ export function executeHacknet(
   } catch (error) {
     return finish(`hold: live money unreadable (${messageOf(error)})`);
   }
-  const cap = Math.min(budget.cap, settings.maxSpendShare * (startMoney - reserve));
+  let cap = Math.min(budget.cap, settings.maxSpendShare * (startMoney - reserve));
   const budgetNote = (): string => `spent=${fmt(spent)}/cap=${fmt(cap)} reserve=${fmt(reserve)}`;
 
   for (const action of decision.actions) {
@@ -376,6 +376,10 @@ export function executeHacknet(
     if (!gate.allowed) {
       return finish(`reserve: ${gate.reason} ${budgetNote()}`);
     }
+    // Recompute the cycle cap from live money on every buy: live money plus
+    // our own spent restores the execution-start wallet, so a concurrent spend
+    // lowers the cap without double-counting our earlier buys.
+    cap = Math.min(cap, settings.maxSpendShare * (money + spent - reserve));
     if (spent + cost > cap) {
       return finish(`cap: next ${label} cost=${fmt(cost)} would exceed ${budgetNote()}`);
     }

@@ -13,7 +13,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - Bladeburner (A11): division auto-join, action ranking by estimated success chance, configured stamina recovery/resume rules, contracts, operations, black ops, team size, autolevel, skill upgrades and mock-ns formula acceptance.
 - Progression depth: per-BitNode augmentation routing, install threshold and configurable donation/work faction reputation policy with re-evaluated state-dependent donation refusals.
 - BitNode campaign core (A13/K7): BN1-12 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
-- Slim `main.ts` bootstrap + `orchestrator/worker.ts` decision worker (3.7 GB derived bootstrap RAM), orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
+- Slim `main.ts` bootstrap + `orchestrator/worker.ts` decision worker (3.7 GB derived bootstrap RAM), dedicated `stocks/worker.ts` and `hacknet/worker.ts` workers, orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
 - Config schema, presets and safety tests.
 
 ## Next

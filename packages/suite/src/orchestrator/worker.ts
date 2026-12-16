@@ -3,7 +3,8 @@
  * by the slim `main.ts` entrypoint.
  *
  * Keeping this bundle out of `main.ts` removes the static RAM cost of
- * singularity, stock and hacknet APIs from the bootstrap. Every decision still
+ * singularity from the bootstrap while the modules it launches run as separate
+ * workers (stocks, Hacknet and the other module scripts). Every decision still
  * belongs to the orchestrator.
  */
 import { createRecorder, createRunId, runOrchestrator } from "./index.ts";

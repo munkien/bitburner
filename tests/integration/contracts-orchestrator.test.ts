@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { CONFIG_PATH } from "../../packages/suite/src/config/load";
 import type { Config } from "../../packages/suite/src/config/types";
 import { CONTRACTS_WORKER_SCRIPT } from "../../packages/suite/src/contracts/launch";
+import { HACKNET_WORKER_SCRIPT } from "../../packages/suite/src/hacknet/launch";
 import {
   runContractsWorker,
   type ContractsWorkerNs,
@@ -175,8 +176,8 @@ describe("main and the worker agree on the current config", () => {
   });
 });
 
-describe("the contracts launch runs after hacknet", () => {
-  it("execs the worker after the tick's hacknet writes", async () => {
+describe("the contracts launch runs after the hacknet worker launch", () => {
+  it("execs the hacknet worker before the contracts worker on the same tick", async () => {
     const base = loadBn1Fixture("sf4");
     const fake = createFakeNs({
       fixture: {
@@ -185,20 +186,19 @@ describe("the contracts launch runs after hacknet", () => {
         home: { ...base.home, neighbors: [], maxRam: 64 },
         player: { ...base.player, money: 12_000_000 },
       },
-      scriptRam: { [CONTRACTS_WORKER_SCRIPT]: WORKER_RAM },
+      scriptRam: {
+        [CONTRACTS_WORKER_SCRIPT]: WORKER_RAM,
+        [HACKNET_WORKER_SCRIPT]: 0.1,
+      },
     });
     fake.fs.seed(CONTRACTS_WORKER_SCRIPT, "// bundled worker");
+    fake.fs.seed(HACKNET_WORKER_SCRIPT, "// bundled worker");
 
     await tick(fake, base.config, 1);
 
-    const methods = fake.calls.map((call) => call.method);
-    const hacknetWrites = methods
-      .map((method, index) => ({ method, index }))
-      .filter(({ method }) => /^hacknet\.(purchaseNode|upgrade)/.test(method));
-    const execIndex = fake.calls.findIndex(
-      (call) => call.method === "exec" && call.args[0] === CONTRACTS_WORKER_SCRIPT,
-    );
-    expect(hacknetWrites.length).toBeGreaterThan(0);
-    expect(execIndex).toBeGreaterThan(hacknetWrites[hacknetWrites.length - 1]!.index);
+    const execIndex = (script: string): number =>
+      fake.calls.findIndex((call) => call.method === "exec" && call.args[0] === script);
+    expect(execIndex(HACKNET_WORKER_SCRIPT)).toBeGreaterThanOrEqual(0);
+    expect(execIndex(CONTRACTS_WORKER_SCRIPT)).toBeGreaterThan(execIndex(HACKNET_WORKER_SCRIPT));
   });
 });

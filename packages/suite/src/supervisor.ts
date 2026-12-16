@@ -21,6 +21,8 @@ export const ENTRYPOINT = "main.ts";
  */
 export const WORKER_SCRIPTS = [
   "orchestrator/worker.ts",
+  "stocks/worker.ts",
+  "hacknet/worker.ts",
   "contracts/worker.ts",
   "sleeves/worker.ts",
   "gang/worker.ts",
@@ -65,9 +67,7 @@ function parseRequest(raw: string): RestartRequest | null {
   }
 }
 
-function readAck(
-  ns: Pick<SupervisorNs, "fileExists" | "read">,
-): RestartAck | null {
+function readAck(ns: Pick<SupervisorNs, "fileExists" | "read">): RestartAck | null {
   if (!ns.fileExists(RESTART_ACK_PATH, "home")) {
     return null;
   }

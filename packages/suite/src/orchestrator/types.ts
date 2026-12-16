@@ -6,20 +6,15 @@
  * and executed by `act.ts`. Nothing in this module touches the game.
  */
 
-import type { HacknetDecision, HacknetObservation, HacknetStatus } from "../hacknet/types.ts";
+import type { HacknetStatusRecord } from "../hacknet/types.ts";
+export type { HacknetStatusRecord };
 import type { SleevesStatusRecord } from "../sleeves/launch.ts";
 import type { GangStatusRecord } from "../gang/launch.ts";
 import type { CorporationStatusRecord } from "../corporation/launch.ts";
 import type { BladeburnerStatusRecord } from "../bladeburner/launch.ts";
 import type { BitNodeObservation } from "../campaign/types.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
-import type { AccessPlan } from "../stocks/access.ts";
-import type {
-  StockDecision,
-  StockObservation,
-  StocksLedger,
-  StocksStatus,
-} from "../stocks/types.ts";
+import type { StocksStatus } from "../stocks/types.ts";
 
 /** The phases defined by spec § 7. `idle` is the "nothing to do" state. */
 export type Phase = "money" | "rep" | "augments" | "redpill" | "worlddaemon" | "idle";
@@ -142,17 +137,6 @@ export interface Observation {
   readonly singularityError?: string;
   /** Favor required to donate, from v3.0.1 `ns.getFavorToDonate()`. */
   readonly favorToDonate?: number;
-  /**
-   * The stock-market view of this tick, present only when `stocks.enabled`.
-   * `observe.ts` delegates every stock read to `stocks/observe.ts`; a disabled
-   * module produces no field and therefore makes zero stock calls.
-   */
-  readonly stocks?: StockObservation;
-  /**
-   * The Hacknet view of this tick, present only when `hacknet.enabled`.
-   * `observe.ts` delegates every read to `hacknet/observe.ts`.
-   */
-  readonly hacknet?: HacknetObservation;
   /** Active BitNode, its multipliers and the selected campaign strategy. */
   readonly bitnode?: BitNodeObservation;
 }
@@ -187,8 +171,6 @@ export interface Ledger {
   readonly milestones: readonly LedgerMilestone[];
   readonly lastRunId: string;
   readonly lastInstallAt?: number;
-  /** Durable stock state (fallback flags, portfolio baseline, tuning). */
-  readonly stocks?: StocksLedger;
   /**
    * Donation refusals remembered per BitNode, encoded as structured entries
    * keyed `<node>:<faction>`. State-dependent refusals are re-evaluated after
@@ -242,12 +224,29 @@ export interface Status {
   /** Run lifecycle; spec § 5.2 is the data shape, this is the control field. */
   readonly runState: RunState;
   /**
-   * Stock summary for the milestone-3 UI feed (spec § 7.9), written every
-   * `stocks.statusEveryTicks` ticks. Absent when stocks are disabled.
+   * Stock summary for the milestone-3 UI feed, merged from the stocks worker's
+   * `/data/stocks.json` status slice. Absent when disabled or on an off-cadence
+   * worker cycle.
    */
   readonly stocks?: StocksStatus;
-  /** Hacknet summary (spec § 7.7). Absent when the module is disabled. */
+  /** Hacknet summary, merged from the hacknet worker's `/data/hacknet.json`. */
   readonly hacknet?: HacknetStatusRecord;
+  /** Augmentation the planner is saving for; read by module workers. */
+  readonly savingFor?: SavingFor | null;
+  /** True when the ledger marks the current BitNode complete. */
+  readonly bitnodeComplete?: boolean;
+  /**
+   * Current best rooted economy target hostname (re-derived from the
+   * observation every orchestrator tick); Hacknet reads it for
+   * `targetFrom: "currentTarget"` entries. Null when none is farmable.
+   */
+  readonly economyTarget?: string | null;
+  /**
+   * True while `/data/bladeburner.json` reports a running division session
+   * (`state === "running"` and `inDivision === true`); module workers read it
+   * for campaign-conditioned hash entries.
+   */
+  readonly bladeburnerActive?: boolean;
   /**
    * The main → sleeves-worker coordination signal (spec § 4.3), written every
    * tick while `sleeves.enabled`. Absent when the module is disabled.
@@ -264,12 +263,6 @@ export interface Status {
   /** Active BitNode profile and selected strategy (A13). */
   readonly bitnode?: BitNodeObservation;
 }
-
-/**
- * `HacknetStatus` as written to JSON. `max` is `null` in node mode, where the
- * game reports `maxNumNodes() === Infinity` (JSON cannot carry Infinity).
- */
-export type HacknetStatusRecord = Omit<HacknetStatus, "max"> & { readonly max: number | null };
 
 /** The augmentation the progression plan is saving for (spec § 4.2). */
 export interface SavingFor {
@@ -330,24 +323,11 @@ export interface Decision {
   /** True when the phase cannot advance because required state is unknown. */
   readonly parked: boolean;
   /**
-   * The pure stock action set for this tick, present only when `stocks.enabled`.
-   * It never participates in the phase machine: stocks are an always-on module.
-   */
-  readonly stocks?: StockDecision;
-  /**
-   * The next access-ladder step, or null when the 4S TIX API is already held.
-   * `act.ts` executes it before any stock entry; a newly bought tier is usable
-   * on the following cycle.
-   */
-  readonly access?: AccessPlan | null;
-  /**
    * The augmentation the plan is saving for this tick (a purchase this tick,
    * an unaffordable next augmentation, or The Red Pill farm step); null
    * otherwise. Set only by the phase decision; always-on modules read it.
    */
   readonly savingFor?: SavingFor | null;
-  /** The pure Hacknet decision, present only when `hacknet.enabled`. */
-  readonly hacknet?: HacknetDecision;
 }
 
 export interface ActionResult {
