@@ -13,10 +13,11 @@ import {
   type BladeburnerPlayerSkills,
 } from "../../packages/suite/src/bladeburner/types.ts";
 import {
+  actionTimeSeconds,
   maxActionHpLoss,
   skillMultipliers,
   staminaPenalty,
-  successChance,
+  successRange,
 } from "../../packages/suite/src/bladeburner/rules.ts";
 import { createFakeNs } from "../../packages/suite/src/testing/fakeNs.ts";
 import { loadBn1Fixture, withBladeburnerWorld, type FixtureBladeburnerWorld } from "../../packages/suite/src/testing/fixtures.ts";
@@ -95,7 +96,7 @@ function expectedBest(
     if (type === "Contracts" && !config.allowContracts) continue;
     if (type === "Operations" && !config.allowOperations) continue;
     for (const [name, def] of Object.entries(table)) {
-      const chance = successChance({
+      const [min, max] = successRange({
         type,
         def,
         level: 1,
@@ -105,17 +106,33 @@ function expectedBest(
         staminaPenalty: staminaPenalty(1000, 1000),
         city: cityStats,
       });
-      if (chance < config.minSuccessChance) continue;
+      const avg = (min + max) / 2;
+      if (avg < config.minSuccessChance) continue;
       const maxLoss = maxActionHpLoss(type, def, 1);
       if (maxLoss > 0) {
         const remaining = hp.current - maxLoss;
         const floor = (hp.max * config.hpSafetyPercent) / 100;
         if (!(remaining > 0 && remaining >= floor)) continue;
       }
-      candidates.push({ type, name, avg: chance, timeMs: def.baseDifficulty });
+      const timeMs = actionTimeSeconds({
+        type,
+        def,
+        name,
+        level: 1,
+        skills: SKILLS,
+        mults,
+      }) * 1000;
+      candidates.push({ type, name, avg, timeMs });
     }
   }
-  candidates.sort((a, b) => b.avg - a.avg || a.timeMs - b.timeMs || a.name.localeCompare(b.name));
+  const typeOrder = ["Black Operations", "Operations", "Contracts"];
+  candidates.sort(
+    (a, b) =>
+      b.avg - a.avg ||
+      a.timeMs - b.timeMs ||
+      typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type) ||
+      a.name.localeCompare(b.name),
+  );
   return candidates[0] ?? null;
 }
 

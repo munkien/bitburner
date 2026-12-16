@@ -11,7 +11,7 @@ the balanced preset lists the same values and the other presets inherit them.
 | Key | Default | Meaning |
 |---|---|---|
 | `cityPolicy` | `"stay"` | `"stay"` keeps the current city while it passes the thresholds; `"highestPopulation"` and `"lowestChaos"` pick the best eligible city. |
-| `minCityPopulation` | `500000000` | Minimum estimated city population for a city to be eligible. The default accepts a fresh city because initial estimates range over `0.5..1.5` times the `1e9` population floor. |
+| `minCityPopulation` | `500000000` | Minimum estimated city population for a city to be eligible. The default accepts any fresh city because v3.0.1 initializes `pop` in `1e9..1.5e9` and `popEst = pop * (0.5..1.5)`, i.e. estimates in `0.5e9..2.25e9`. |
 | `maxCityChaos` | `100` | Maximum city chaos for a city to be eligible. |
 | `minCityCommunities` | `1` | Minimum Synthoid communities for a city to be eligible. |
 | `chaosReductionThreshold` | `50` | While current city chaos is above this, switch to `Diplomacy`. |

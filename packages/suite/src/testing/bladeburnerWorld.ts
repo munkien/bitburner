@@ -933,8 +933,8 @@ export function createBladeburnerWorld(
         }
       }
       if (type === "Operations") {
-        completeOperation(action.name, success);
         applyTeamCasualties(st.teamCount, success, 0);
+        completeOperation(action.name, success);
       } else if (success) {
         completeContract(action.name, true);
       }

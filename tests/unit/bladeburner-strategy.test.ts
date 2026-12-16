@@ -237,6 +237,23 @@ describe("Bladeburner depth strategy", () => {
       { ...DEFAULTS.bladeburner, minCityCommunities: 5 },
     );
     expect(noEligible.actions.some((a) => a.type === "switchCity")).toBe(false);
+
+    const lowPopulation = decideBladeburner(
+      available({
+        city: "Sector-12",
+        cities: [city("Sector-12", 4e8, 0), city("Aevum", 6e8, 0)],
+      }),
+      { ...DEFAULTS.bladeburner, minCityPopulation: 5e8 },
+    );
+    expect(lowPopulation.actions).toContainEqual(
+      expect.objectContaining({ type: "switchCity", city: "Aevum" }),
+    );
+
+    const populationEligibleStay = decideBladeburner(
+      available({ city: "Aevum", cities: [city("Aevum", 6e8, 0)] }),
+      { ...DEFAULTS.bladeburner, minCityPopulation: 5e8 },
+    );
+    expect(populationEligibleStay.actions.some((a) => a.type === "switchCity")).toBe(false);
   });
 
   it("runs Diplomacy while current city chaos exceeds the threshold and resumes at the target", () => {
