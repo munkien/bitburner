@@ -9,11 +9,12 @@
 
 import type { Config } from "../config/types.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
-import { isDonationRefused } from "../orchestrator/ledger.ts";
+import { donationRefusalFor } from "../orchestrator/ledger.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Ledger,
+  LedgerDonationRefusal,
   Observation,
   WorkType,
 } from "../orchestrator/types.ts";
@@ -208,6 +209,31 @@ export type RepGainPlan =
  * in auto mode clear both the reputation bar and the spendable-money cost
  * ratio. When any condition fails the planner keeps working the faction.
  */
+/**
+ * Whether any input to a state-dependent refusal changed since it was
+ * recorded. Legacy string entries are treated as retryable.
+ */
+function refusalStateChanged(
+  refusal: LedgerDonationRefusal,
+  observation: Observation,
+  faction: FactionObservation,
+  favorRequired: number,
+  amount: number,
+): boolean {
+  switch (refusal.reason) {
+    case "legacy":
+      return true;
+    case "permanent":
+      return false;
+    case "membership":
+      return faction.isMember !== refusal.isMember;
+    case "favor":
+      return faction.favor !== refusal.favor || favorRequired !== refusal.favorRequired;
+    case "money":
+      return observation.player.money !== refusal.money || amount !== refusal.amount;
+  }
+}
+
 export function planRepGain(
   observation: Observation,
   config: Config,
@@ -228,30 +254,53 @@ export function planRepGain(
     return work;
   }
   const node = observation.bitnode?.node ?? 1;
-  if (ledger !== undefined && isDonationRefused(ledger, faction.name, node)) {
-    return {
-      ...work,
-      reason: `${workReason}; donation previously refused by the game for ${faction.name} on BN${node}, falling back to work`,
-    };
-  }
   const policy = resolveReputationPolicy(observation, config);
   if (policy.mode === "work") {
     return work;
   }
   const favorNeeded =
     observation.favorToDonate ?? PROGRESSION_GAME_CONSTANTS.baseFavorToDonate;
-  if (faction.favor < favorNeeded) {
-    return work;
-  }
   const repMultiplier =
     (observation.player.factionRepMultiplier ?? 1) *
     (observation.bitnode?.multipliers.FactionWorkRepGain ?? 1);
+  const amount =
+    repMultiplier > 0
+      ? Math.ceil(
+          (missing * PROGRESSION_GAME_CONSTANTS.donateMoneyToRepDivisor) / repMultiplier,
+        )
+      : Number.NaN;
+  const refusal =
+    ledger === undefined ? undefined : donationRefusalFor(ledger, faction.name, node);
+  if (refusal !== undefined) {
+    if (refusal.kind === "permanent" || refusal.reason === "permanent") {
+      return {
+        ...work,
+        reason: `${workReason}; donation permanently refused by the game for ${faction.name} on BN${node}, falling back to work`,
+      };
+    }
+    const stateChanged = refusalStateChanged(
+      refusal,
+      observation,
+      faction,
+      favorNeeded,
+      amount,
+    );
+    const cooldownElapsed =
+      refusal.reason === "legacy" ||
+      observation.now - refusal.at >= policy.donationRetryCooldownMs;
+    if (!stateChanged && !cooldownElapsed) {
+      return {
+        ...work,
+        reason: `${workReason}; donation previously refused by the game for ${faction.name} on BN${node} (${refusal.reason}), waiting for a state change or cooldown`,
+      };
+    }
+  }
+  if (faction.favor < favorNeeded) {
+    return work;
+  }
   if (!(repMultiplier > 0)) {
     return work;
   }
-  const amount = Math.ceil(
-    (missing * PROGRESSION_GAME_CONSTANTS.donateMoneyToRepDivisor) / repMultiplier,
-  );
   if (!Number.isFinite(amount) || amount <= 0) {
     return work;
   }

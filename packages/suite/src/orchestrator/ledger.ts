@@ -1,4 +1,13 @@
-import type { Ledger, LedgerAugmentation, LedgerBitnode, LedgerMilestone } from "./types.ts";
+import type {
+  DonationRefusalKind,
+  DonationRefusalReason,
+  DonationRefusalSnapshot,
+  Ledger,
+  LedgerAugmentation,
+  LedgerBitnode,
+  LedgerDonationRefusal,
+  LedgerMilestone,
+} from "./types.ts";
 import type { LedgerIo } from "./ns.ts";
 
 export const LEDGER_PATH = "/data/ledger.json";
@@ -52,6 +61,35 @@ function isLedgerMilestone(value: unknown): value is LedgerMilestone {
   return isRecord(value) && typeof value.id === "string" && typeof value.at === "number";
 }
 
+const REFUSAL_REASONS: readonly DonationRefusalReason[] = [
+  "membership",
+  "favor",
+  "money",
+  "permanent",
+  "legacy",
+];
+
+function isLedgerDonationRefusal(value: unknown): value is LedgerDonationRefusal {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const finite = (key: string): boolean =>
+    typeof value[key] === "number" && Number.isFinite(value[key]);
+  return (
+    typeof value.faction === "string" &&
+    typeof value.node === "number" &&
+    Number.isInteger(value.node) &&
+    (value.kind === "state" || value.kind === "permanent") &&
+    REFUSAL_REASONS.includes(value.reason as DonationRefusalReason) &&
+    finite("at") &&
+    finite("favor") &&
+    finite("favorRequired") &&
+    finite("money") &&
+    finite("amount") &&
+    typeof value.isMember === "boolean"
+  );
+}
+
 /** Shape check for a parsed ledger. Unknown extra fields are allowed and preserved. */
 export function isLedger(value: unknown): value is Ledger {
   if (!isRecord(value)) {
@@ -78,7 +116,9 @@ export function isLedger(value: unknown): value is Ledger {
   if (
     value.donationRefusals !== undefined &&
     (!Array.isArray(value.donationRefusals) ||
-      !value.donationRefusals.every((entry) => typeof entry === "string"))
+      !value.donationRefusals.every(
+        (entry) => typeof entry === "string" || isLedgerDonationRefusal(entry),
+      ))
   ) {
     return false;
   }
@@ -228,26 +268,110 @@ function donationRefusalKey(faction: string, node: number): string {
   return `${node}:${faction}`;
 }
 
-/** Record that the game refused a donation for this faction on this BitNode. */
-export function recordDonationRefusal(
+function entryRefusalKey(entry: string | LedgerDonationRefusal): string {
+  return typeof entry === "string" ? entry : donationRefusalKey(entry.faction, entry.node);
+}
+
+/**
+ * Classify why the game refused a donation from the preconditions observed
+ * around the call. A missing precondition is state-dependent; a refusal with
+ * every known precondition met is a permanent game-rule refusal for the node.
+ */
+export function classifyDonationRefusal(snapshot: DonationRefusalSnapshot): {
+  readonly kind: DonationRefusalKind;
+  readonly reason: DonationRefusalReason;
+} {
+  if (!snapshot.isMember) {
+    return { kind: "state", reason: "membership" };
+  }
+  if (snapshot.favor < snapshot.favorRequired) {
+    return { kind: "state", reason: "favor" };
+  }
+  if (snapshot.money < snapshot.amount) {
+    return { kind: "state", reason: "money" };
+  }
+  return { kind: "permanent", reason: "permanent" };
+}
+
+export interface DonationRefusalInput extends DonationRefusalSnapshot {
+  readonly faction: string;
+  readonly node: number;
+  readonly at: number;
+}
+
+/** Record or refresh a refused donation for this faction on this BitNode. */
+export function recordDonationRefusal(ledger: Ledger, input: DonationRefusalInput): Ledger {
+  const key = donationRefusalKey(input.faction, input.node);
+  const classification = classifyDonationRefusal(input);
+  const entry: LedgerDonationRefusal = {
+    faction: input.faction,
+    node: input.node,
+    kind: classification.kind,
+    reason: classification.reason,
+    at: input.at,
+    isMember: input.isMember,
+    favor: input.favor,
+    favorRequired: input.favorRequired,
+    money: input.money,
+    amount: input.amount,
+  };
+  const current = (ledger.donationRefusals ?? []).filter(
+    (candidate) => entryRefusalKey(candidate) !== key,
+  );
+  return {
+    ...ledger,
+    donationRefusals: [...current, entry].sort((a, b) =>
+      entryRefusalKey(a).localeCompare(entryRefusalKey(b)),
+    ),
+  };
+}
+
+/** Remove a remembered refusal after a donation succeeds. */
+export function clearDonationRefusal(ledger: Ledger, faction: string, node: number): Ledger {
+  const key = donationRefusalKey(faction, node);
+  const current = ledger.donationRefusals ?? [];
+  const next = current.filter((entry) => entryRefusalKey(entry) !== key);
+  if (next.length === current.length) {
+    return ledger;
+  }
+  return { ...ledger, donationRefusals: next };
+}
+
+/**
+ * The remembered refusal for this faction/BitNode, if any. Legacy string
+ * entries are returned as retryable state refusals so an old ledger cannot
+ * permanently disable donation.
+ */
+export function donationRefusalFor(
   ledger: Ledger,
   faction: string,
   node: number,
-): Ledger {
+): LedgerDonationRefusal | undefined {
   const key = donationRefusalKey(faction, node);
-  const current = ledger.donationRefusals ?? [];
-  if (current.includes(key)) {
-    return ledger;
+  const raw = (ledger.donationRefusals ?? []).find((entry) => entryRefusalKey(entry) === key);
+  if (raw === undefined) {
+    return undefined;
   }
-  return {
-    ...ledger,
-    donationRefusals: [...current, key].sort((a, b) => a.localeCompare(b)),
-  };
+  if (typeof raw === "string") {
+    return {
+      faction,
+      node,
+      kind: "state",
+      reason: "legacy",
+      at: 0,
+      isMember: false,
+      favor: 0,
+      favorRequired: 0,
+      money: 0,
+      amount: 0,
+    };
+  }
+  return raw;
 }
 
 /** True when an earlier donation to this faction on this BitNode was refused. */
 export function isDonationRefused(ledger: Ledger, faction: string, node: number): boolean {
-  return (ledger.donationRefusals ?? []).includes(donationRefusalKey(faction, node));
+  return donationRefusalFor(ledger, faction, node) !== undefined;
 }
 
 /** Purchases belonging to the current install cycle (cap accounting). */

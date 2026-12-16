@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { Config } from "../../packages/config-schema/src/index";
 import { planProgression } from "../../packages/suite/src/progression/planner";
-import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
+import {
+  classifyDonationRefusal,
+  createLedger,
+  donationRefusalFor,
+  recordDonationRefusal,
+} from "../../packages/suite/src/orchestrator/ledger";
 import { decide } from "../../packages/suite/src/orchestrator/decide";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act";
 import { observe } from "../../packages/suite/src/orchestrator/observe";
@@ -416,12 +421,11 @@ describe("progression donation: executor guards", () => {
     expect(fake.ns.getPlayer().money).toBe(20_000_000_000);
   });
 
-  it("surfaces a game refusal and records it so the planner falls back to work", async () => {
+  it("records a state-dependent refusal and falls back to work without retrying every tick", async () => {
     const fake = fakeWorld({ favor: 0 });
     const config = donationConfig();
     const executor = createActionExecutor(fake.ns, { config });
     const observation = observe(fake.ns);
-
     const result = await executor.execute(donationDecision(), {
       observation,
       ledger: createLedger("run", 0),
@@ -429,21 +433,228 @@ describe("progression donation: executor guards", () => {
     });
 
     expect(result.results[0]?.ok).toBe(false);
-    expect(result.warnings.join(" ")).toMatch(/refused by the game|donation unavailable/i);
+    expect(result.warnings.join(" ")).toMatch(/refused by the game/i);
+    expect(result.warnings.join(" ")).toMatch(/state-dependent refusal \(favor\)/);
     expect(fake.ns.getPlayer().money).toBe(20_000_000_000);
     const faction = fake.inspect().factions.find((candidate) => candidate.name === "CyberSec");
     expect(faction?.rep).toBe(0);
-    expect(result.ledger.donationRefusals).toEqual(["1:CyberSec"]);
+    expect(result.ledger.donationRefusals).toEqual([
+      {
+        faction: "CyberSec",
+        node: 1,
+        kind: "state",
+        reason: "favor",
+        at: 1_000,
+        isMember: true,
+        favor: 0,
+        favorRequired: 150,
+        money: 20_000_000_000,
+        amount: 10_000_000_000,
+      },
+    ]);
 
-    const fallback = planProgression(donationObservation(), config, result.ledger);
-    expect(fallback.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
-    expect(fallback.reason).toMatch(/previously refused/i);
-
-    const nextNode = planProgression(
-      donationObservation({ node: 6 }),
+    const fallback = planProgression(
+      donationObservation({ favor: 0 }),
       config,
       result.ledger,
     );
-    expect(nextNode.intent).toMatchObject({ kind: "donate" });
+    expect(fallback.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
+    expect(fallback.reason).toMatch(/previously refused/i);
+
+    const nextTick = planProgression(
+      { ...donationObservation({ favor: 0 }), now: 1_001 },
+      config,
+      result.ledger,
+    );
+    expect(nextTick.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
+    expect(nextTick.reason).toMatch(/previously refused/i);
+  });
+
+  it("classifies a transient money race from live state instead of a stale observation", async () => {
+    const fake = fakeWorld();
+    const config = donationConfig();
+    const executor = createActionExecutor(fake.ns, { config });
+    const observation = observe(fake.ns);
+    // Another module spends the wallet after this tick observed it.
+    fake.mutate.setMoney(500);
+
+    const result = await executor.execute(donationDecision(), {
+      observation,
+      ledger: createLedger("run", 0),
+      now: 2_000,
+    });
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(donationRefusalFor(result.ledger, "CyberSec", 1)).toMatchObject({
+      kind: "state",
+      reason: "money",
+      money: 500,
+      amount: 10_000_000_000,
+    });
+  });
+
+  it("keeps a permanent game-rule refusal disabled on its BitNode only", () => {
+    const config = donationConfig();
+    const ledger = recordDonationRefusal(createLedger("run", 0), {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: true,
+      favor: 200,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+
+    expect(donationRefusalFor(ledger, "CyberSec", 1)).toMatchObject({
+      kind: "permanent",
+      reason: "permanent",
+    });
+    const blocked = planProgression(donationObservation({ node: 1 }), config, ledger);
+    expect(blocked.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
+    expect(blocked.reason).toMatch(/permanently refused/i);
+
+    const afterCooldown = planProgression(
+      { ...donationObservation({ node: 1 }), now: 1_000_000 },
+      config,
+      ledger,
+    );
+    expect(afterCooldown.intent).toMatchObject({ kind: "work" });
+
+    const nextNode = planProgression(donationObservation({ node: 6 }), config, ledger);
+    expect(nextNode.intent).toMatchObject({ kind: "donate", faction: "CyberSec" });
+  });
+
+  it("retries a state-dependent refusal after favor, money or membership changes", () => {
+    const config = donationConfig();
+    const base = createLedger("run", 0);
+    const favorRefusal = recordDonationRefusal(base, {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: true,
+      favor: 0,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+    const moneyRefusal = recordDonationRefusal(base, {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: true,
+      favor: 200,
+      favorRequired: 150,
+      money: 1_000,
+      amount: 10_000_000_000,
+    });
+    const membershipRefusal = recordDonationRefusal(base, {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: false,
+      favor: 200,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+
+    expect(planProgression(donationObservation({ favor: 150 }), config, favorRefusal).intent)
+      .toMatchObject({ kind: "donate", faction: "CyberSec" });
+    expect(
+      planProgression(donationObservation({ money: 20_000_000_000 }), config, moneyRefusal)
+        .intent,
+    ).toMatchObject({ kind: "donate", faction: "CyberSec" });
+    expect(planProgression(donationObservation({ member: true }), config, membershipRefusal).intent)
+      .toMatchObject({ kind: "donate", faction: "CyberSec" });
+
+    // Isolation: the same BitNode still blocks while its state is unchanged, while BN6 is free.
+    const blocked = planProgression(donationObservation({ favor: 0 }), config, favorRefusal);
+    expect(blocked.reason).toMatch(/previously refused/i);
+    const otherNode = planProgression(donationObservation({ node: 6, favor: 0 }), config, favorRefusal);
+    expect(otherNode.reason).not.toMatch(/previously refused/i);
+  });
+
+  it("reconsiders a state-dependent refusal after the configured cooldown", () => {
+    const config = donationConfig({
+      policy: { mode: "donation", donationRetryCooldownMs: 5_000 },
+    });
+    const ledger = recordDonationRefusal(createLedger("run", 0), {
+      faction: "CyberSec",
+      node: 1,
+      at: 1_000,
+      isMember: true,
+      favor: 0,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+
+    const waiting = planProgression(
+      { ...donationObservation({ favor: 0 }), now: 5_999 },
+      config,
+      ledger,
+    );
+    expect(waiting.reason).toMatch(/previously refused/i);
+    const reconsidered = planProgression(
+      { ...donationObservation({ favor: 0 }), now: 6_000 },
+      config,
+      ledger,
+    );
+    expect(reconsidered.reason).not.toMatch(/previously refused/i);
+  });
+
+  it("clears the remembered refusal after a successful donation", async () => {
+    const fake = fakeWorld();
+    const config = donationConfig();
+    const executor = createActionExecutor(fake.ns, { config });
+    const observation = observe(fake.ns);
+    const ledger = recordDonationRefusal(createLedger("run", 0), {
+      faction: "CyberSec",
+      node: 1,
+      at: 100,
+      isMember: true,
+      favor: 0,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    });
+
+    const result = await executor.execute(donationDecision(), {
+      observation,
+      ledger,
+      now: 1_000,
+    });
+
+    expect(result.results[0]?.ok).toBe(true);
+    expect(result.ledger.donationRefusals).toEqual([]);
+  });
+});
+
+describe("progression donation: refusal classification", () => {
+  it("separates membership, favor and money refusals from permanent ones", () => {
+    const base = {
+      isMember: true,
+      favor: 200,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    };
+    expect(classifyDonationRefusal({ ...base, isMember: false })).toEqual({
+      kind: "state",
+      reason: "membership",
+    });
+    expect(classifyDonationRefusal({ ...base, favor: 100 })).toEqual({
+      kind: "state",
+      reason: "favor",
+    });
+    expect(classifyDonationRefusal({ ...base, money: 100 })).toEqual({
+      kind: "state",
+      reason: "money",
+    });
+    expect(classifyDonationRefusal(base)).toEqual({
+      kind: "permanent",
+      reason: "permanent",
+    });
   });
 });

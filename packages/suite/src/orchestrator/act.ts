@@ -4,11 +4,14 @@ import { effectiveReserve, evaluateSpend } from "./budget.ts";
 import { planRooting, portBudget, rootWithPlan } from "../economy/rooting.ts";
 import {
   DEFAULT_BITNODE,
+  classifyDonationRefusal,
+  clearDonationRefusal,
   persistLedger,
   recordAugmentationPurchase,
   recordDonationRefusal,
   recordMilestone,
 } from "./ledger.ts";
+import { PROGRESSION_GAME_CONSTANTS } from "../progression/gameConstants.ts";
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
 import { ensureCampaignNode } from "../campaign/ledger.ts";
 import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.ts";
@@ -34,6 +37,7 @@ import type {
   BatchLaunchRequest,
   BatchLaunchResult,
   Decision,
+  DonationRefusalSnapshot,
   Observation,
   OrchestratorEvent,
 } from "./types.ts";
@@ -165,6 +169,54 @@ function refreshSpendState(ns: NsPort, spendState: SpendState, fallback: number)
     // Fall through to the caller's best known balance.
   }
   spendState.balance = fallback;
+}
+
+/**
+ * Read the donation preconditions as close to the refusal as possible. The
+ * tick observation may predate another module spending the wallet, so live
+ * reads distinguish a transient money/favor/membership refusal from a
+ * permanent game-rule refusal. Any read failure keeps the observed value.
+ */
+function liveDonationSnapshot(
+  ns: NsPort,
+  observation: Observation,
+  factionName: string,
+  amount: number,
+): DonationRefusalSnapshot {
+  const observedFaction = observation.factions.find((candidate) => candidate.name === factionName);
+  let isMember = observedFaction?.isMember ?? false;
+  let favor = observedFaction?.favor ?? 0;
+  let favorRequired =
+    observation.favorToDonate ?? PROGRESSION_GAME_CONSTANTS.baseFavorToDonate;
+  let money = observation.player.money;
+  try {
+    const player = ns.getPlayer();
+    if (typeof player.money === "number" && Number.isFinite(player.money)) {
+      money = player.money;
+    }
+    if (player.factions !== undefined) {
+      isMember = player.factions.includes(factionName);
+    }
+  } catch {
+    // Keep the observation snapshot.
+  }
+  try {
+    const liveFavor = ns.singularity.getFactionFavor(factionName);
+    if (typeof liveFavor === "number" && Number.isFinite(liveFavor)) {
+      favor = liveFavor;
+    }
+  } catch {
+    // Keep the observation snapshot.
+  }
+  try {
+    const liveRequired = ns.getFavorToDonate();
+    if (typeof liveRequired === "number" && Number.isFinite(liveRequired)) {
+      favorRequired = liveRequired;
+    }
+  } catch {
+    // Keep the observation snapshot.
+  }
+  return { isMember, favor, favorRequired, money, amount };
 }
 
 /**
@@ -486,11 +538,27 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           };
         }
         const donated = ns.singularity.donateToFaction(action.faction, action.amount);
+        const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
         if (!donated) {
-          const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
-          const refused = recordDonationRefusal(context.ledger, action.faction, node);
+          const snapshot = liveDonationSnapshot(
+            ns,
+            context.observation,
+            action.faction,
+            action.amount,
+          );
+          const classification = classifyDonationRefusal(snapshot);
+          const refused = recordDonationRefusal(context.ledger, {
+            faction: action.faction,
+            node,
+            at: context.now,
+            ...snapshot,
+          });
           const persisted = persistLedger(ns, refused);
-          const warning = `donateToFaction(${action.faction}, ${action.amount}) was refused by the game (donation unavailable or insufficient favor/funds); falling back to faction work${persisted ? "" : "; refusal ledger write failed"}`;
+          const retry =
+            classification.kind === "permanent"
+              ? "permanent game-rule refusal for this BitNode"
+              : `state-dependent refusal (${classification.reason}); retrying after state change or cooldown`;
+          const warning = `donateToFaction(${action.faction}, ${action.amount}) was refused by the game (${retry}); falling back to faction work${persisted ? "" : "; refusal ledger write failed"}`;
           return {
             result: result(action.type, false, warning, warning),
             ledger: refused,
@@ -498,13 +566,24 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           };
         }
         spendState.balance = spend.balanceAfter;
+        const cleared = clearDonationRefusal(context.ledger, action.faction, node);
+        let ledger = context.ledger;
+        let clearWarning: string | undefined;
+        if (cleared !== context.ledger) {
+          ledger = cleared;
+          if (!persistLedger(ns, cleared)) {
+            clearWarning =
+              "donation succeeded but the donated-refusal ledger write failed; continuing with the in-memory ledger";
+          }
+        }
         return {
           result: result(
             action.type,
             true,
             `donated ${action.amount} to ${action.faction} for ${action.targetRep} reputation`,
+            clearWarning,
           ),
-          ledger: context.ledger,
+          ledger,
           events: [],
         };
       }

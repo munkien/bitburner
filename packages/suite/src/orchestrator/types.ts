@@ -184,12 +184,35 @@ export interface Ledger {
   /** Durable stock state (fallback flags, portfolio baseline, tuning). */
   readonly stocks?: StocksLedger;
   /**
-   * Factions whose donation was refused by the game for a BitNode, encoded
-   * `<node>:<faction>`. The planner falls back to faction work for these
-   * instead of retrying the refused donation every tick.
+   * Donation refusals remembered per BitNode, encoded as structured entries
+   * keyed `<node>:<faction>`. State-dependent refusals are re-evaluated after
+   * relevant state changes or the configured cooldown; permanent refusals stay
+   * disabled for that BitNode. Legacy `<node>:<faction>` strings are still
+   * accepted and retried.
    */
-  readonly donationRefusals?: readonly string[];
+  readonly donationRefusals?: readonly (string | LedgerDonationRefusal)[];
   readonly [key: string]: unknown;
+}
+
+export type DonationRefusalKind = "state" | "permanent";
+export type DonationRefusalReason = "membership" | "favor" | "money" | "permanent" | "legacy";
+
+/** Snapshot of the donation preconditions at the moment the game refused it. */
+export interface DonationRefusalSnapshot {
+  readonly isMember: boolean;
+  readonly favor: number;
+  readonly favorRequired: number;
+  readonly money: number;
+  readonly amount: number;
+}
+
+/** Durable refusal record with enough state to decide when a retry is due. */
+export interface LedgerDonationRefusal extends DonationRefusalSnapshot {
+  readonly faction: string;
+  readonly node: number;
+  readonly kind: DonationRefusalKind;
+  readonly reason: DonationRefusalReason;
+  readonly at: number;
 }
 
 /** Everything that can appear in `/data/status.json`. */

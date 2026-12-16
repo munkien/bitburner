@@ -5,10 +5,15 @@ import {
   LedgerBackupError,
   createLedger,
   currentCyclePurchases,
+  isLedger,
   loadLedger,
   persistLedger,
   recordAugmentationInstall,
   recordAugmentationPurchase,
+  recordDonationRefusal,
+  clearDonationRefusal,
+  donationRefusalFor,
+  isDonationRefused,
   recordMilestone,
 } from "../../packages/suite/src/orchestrator/ledger";
 import type { LedgerIo } from "../../packages/suite/src/orchestrator/ns";
@@ -124,5 +129,70 @@ describe("orchestrator ledger", () => {
     expect(installed.augmentations).toEqual([
       { name: "Gen I", faction: "unknown", installedAt: 20, purchasedAt: 20 },
     ]);
+  });
+
+  it("records structured donation refusals, refreshes them in place and clears them", () => {
+    const base = createLedger("run", 0);
+    const input = {
+      faction: "CyberSec",
+      node: 1,
+      at: 100,
+      isMember: true,
+      favor: 0,
+      favorRequired: 150,
+      money: 20_000_000_000,
+      amount: 10_000_000_000,
+    };
+    const refused = recordDonationRefusal(base, input);
+    expect(refused.donationRefusals).toEqual([
+      { ...input, kind: "state", reason: "favor" },
+    ]);
+    expect(isLedger(JSON.parse(JSON.stringify(refused)))).toBe(true);
+    expect(isDonationRefused(refused, "CyberSec", 1)).toBe(true);
+    expect(isDonationRefused(refused, "CyberSec", 6)).toBe(false);
+
+    const refreshed = recordDonationRefusal(refused, { ...input, at: 200, favor: 200, money: 1 });
+    expect(refreshed.donationRefusals).toHaveLength(1);
+    expect(donationRefusalFor(refreshed, "CyberSec", 1)).toMatchObject({
+      at: 200,
+      reason: "money",
+    });
+
+    const cleared = clearDonationRefusal(refreshed, "CyberSec", 1);
+    expect(cleared.donationRefusals).toEqual([]);
+    expect(isDonationRefused(cleared, "CyberSec", 1)).toBe(false);
+  });
+
+  it("accepts legacy string refusals as retryable and rejects malformed entries", () => {
+    const legacy = {
+      ...createLedger("run", 0),
+      donationRefusals: ["1:CyberSec"],
+    };
+    expect(isLedger(legacy)).toBe(true);
+    expect(donationRefusalFor(legacy, "CyberSec", 1)).toMatchObject({
+      kind: "state",
+      reason: "legacy",
+      at: 0,
+    });
+    expect(isLedger({ ...legacy, donationRefusals: [{ faction: "CyberSec" }] })).toBe(false);
+    expect(
+      isLedger({
+        ...legacy,
+        donationRefusals: [
+          {
+            faction: "CyberSec",
+            node: 1,
+            kind: "state",
+            reason: "unknown",
+            at: 0,
+            isMember: true,
+            favor: 0,
+            favorRequired: 0,
+            money: 0,
+            amount: 0,
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 });
