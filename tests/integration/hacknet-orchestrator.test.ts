@@ -241,6 +241,50 @@ describe("hacknet worker through the orchestrator", () => {
     ]);
   });
 
+  it("clears campaign signal fields on watchdog crash writes so refreshed timestamps cannot revive stale targets", async () => {
+    const { fake, config } = serverWorld(100);
+    const crashConfig: Config = {
+      ...config,
+      watchdog: { ...config.watchdog, maxCrashes: 1, restartDelayMs: 0 },
+    };
+    fake.mutate.setBladeburnerWorld({ inBladeburner: true });
+    fake.fs.seed(
+      "/data/bladeburner.json",
+      JSON.stringify({ at: 0, state: "running", inDivision: true, currentAction: null }),
+    );
+    await runOrchestrator({
+      ns: fake.ns,
+      config: crashConfig,
+      runId: "hacknet-crash-signal",
+      now: () => fake.clock.now(),
+      maxTicks: 2,
+      shouldCrash: (tick) => tick === 1,
+      sleep: async () => undefined,
+      batchLauncher: () => ({ launched: 0 }),
+    });
+
+    const signal = JSON.parse(fake.fs.read(STATUS_PATH)) as {
+      updatedAt?: number;
+      economyTarget?: string | null;
+      bladeburnerActive?: boolean;
+      runState?: string;
+    };
+    expect(signal.updatedAt).toBe(fake.clock.now());
+    expect(signal.economyTarget).toBeNull();
+    expect(signal.bladeburnerActive).toBe(false);
+    expect(signal.runState).toBe("running");
+
+    await runOneWorkerCycle(fake);
+    expect(fake.inspect().hacknet.hashSpends).toEqual([]);
+    expect(
+      fake
+        .inspect()
+        .printLogs.some((line) =>
+          line.includes('unavailable "Increase Maximum Money": no current economy target'),
+        ),
+    ).toBe(true);
+  });
+
   it("a disabled module makes zero hacknet calls and writes no status.hacknet", async () => {
     const { fake, config } = world(12_000_000, { enabled: false });
 

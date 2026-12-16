@@ -55,7 +55,9 @@ reads the main status signal (`savingFor`, `economyTarget`, `bladeburnerActive`,
 re-checks live money before every buy against `hacknet.reserve` and the cycle
 cap, so a concurrent phase purchase cannot breach either. `economyTarget` and
 `bladeburnerActive` are ignored when `updatedAt` is absent or older than
-`hacknet.signalMaxAgeMs`, falling back to no target and inactive Bladeburner. The
+`hacknet.signalMaxAgeMs`, falling back to no target and inactive Bladeburner.
+Watchdog crash/stop status writes clear `economyTarget` and `bladeburnerActive`
+so refreshing `updatedAt` on a crash cannot revive stale campaign fields. The
 orchestrator derives `economyTarget` with `currentEconomyTarget(observation,
 config)` and `bladeburnerActive` from the current observation every tick before
 writing `/data/status.json`; the Hacknet worker never reads servers or
