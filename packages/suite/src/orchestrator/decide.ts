@@ -5,6 +5,7 @@ import { decideHacknet } from "../hacknet/strategy.ts";
 import type { HacknetDecision } from "../hacknet/types.ts";
 import { capReached, evaluateNextAugmentation } from "../progression/augmentations.ts";
 import { planProgression } from "../progression/planner.ts";
+import { effectiveMinInstallCount, resolveReputationPolicy } from "../progression/policy.ts";
 import { nextAccessPurchase } from "../stocks/access.ts";
 import { decideStocks } from "../stocks/strategy.ts";
 import { stocksLedgerOrEmpty } from "../stocks/types.ts";
@@ -42,13 +43,13 @@ interface View {
   readonly owned: ReadonlySet<string>;
 }
 
-function thresholdsFrom(config: Config): Thresholds {
+function thresholdsFrom(observation: Observation, config: Config): Thresholds {
   return {
     reserve: config.spending.reserve,
     keepReserve: config.augmentations.keepReserve,
     augmentationCap: config.spending.augmentations.cap,
-    minInstallCount: config.augmentations.minInstallCount,
-    factionRepMode: config.factions.reputationPolicy.mode,
+    minInstallCount: effectiveMinInstallCount(observation, config),
+    factionRepMode: resolveReputationPolicy(observation, config).mode,
     minMoneyRatio: config.targeting.minMoneyRatio,
     maxSecurityRatio: config.targeting.maxSecurityRatio,
     maxBatches: config.batching.maxBatches,
@@ -473,6 +474,35 @@ function redPillDecision(view: View, daedalus: FactionObservation): Decision {
       );
     case "install":
       return installDecision(view, "redpill", step.names);
+    case "donate": {
+      if (!step.faction.isMember) {
+        return joinDecision(
+          view,
+          "redpill",
+          DAEDALUS,
+          `join ${DAEDALUS}`,
+          `join ${DAEDALUS} before donating: an invitation is not membership`,
+        );
+      }
+      return decision(
+        view,
+        "redpill",
+        [
+          {
+            type: "donateToFaction",
+            faction: DAEDALUS,
+            amount: step.amount,
+            targetRep: step.targetRep,
+            reason: step.reason,
+          },
+        ],
+        `donate ${step.amount} to ${DAEDALUS} for ${step.targetRep} reputation`,
+        step.reason,
+        [],
+        false,
+        DAEDALUS,
+      );
+    }
     case "work": {
       const deferred = exclusiveBladeburnerDeferral(view, "redpill", step.faction.name);
       if (deferred !== undefined) {
@@ -591,7 +621,7 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
     config,
     obs: observation,
     ledger,
-    thresholds: thresholdsFrom(config),
+    thresholds: thresholdsFrom(observation, config),
     installed: new Set([
       ...observation.installedAugmentations,
       ...ledger.augmentations

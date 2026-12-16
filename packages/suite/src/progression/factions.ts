@@ -9,9 +9,11 @@
 
 import type { Config } from "../config/types.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import { isDonationRefused } from "../orchestrator/ledger.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
+  Ledger,
   Observation,
   WorkType,
 } from "../orchestrator/types.ts";
@@ -212,6 +214,7 @@ export function planRepGain(
   faction: FactionObservation,
   targetRep: number,
   workReason: string,
+  ledger?: Ledger,
 ): RepGainPlan {
   const work: RepGainPlan = {
     kind: "work",
@@ -223,6 +226,13 @@ export function planRepGain(
   const missing = targetRep - faction.rep;
   if (missing <= 0) {
     return work;
+  }
+  const node = observation.bitnode?.node ?? 1;
+  if (ledger !== undefined && isDonationRefused(ledger, faction.name, node)) {
+    return {
+      ...work,
+      reason: `${workReason}; donation previously refused by the game for ${faction.name} on BN${node}, falling back to work`,
+    };
   }
   const policy = resolveReputationPolicy(observation, config);
   if (policy.mode === "work") {

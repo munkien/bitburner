@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { decide } from "../../packages/suite/src/orchestrator/decide";
 import { evaluateDaedalusGate, planRedPill } from "../../packages/suite/src/completion/daedalus";
 import { effectiveReserve } from "../../packages/suite/src/orchestrator/budget";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
@@ -112,6 +113,49 @@ describe("planRedPill", () => {
     const step = planRedPill(observation, config, createLedger("run", 0), daedalus);
 
     expect(step).toEqual({ kind: "purchase", price: 0, reason: `allow ${RED_PILL}: zero cost` });
+  });
+
+  it("donates Daedalus reputation when the policy allows it", () => {
+    const daedalus = makeFaction({
+      name: DAEDALUS,
+      rep: 0,
+      favor: 200,
+      isMember: true,
+      augmentations: [RED_PILL],
+    });
+    const observation = makeObservation({
+      player: { money: 3_000_000_000_000, hackingLevel: 2_500, portOpeners: [] },
+      installedAugmentations: INSTALLED_30,
+      factions: [daedalus],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      spending: { ...makeConfig().spending, reserve: 0 },
+      augmentations: { ...makeConfig().augmentations, keepReserve: 0 },
+    });
+
+    const step = planRedPill(observation, config, createLedger("run", 0), daedalus);
+    const decision = decide(observation, config, createLedger("run", 0));
+
+    expect(step).toMatchObject({
+      kind: "donate",
+      targetRep: 2_500_000,
+      amount: 2_500_000_000_000,
+    });
+    expect(decision.phase).toBe("redpill");
+    expect(decision.actions[0]).toMatchObject({
+      type: "donateToFaction",
+      faction: DAEDALUS,
+      amount: 2_500_000_000_000,
+      targetRep: 2_500_000,
+    });
   });
 
   it("installs The Red Pill together with every pending augmentation once purchased", () => {

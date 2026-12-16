@@ -75,6 +75,13 @@ export function isLedger(value: unknown): value is Ledger {
   if (!Array.isArray(value.milestones) || !value.milestones.every(isLedgerMilestone)) {
     return false;
   }
+  if (
+    value.donationRefusals !== undefined &&
+    (!Array.isArray(value.donationRefusals) ||
+      !value.donationRefusals.every((entry) => typeof entry === "string"))
+  ) {
+    return false;
+  }
   return true;
 }
 
@@ -215,6 +222,32 @@ export function recordAugmentationInstall(
   }
   const augmentations = [...existing.values()].sort((a, b) => a.name.localeCompare(b.name));
   return { ...ledger, augmentations, lastInstallAt: at };
+}
+
+function donationRefusalKey(faction: string, node: number): string {
+  return `${node}:${faction}`;
+}
+
+/** Record that the game refused a donation for this faction on this BitNode. */
+export function recordDonationRefusal(
+  ledger: Ledger,
+  faction: string,
+  node: number,
+): Ledger {
+  const key = donationRefusalKey(faction, node);
+  const current = ledger.donationRefusals ?? [];
+  if (current.includes(key)) {
+    return ledger;
+  }
+  return {
+    ...ledger,
+    donationRefusals: [...current, key].sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+/** True when an earlier donation to this faction on this BitNode was refused. */
+export function isDonationRefused(ledger: Ledger, faction: string, node: number): boolean {
+  return (ledger.donationRefusals ?? []).includes(donationRefusalKey(faction, node));
 }
 
 /** Purchases belonging to the current install cycle (cap accounting). */

@@ -86,11 +86,12 @@ function installPlanStep(
 function repPlanStep(
   observation: Observation,
   config: Config,
+  ledger: Ledger,
   faction: FactionObservation,
   targetRep: number,
   workReason: string,
 ): ProgressionPlan {
-  const gain = planRepGain(observation, config, faction, targetRep, workReason);
+  const gain = planRepGain(observation, config, faction, targetRep, workReason, ledger);
   if (gain.kind === "donate") {
     return {
       phase: "rep",
@@ -168,6 +169,7 @@ export function planProgression(
     return repPlanStep(
       observation,
       config,
+      ledger,
       evaluation.faction,
       targetRep,
       evaluation.reason,
@@ -223,7 +225,7 @@ export function planProgression(
     if (work !== undefined) {
       const faction = observation.factions.find((candidate) => candidate.name === work.faction);
       if (faction !== undefined) {
-        return repPlanStep(observation, config, faction, work.targetRep, work.reason);
+        return repPlanStep(observation, config, ledger, faction, work.targetRep, work.reason);
       }
       return {
         phase: "rep",

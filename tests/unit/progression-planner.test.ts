@@ -216,6 +216,58 @@ describe("progression planner", () => {
     expect(plan.intent).toMatchObject({ kind: "install", names: [GEN1] });
   });
 
+  it("uses the per-BitNode minInstallCount override (BN1 vs BN6)", () => {
+    const GEN3 = "Cranial Signal Processors - Gen III";
+    const observationFor = (node: number) =>
+      cyberSecObservation({
+        player: { money: 1_000, hackingLevel: 10, portOpeners: [] },
+        factions: [
+          makeFaction({ name: "CyberSec", rep: 30_000, augmentations: [GEN1, GEN2, GEN3] }),
+        ],
+        augmentations: [
+          makeAugmentation({
+            name: GEN1,
+            price: 70_000_000,
+            repRequirement: 10_000,
+            factions: ["CyberSec"],
+          }),
+          makeAugmentation({
+            name: GEN2,
+            price: 125_000_000,
+            repRequirement: 18_750,
+            prerequisites: [GEN1],
+            factions: ["CyberSec"],
+          }),
+          makeAugmentation({
+            name: GEN3,
+            price: 200_000_000,
+            repRequirement: 20_000,
+            prerequisites: [GEN2],
+            factions: ["CyberSec"],
+          }),
+        ],
+        ownedAugmentations: [GEN1, GEN2],
+        bitnode: makeBitnodeObservation(node),
+      });
+    let ledger = createLedger("run", 0);
+    ledger = recordAugmentationPurchase(ledger, GEN1, "CyberSec", NOW);
+    ledger = recordAugmentationPurchase(ledger, GEN2, "CyberSec", NOW);
+    const config = progressionConfig({
+      augmentations: {
+        priority: [GEN1, GEN2, GEN3],
+        keepReserve: 0,
+        minInstallCount: 3,
+        bitnodeOverrides: { "6": { minInstallCount: 2 } },
+      },
+    });
+
+    const bn1 = planProgression(observationFor(1), config, ledger);
+    const bn6 = planProgression(observationFor(6), config, ledger);
+
+    expect(bn1.intent).toMatchObject({ kind: "farm" });
+    expect(bn6.intent).toMatchObject({ kind: "install", names: [GEN1, GEN2] });
+  });
+
   it("uses the configured faction target when the game exposes no augmentation gate", () => {
     const observation = makeObservation({
       factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [] })],

@@ -9,6 +9,7 @@
 import type { Config } from "../config/types.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
 import { isInstalled } from "../orchestrator/ledger.ts";
+import { planRepGain } from "../progression/factions.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
@@ -81,6 +82,13 @@ export type RedPillStep =
       readonly targetRep: number;
       readonly reason: string;
     }
+  | {
+      readonly kind: "donate";
+      readonly faction: FactionObservation;
+      readonly targetRep: number;
+      readonly amount: number;
+      readonly reason: string;
+    }
   | { readonly kind: "farm"; readonly reason: string; readonly price: number }
   | {
       readonly kind: "purchase";
@@ -147,11 +155,28 @@ export function planRedPill(
     };
   }
   if (daedalus.rep < offer.repRequirement) {
+    const gain = planRepGain(
+      observation,
+      config,
+      daedalus,
+      offer.repRequirement,
+      `${RED_PILL} needs ${offer.repRequirement} rep with Daedalus; current ${daedalus.rep}`,
+      ledger,
+    );
+    if (gain.kind === "donate") {
+      return {
+        kind: "donate",
+        faction: daedalus,
+        targetRep: gain.targetRep,
+        amount: gain.amount,
+        reason: gain.reason,
+      };
+    }
     return {
       kind: "work",
       faction: daedalus,
       targetRep: offer.repRequirement,
-      reason: `${RED_PILL} needs ${offer.repRequirement} rep with Daedalus; current ${daedalus.rep}`,
+      reason: gain.reason,
     };
   }
   const spend = evaluateSpend({

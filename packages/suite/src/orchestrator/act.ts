@@ -6,6 +6,7 @@ import {
   DEFAULT_BITNODE,
   persistLedger,
   recordAugmentationPurchase,
+  recordDonationRefusal,
   recordMilestone,
 } from "./ledger.ts";
 import { completeBitnode, destroyWorldDaemon } from "../completion/worldDaemon.ts";
@@ -486,10 +487,13 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         }
         const donated = ns.singularity.donateToFaction(action.faction, action.amount);
         if (!donated) {
-          const warning = `donateToFaction(${action.faction}, ${action.amount}) was refused by the game (donation unavailable or insufficient favor/funds)`;
+          const node = context.observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
+          const refused = recordDonationRefusal(context.ledger, action.faction, node);
+          const persisted = persistLedger(ns, refused);
+          const warning = `donateToFaction(${action.faction}, ${action.amount}) was refused by the game (donation unavailable or insufficient favor/funds); falling back to faction work${persisted ? "" : "; refusal ledger write failed"}`;
           return {
             result: result(action.type, false, warning, warning),
-            ledger: context.ledger,
+            ledger: refused,
             events: [],
           };
         }

@@ -7,6 +7,7 @@
  */
 
 import type { Config, FactionRepMode } from "../config/types.ts";
+import { DEFAULTS } from "../config/defaults.ts";
 import type { Observation } from "../orchestrator/types.ts";
 
 const RED_PILL = "The Red Pill";
@@ -53,9 +54,12 @@ export function effectiveAugmentationPriority(
   const node = currentNode(observation);
   const override =
     node === undefined ? undefined : config.augmentations.bitnodeOverrides[String(node)];
-  return override !== undefined && validPriority(override.priority)
-    ? override.priority
-    : config.augmentations.priority;
+  if (override !== undefined && validPriority(override.priority)) {
+    return override.priority;
+  }
+  return validPriority(config.augmentations.priority)
+    ? config.augmentations.priority
+    : DEFAULTS.augmentations.priority;
 }
 
 /** The pending-install trigger for the active BitNode, or the base threshold. */
@@ -68,7 +72,7 @@ export function effectiveMinInstallCount(observation: Observation, config: Confi
   }
   return validInstallCount(config.augmentations.minInstallCount)
     ? config.augmentations.minInstallCount
-    : 1;
+    : DEFAULTS.augmentations.minInstallCount;
 }
 
 /** The faction reputation policy for the active BitNode. */
@@ -76,20 +80,28 @@ export function resolveReputationPolicy(
   observation: Observation,
   config: Config,
 ): ResolvedReputationPolicy {
+  const defaults = DEFAULTS.factions.reputationPolicy;
   const base = config.factions.reputationPolicy;
   const node = currentNode(observation);
   const override =
     node === undefined ? undefined : config.factions.reputationPolicy.bitnodeOverrides[String(node)];
+  const baseMode = validMode(base.mode) ? base.mode : defaults.mode;
+  const baseMinRep = validNonNegative(base.donationMinRep)
+    ? base.donationMinRep
+    : defaults.donationMinRep;
+  const baseRatio = validRatio(base.donationMaxCostRatio)
+    ? base.donationMaxCostRatio
+    : defaults.donationMaxCostRatio;
   return {
-    mode: override !== undefined && validMode(override.mode) ? override.mode : base.mode,
+    mode: override !== undefined && validMode(override.mode) ? override.mode : baseMode,
     donationMinRep:
       override !== undefined && validNonNegative(override.donationMinRep)
         ? override.donationMinRep
-        : base.donationMinRep,
+        : baseMinRep,
     donationMaxCostRatio:
       override !== undefined && validRatio(override.donationMaxCostRatio)
         ? override.donationMaxCostRatio
-        : base.donationMaxCostRatio,
+        : baseRatio,
   };
 }
 

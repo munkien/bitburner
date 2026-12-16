@@ -183,6 +183,12 @@ export interface Ledger {
   readonly lastInstallAt?: number;
   /** Durable stock state (fallback flags, portfolio baseline, tuning). */
   readonly stocks?: StocksLedger;
+  /**
+   * Factions whose donation was refused by the game for a BitNode, encoded
+   * `<node>:<faction>`. The planner falls back to faction work for these
+   * instead of retrying the refused donation every tick.
+   */
+  readonly donationRefusals?: readonly string[];
   readonly [key: string]: unknown;
 }
 

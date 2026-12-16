@@ -176,11 +176,120 @@ describe("progression donation: policy routing", () => {
 
     expect(bn1.intent).toMatchObject({ kind: "donate" });
     expect(bn6.intent).toMatchObject({ kind: "work" });
+    expect(bitNodeProfileMultipliers(1).FactionWorkRepGain).toBe(1);
+    expect(bitNodeProfileMultipliers(6).FactionWorkRepGain).toBe(1);
     expect(bitNodeProfileMultipliers(1).FavorToDonateToFaction).toBe(1);
     expect(bitNodeProfileMultipliers(6).FavorToDonateToFaction).toBe(1);
     expect(bitNodeProfileMultipliers(3).FavorToDonateToFaction).toBe(0.5);
     expect(bitNodeProfileMultipliers(8).FavorToDonateToFaction).toBe(0);
     expect(bitNodeProfileMultipliers(12, 1).FavorToDonateToFaction).toBeGreaterThan(1);
+  });
+
+  it("computes donation amount from the profile rep multiplier and player faction_rep", () => {
+    const config = donationConfig({
+      policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 },
+    });
+    const bn2 = planProgression(
+      donationObservation({ node: 2, money: 30_000_000_000 }),
+      config,
+      createLedger("run", 0),
+    );
+    const playerMult = planProgression(
+      {
+        ...donationObservation({ node: 1 }),
+        player: {
+          money: 20_000_000_000,
+          hackingLevel: 10,
+          portOpeners: [],
+          factionRepMultiplier: 2,
+        },
+      },
+      config,
+      createLedger("run", 0),
+    );
+
+    // BN2 FactionWorkRepGain is 0.5, so 10k rep costs 2 * 10k * 1e6 = 2e10.
+    expect(bn2.intent).toMatchObject({ kind: "donate", amount: 20_000_000_000 });
+    expect(playerMult.intent).toMatchObject({ kind: "donate", amount: 5_000_000_000 });
+  });
+
+  it("falls back to work with zero or negative rep multipliers and ignores malformed overrides", () => {
+    const config = donationConfig({
+      policy: { mode: "auto", donationMinRep: 10_000, donationMaxCostRatio: 0.4 },
+      bitnodeOverrides: { "6": { mode: "garbage" as never, donationMaxCostRatio: 2 } },
+    });
+    const zero = planProgression(
+      {
+        ...donationObservation(),
+        player: {
+          money: 20_000_000_000,
+          hackingLevel: 10,
+          portOpeners: [],
+          factionRepMultiplier: 0,
+        },
+      },
+      config,
+      createLedger("run", 0),
+    );
+    const negative = planProgression(
+      {
+        ...donationObservation(),
+        player: {
+          money: 20_000_000_000,
+          hackingLevel: 10,
+          portOpeners: [],
+          factionRepMultiplier: -1,
+        },
+      },
+      config,
+      createLedger("run", 0),
+    );
+    const malformedBase = planProgression(
+      donationObservation({ targetRep: 9_999 }),
+      {
+        ...config,
+        factions: {
+          ...config.factions,
+          reputationPolicy: {
+            ...config.factions.reputationPolicy,
+            mode: "garbage" as never,
+          },
+        },
+      },
+      createLedger("run", 0),
+    );
+    const malformedOverride = planProgression(
+      donationObservation({ node: 6, money: 20_000_000_000, targetRep: 10_000 }),
+      config,
+      createLedger("run", 0),
+    );
+
+    expect(zero.intent).toMatchObject({ kind: "work" });
+    expect(negative.intent).toMatchObject({ kind: "work" });
+    // Invalid base mode falls back to the default auto policy (bar honored).
+    expect(malformedBase.intent).toMatchObject({ kind: "work" });
+    // Invalid override leaves keep the validated base mode and ratio.
+    expect(malformedOverride.intent).toMatchObject({ kind: "work" });
+  });
+
+  it("reports the effective per-BitNode thresholds on the decision", () => {
+    const config = {
+      ...donationConfig({
+        policy: { mode: "auto", donationMinRep: 0, donationMaxCostRatio: 1 },
+        bitnodeOverrides: { "6": { mode: "work" } },
+      }),
+      augmentations: {
+        ...donationConfig().augmentations,
+        bitnodeOverrides: { "6": { minInstallCount: 2 } },
+      },
+    };
+    const decision = decide(
+      donationObservation({ node: 6 }),
+      config,
+      createLedger("run", 0),
+    );
+
+    expect(decision.thresholds).toMatchObject({ minInstallCount: 2, factionRepMode: "work" });
   });
 
   it("turns the donation plan into a donate action, joining first when needed", () => {
@@ -279,7 +388,7 @@ describe("progression donation: executor guards", () => {
     expect(fake.ns.getPlayer().money).toBe(20_000_000_000);
   });
 
-  it("surfaces a game refusal when donation is unavailable", async () => {
+  it("surfaces a game refusal and records it so the planner falls back to work", async () => {
     const fake = fakeWorld({ favor: 0 });
     const config = donationConfig();
     const executor = createActionExecutor(fake.ns, { config });
@@ -296,5 +405,10 @@ describe("progression donation: executor guards", () => {
     expect(fake.ns.getPlayer().money).toBe(20_000_000_000);
     const faction = fake.inspect().factions.find((candidate) => candidate.name === "CyberSec");
     expect(faction?.rep).toBe(0);
+    expect(result.ledger.donationRefusals).toEqual(["1:CyberSec"]);
+
+    const fallback = planProgression(donationObservation(), config, result.ledger);
+    expect(fallback.intent).toMatchObject({ kind: "work", faction: "CyberSec" });
+    expect(fallback.reason).toMatch(/previously refused/i);
   });
 });
