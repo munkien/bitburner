@@ -5,6 +5,7 @@ import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import type { Observation } from "../../packages/suite/src/orchestrator/types";
 import {
   DAEDALUS,
+  GEN1,
   INSTALLED_30,
   RED_PILL,
   makeAugmentation,
@@ -111,5 +112,37 @@ describe("planRedPill", () => {
     const step = planRedPill(observation, config, createLedger("run", 0), daedalus);
 
     expect(step).toEqual({ kind: "purchase", price: 0, reason: `allow ${RED_PILL}: zero cost` });
+  });
+
+  it("installs The Red Pill together with every pending augmentation once purchased", () => {
+    const config = makeConfig();
+    const daedalus = makeFaction({
+      name: DAEDALUS,
+      rep: 2_500_000,
+      isMember: true,
+      augmentations: [RED_PILL],
+    });
+    const observation = makeObservation({
+      player: { money: 12_000_000, hackingLevel: 2_500, portOpeners: [] },
+      installedAugmentations: INSTALLED_30,
+      ownedAugmentations: [...INSTALLED_30, RED_PILL, GEN1],
+      factions: [daedalus],
+      augmentations: [
+        makeAugmentation({
+          name: RED_PILL,
+          price: 0,
+          repRequirement: 2_500_000,
+          factions: [DAEDALUS],
+        }),
+      ],
+    });
+
+    const step = planRedPill(observation, config, createLedger("run", 0), daedalus);
+
+    expect(step).toMatchObject({ kind: "install" });
+    if (step.kind === "install") {
+      expect(step.names).toEqual(expect.arrayContaining([RED_PILL, GEN1]));
+      expect(step.names).toHaveLength(2);
+    }
   });
 });

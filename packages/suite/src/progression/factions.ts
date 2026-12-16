@@ -8,12 +8,19 @@
  */
 
 import type { Config } from "../config/types.ts";
+import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
 import type {
   AugmentationObservation,
   FactionObservation,
   Observation,
   WorkType,
 } from "../orchestrator/types.ts";
+import { PROGRESSION_GAME_CONSTANTS } from "./gameConstants.ts";
+import {
+  effectiveAugmentationPriority,
+  hasUnownedConfiguredAugmentation,
+  resolveReputationPolicy,
+} from "./policy.ts";
 
 /** Work types in preference order. Hacking suits a hacking-only suite. */
 export const WORK_TYPE_PREFERENCE: readonly WorkType[] = ["hacking", "field", "security"];
@@ -80,7 +87,7 @@ export function nextRepGoal(
   config: Config,
   owned: ReadonlySet<string>,
 ): RepGoal | undefined {
-  for (const name of config.augmentations.priority) {
+  for (const name of effectiveAugmentationPriority(observation, config)) {
     if (owned.has(name)) {
       continue;
     }
@@ -96,6 +103,9 @@ export function nextRepGoal(
         augmentation: name,
       };
     }
+  }
+  if (!hasUnownedConfiguredAugmentation(observation, config, owned)) {
+    return undefined;
   }
   const target = config.factions.repTargets[faction.name];
   if (target === undefined) {
@@ -173,6 +183,95 @@ export function nextRepTarget(
 }
 
 export const planFactionWork = nextRepTarget;
+
+export type RepGainPlan =
+  | {
+      readonly kind: "donate";
+      readonly faction: string;
+      readonly targetRep: number;
+      readonly amount: number;
+      readonly reason: string;
+    }
+  | {
+      readonly kind: "work";
+      readonly faction: string;
+      readonly targetRep: number;
+      readonly workType: WorkType;
+      readonly reason: string;
+    };
+
+/**
+ * Choose donation or work for one faction's reputation gap. Donation must be
+ * unlocked (`favor >= getFavorToDonate`), pass the single budget function, and
+ * in auto mode clear both the reputation bar and the spendable-money cost
+ * ratio. When any condition fails the planner keeps working the faction.
+ */
+export function planRepGain(
+  observation: Observation,
+  config: Config,
+  faction: FactionObservation,
+  targetRep: number,
+  workReason: string,
+): RepGainPlan {
+  const work: RepGainPlan = {
+    kind: "work",
+    faction: faction.name,
+    targetRep,
+    workType: chooseWorkType() ?? "hacking",
+    reason: workReason,
+  };
+  const missing = targetRep - faction.rep;
+  if (missing <= 0) {
+    return work;
+  }
+  const policy = resolveReputationPolicy(observation, config);
+  if (policy.mode === "work") {
+    return work;
+  }
+  const favorNeeded =
+    observation.favorToDonate ?? PROGRESSION_GAME_CONSTANTS.baseFavorToDonate;
+  if (faction.favor < favorNeeded) {
+    return work;
+  }
+  const repMultiplier =
+    (observation.player.factionRepMultiplier ?? 1) *
+    (observation.bitnode?.multipliers.FactionWorkRepGain ?? 1);
+  if (!(repMultiplier > 0)) {
+    return work;
+  }
+  const amount = Math.ceil(
+    (missing * PROGRESSION_GAME_CONSTANTS.donateMoneyToRepDivisor) / repMultiplier,
+  );
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return work;
+  }
+  const reserve = effectiveReserve(config);
+  const spend = evaluateSpend({
+    label: `donation to ${faction.name}`,
+    balance: observation.player.money,
+    cost: amount,
+    reserve,
+  });
+  if (!spend.allowed) {
+    return work;
+  }
+  if (policy.mode === "auto") {
+    const spendable = Math.max(0, observation.player.money - reserve);
+    if (targetRep < policy.donationMinRep) {
+      return work;
+    }
+    if (amount > policy.donationMaxCostRatio * spendable) {
+      return work;
+    }
+  }
+  return {
+    kind: "donate",
+    faction: faction.name,
+    targetRep,
+    amount,
+    reason: `donate ${amount} to ${faction.name} for rep ${faction.rep} -> ${targetRep} (mode ${policy.mode}, bar ${policy.donationMinRep}, cost ratio ${policy.donationMaxCostRatio}, reserve ${reserve})`,
+  };
+}
 
 /** Reputation still missing for a goal; never negative. */
 export function repRemaining(goal: RepGoal): number {

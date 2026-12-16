@@ -23,7 +23,8 @@
     "safetyMarginMs": 3000
   },
   "augmentations": {
-    "keepReserve": 500000000000
+    "keepReserve": 500000000000,
+    "minInstallCount": 2
   },
   "stocks": {
     "access": {
@@ -82,5 +83,12 @@
     "autoLevel": true,
     "operationTeamSize": 2,
     "upgradeSkills": true
+  },
+  "factions": {
+    "reputationPolicy": {
+      "mode": "auto",
+      "donationMinRep": 0,
+      "donationMaxCostRatio": 1
+    }
   }
 }

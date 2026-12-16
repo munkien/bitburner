@@ -1,4 +1,5 @@
 import { DEFAULTS, type Config } from "../../packages/config-schema/src/index";
+import { selectBitNodeStrategy } from "../../packages/suite/src/campaign/strategy";
 import type {
   AugmentationObservation,
   FactionObservation,
@@ -67,6 +68,20 @@ export function makeAugmentation(
     prerequisites: [],
     factions: [],
     ...rest,
+  };
+}
+
+export function makeBitnodeObservation(
+  node: number,
+  level = 1,
+): NonNullable<Observation["bitnode"]> {
+  const strategy = selectBitNodeStrategy({ node, level });
+  return {
+    node,
+    level: strategy.level,
+    multipliers: strategy.multipliers,
+    multiplierSource: strategy.multiplierSource,
+    strategy,
   };
 }
 

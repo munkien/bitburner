@@ -34,6 +34,12 @@ export const DEFAULTS: Config = {
       "Bachman Industries": 2000000,
       ECorp: 1000000,
     },
+    reputationPolicy: {
+      mode: "auto",
+      donationMinRep: 0,
+      donationMaxCostRatio: 1,
+      bitnodeOverrides: {},
+    },
   },
   augmentations: {
     priority: [
@@ -71,6 +77,8 @@ export const DEFAULTS: Config = {
       "The Red Pill"
     ],
     keepReserve: 500000000000,
+    minInstallCount: 3,
+    bitnodeOverrides: {},
   },
   watchdog: {
     crashWindowMs: 300000,

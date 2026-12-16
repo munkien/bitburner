@@ -53,14 +53,39 @@ export interface Batching {
   readonly stealLimit: number;
 }
 
+export type FactionRepMode = "work" | "auto" | "donation";
+
+export interface FactionRepPolicyOverride {
+  readonly mode?: FactionRepMode;
+  readonly donationMinRep?: number;
+  readonly donationMaxCostRatio?: number;
+}
+
+export interface FactionReputationPolicy {
+  readonly mode: FactionRepMode;
+  readonly donationMinRep: number;
+  readonly donationMaxCostRatio: number;
+  /** Keyed "1".."15"; replaced wholesale on merge. */
+  readonly bitnodeOverrides: Readonly<Record<string, FactionRepPolicyOverride>>;
+}
+
 export interface FactionPriorities {
   readonly priority: readonly string[];
   readonly repTargets: Record<string, number>;
+  readonly reputationPolicy: FactionReputationPolicy;
+}
+
+export interface AugmentationOverride {
+  readonly priority?: readonly string[];
+  readonly minInstallCount?: number;
 }
 
 export interface AugmentationPriority {
   readonly priority: readonly string[];
   readonly keepReserve: number;
+  readonly minInstallCount: number;
+  /** Keyed "1".."15"; replaced wholesale on merge. */
+  readonly bitnodeOverrides: Readonly<Record<string, AugmentationOverride>>;
 }
 
 export interface Watchdog {

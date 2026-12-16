@@ -37,6 +37,7 @@ export interface BitNodeMultiplierValues {
   readonly CrimeMoney: number;
   readonly FactionWorkRepGain: number;
   readonly FactionPassiveRepGain: number;
+  readonly FavorToDonateToFaction: number;
   readonly GangSoftcap: number;
   readonly GangUniqueAugs: number;
   readonly CorporationValuation: number;

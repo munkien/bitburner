@@ -90,6 +90,7 @@ describe("C1: no bare threshold literals in suite code", () => {
       path.join("src", "corporation", "types.ts"),
       path.join("src", "gang", "types.ts"),
       path.join("src", "hacknet", "types.ts"),
+      path.join("src", "progression", "gameConstants.ts"),
       path.join("src", "sleeves", "types.ts"),
     ]);
   });

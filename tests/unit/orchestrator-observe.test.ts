@@ -6,6 +6,7 @@ import { GEN1 } from "./orchestrator-fixtures";
 
 const READ_METHODS = new Set([
   "getPlayer",
+  "getFavorToDonate",
   "getServer",
   "scan",
   "getHackingLevel",
@@ -83,6 +84,16 @@ describe("orchestrator observe", () => {
       prerequisites: [],
       factions: ["CyberSec"],
     });
+  });
+
+  it("exposes the donation favor requirement and player faction_rep multiplier", () => {
+    const { ns, mutate } = setup();
+    mutate.setMultiplier("faction_rep", 2);
+
+    const observation = observe(ns);
+
+    expect(observation.favorToDonate).toBe(150);
+    expect(observation.player.factionRepMultiplier).toBe(2);
   });
 
   it("tracks purchased and installed augmentations separately", () => {

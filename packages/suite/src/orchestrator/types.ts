@@ -87,6 +87,11 @@ export interface PlayerObservation {
   /** True when The Blade's Simulacrum is installed (Bladeburner no longer exclusive). */
   readonly bladesSimulacrum?: boolean;
   /**
+   * v3.0.1 `getPlayer().mults.faction_rep`, which scales reputation from
+   * faction work and donations. Defaults to 1 when the game does not report it.
+   */
+  readonly factionRepMultiplier?: number;
+  /**
    * True when a Bladeburner action is active and The Blade's Simulacrum is
    * not installed: starting regular work would cancel the action and starting
    * the action cancels work, so the planner defers regular work.
@@ -129,6 +134,8 @@ export interface Observation {
    * warning so a suite defect cannot hide behind a stale lock message.
    */
   readonly singularityError?: string;
+  /** Favor required to donate, from v3.0.1 `ns.getFavorToDonate()`. */
+  readonly favorToDonate?: number;
   /**
    * The stock-market view of this tick, present only when `stocks.enabled`.
    * `observe.ts` delegates every stock read to `stocks/observe.ts`; a disabled
@@ -250,6 +257,14 @@ export type Action =
       readonly name: string;
       /** Authoritative price from the observation catalogue; never optional. */
       readonly price: number;
+      readonly reason: string;
+    }
+  | {
+      readonly type: "donateToFaction";
+      readonly faction: string;
+      /** Money to donate, computed from the observed rep gap and multipliers. */
+      readonly amount: number;
+      readonly targetRep: number;
       readonly reason: string;
     }
   | {

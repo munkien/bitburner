@@ -96,7 +96,7 @@ Rules: written with `ns.write` to `/data/ledger.json` (home); must be written **
 
 ### 5.3 `config.json` (repo, validated)
 
-Top-level keys: `preset`, `spending` (homeRam, cloudServers, augmentations caps + reserve), `targeting` (minMoneyRatio, maxSecurityRatio, scoreWeights), `batching` (batchType, safetyMarginMs, maxBatches), `factions` (priority order, rep targets), `augmentations` (priority list, keepReserve), `watchdog` (crashWindowMs, maxCrashes, restartDelayMs), `logging` (level, tprintDecisions).
+Top-level keys: `preset`, `spending` (homeRam, cloudServers, augmentations caps + reserve), `targeting` (minMoneyRatio, maxSecurityRatio, scoreWeights), `batching` (batchType, safetyMarginMs, maxBatches), `factions` (priority order, rep targets, reputation policy + per-BitNode overrides), `augmentations` (priority list, keepReserve, minInstallCount, per-BitNode routing overrides), `watchdog` (crashWindowMs, maxCrashes, restartDelayMs), `logging` (level, tprintDecisions).
 
 Schema lives in `packages/config-schema/schema.json`; TypeScript types are hand-written to match and a test asserts they stay in sync with the schema. Presets (`conservative`, `balanced`, `aggressive`) are partial overlays merged over defaults.
 
@@ -121,8 +121,8 @@ main.ts
 ## 7. Phases and Completion Chain
 
 1. `money` — root servers in cost order, run HWGW batches, buy home RAM and cloud servers within caps.
-2. `rep` — when money target or augmentation gate is reached, work for the target faction; track rep against the next purchase.
-3. `augments` — buy and install from the priority list once the reserve is met; ledger written first; expect the reset.
+2. `rep` — when money target or augmentation gate is reached, work for the target faction or donate when its policy, reputation bar, cost ratio and budget allow; track rep against the next purchase.
+3. `augments` — buy from the priority list once the reserve is met; install when `augmentations.minInstallCount` pending purchases accumulate or when `spending.augmentations.cap` is reached (holding a single pending augmentation while the next is unaffordable); ledger written first; expect the reset.
 4. `redpill` — Daedalus invite (30 augs, $100b, hacking 2500), rep grind, buy and install The Red Pill.
 5. `worlddaemon` — re-climb to hacking 3000, find `w0r1d_d43m0n` via scan path, hack it, mark BN1 complete.
 

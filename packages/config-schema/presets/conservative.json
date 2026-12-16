@@ -24,7 +24,8 @@
     "maxBatches": 3
   },
   "augmentations": {
-    "keepReserve": 2000000000000
+    "keepReserve": 2000000000000,
+    "minInstallCount": 4
   },
   "logging": {
     "level": "warn"
@@ -83,5 +84,10 @@
     "autoLevel": true,
     "operationTeamSize": 0,
     "upgradeSkills": true
+  },
+  "factions": {
+    "reputationPolicy": {
+      "mode": "work"
+    }
   }
 }

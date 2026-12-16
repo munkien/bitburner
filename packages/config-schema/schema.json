@@ -173,7 +173,8 @@
       "additionalProperties": false,
       "required": [
         "priority",
-        "repTargets"
+        "repTargets",
+        "reputationPolicy"
       ],
       "properties": {
         "priority": {
@@ -189,6 +190,48 @@
             "type": "number",
             "minimum": 0
           }
+        },
+        "reputationPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Faction reputation policy: work only, auto (bar + cost ratio), or prefer donation",
+          "required": [
+            "mode",
+            "donationMinRep",
+            "donationMaxCostRatio",
+            "bitnodeOverrides"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "work",
+                "auto",
+                "donation"
+              ]
+            },
+            "donationMinRep": {
+              "type": "number",
+              "minimum": 0,
+              "description": "Minimum target reputation for auto mode to consider donation"
+            },
+            "donationMaxCostRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Largest share of spendable money (balance minus reserve) one donation may cost in auto mode"
+            },
+            "bitnodeOverrides": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^(1[0-5]|[1-9])$": {
+                  "$ref": "#/definitions/factionRepPolicyOverride"
+                }
+              },
+              "description": "Per-BitNode reputation policy overrides keyed \"1\"..\"15\""
+            }
+          }
         }
       }
     },
@@ -197,7 +240,9 @@
       "additionalProperties": false,
       "required": [
         "priority",
-        "keepReserve"
+        "keepReserve",
+        "minInstallCount",
+        "bitnodeOverrides"
       ],
       "properties": {
         "priority": {
@@ -210,6 +255,22 @@
         "keepReserve": {
           "type": "number",
           "minimum": 0
+        },
+        "minInstallCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Minimum pending augmentations before an install triggers below the cap"
+        },
+        "bitnodeOverrides": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^(1[0-5]|[1-9])$": {
+              "$ref": "#/definitions/augmentationOverride"
+            }
+          },
+          "description": "Per-BitNode augmentation routing overrides keyed \"1\"..\"15\""
         }
       }
     },
@@ -1259,6 +1320,49 @@
         },
         "covenant": {
           "$ref": "#/definitions/sleevesCovenant"
+        }
+      }
+    },
+    "factionRepPolicyOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-BitNode override of the faction reputation policy",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "work",
+            "auto",
+            "donation"
+          ]
+        },
+        "donationMinRep": {
+          "type": "number",
+          "minimum": 0
+        },
+        "donationMaxCostRatio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "augmentationOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-BitNode override of augmentation routing and install trigger",
+      "properties": {
+        "priority": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "minInstallCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
         }
       }
     }

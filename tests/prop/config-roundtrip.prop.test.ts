@@ -292,10 +292,39 @@ const configArb = fc.record({
   factions: fc.record({
     priority: fc.array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 }),
     repTargets: fc.dictionary(fc.string({ minLength: 1 }), finiteDouble(0, 1e9)),
+    reputationPolicy: fc.record({
+      mode: fc.constantFrom("work", "auto", "donation"),
+      donationMinRep: finiteDouble(0, 1e9),
+      donationMaxCostRatio: finiteDouble(0, 1),
+      bitnodeOverrides: fc.dictionary(
+        fc.integer({ min: 1, max: 15 }).map(String),
+        fc.record(
+          {
+            mode: fc.constantFrom("work", "auto", "donation"),
+            donationMinRep: finiteDouble(0, 1e9),
+            donationMaxCostRatio: finiteDouble(0, 1),
+          },
+          { requiredKeys: [] },
+        ),
+        { maxKeys: 2 },
+      ),
+    }),
   }),
   augmentations: fc.record({
     priority: fc.array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 }),
     keepReserve: finiteDouble(0, 1e13),
+    minInstallCount: fc.integer({ min: 1, max: 100 }),
+    bitnodeOverrides: fc.dictionary(
+      fc.integer({ min: 1, max: 15 }).map(String),
+      fc.record(
+        {
+          priority: fc.array(fc.string({ minLength: 1 }), { minLength: 1, maxLength: 8 }),
+          minInstallCount: fc.integer({ min: 1, max: 100 }),
+        },
+        { requiredKeys: [] },
+      ),
+      { maxKeys: 2 },
+    ),
   }),
   watchdog: fc.record({
     crashWindowMs: fc.integer({ min: 0, max: 1000000 }),

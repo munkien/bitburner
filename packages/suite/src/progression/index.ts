@@ -7,11 +7,20 @@ export {
   nextRepTarget,
   pickWorkFaction,
   planFactionWork,
+  planRepGain,
   priorityRank,
   repRemaining,
   repTargetFor,
 } from "./factions.ts";
-export type { FactionWorkPlan, InviteReport, RepGoal } from "./factions.ts";
+export type { FactionWorkPlan, InviteReport, RepGoal, RepGainPlan } from "./factions.ts";
+export {
+  effectiveAugmentationPriority,
+  effectiveMinInstallCount,
+  hasUnownedConfiguredAugmentation,
+  resolveReputationPolicy,
+} from "./policy.ts";
+export type { ResolvedReputationPolicy } from "./policy.ts";
+export { PROGRESSION_GAME_CONSTANTS } from "./gameConstants.ts";
 export {
   DAEDALUS,
   RED_PILL,

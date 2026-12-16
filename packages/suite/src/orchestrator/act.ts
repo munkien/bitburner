@@ -470,6 +470,40 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           events: [],
         };
       }
+      case "donateToFaction": {
+        const spend = evaluateSpend({
+          label: `donation to ${action.faction}`,
+          balance: spendState.balance,
+          cost: action.amount,
+          reserve: effectiveReserve(options.config),
+        });
+        if (!spend.allowed) {
+          return {
+            result: result(action.type, false, spend.reason, spend.reason),
+            ledger: context.ledger,
+            events: [],
+          };
+        }
+        const donated = ns.singularity.donateToFaction(action.faction, action.amount);
+        if (!donated) {
+          const warning = `donateToFaction(${action.faction}, ${action.amount}) was refused by the game (donation unavailable or insufficient favor/funds)`;
+          return {
+            result: result(action.type, false, warning, warning),
+            ledger: context.ledger,
+            events: [],
+          };
+        }
+        spendState.balance = spend.balanceAfter;
+        return {
+          result: result(
+            action.type,
+            true,
+            `donated ${action.amount} to ${action.faction} for ${action.targetRep} reputation`,
+          ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
       case "purchaseAugmentation": {
         const outcome = purchase(action, context, spendState);
         return {

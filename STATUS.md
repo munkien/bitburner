@@ -19,7 +19,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 ## What works today
 
 - **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers.
-- **Progression:** factions, reputation work, augmentation purchases/install, prestige reset and durable ledger.
+- **Progression:** factions, reputation work and configurable donation, augmentation purchases with a minimum-install threshold, per-BitNode augmentation routing, prestige reset and durable ledger.
 - **BitNode campaign core:** BN1-12 multiplier profiles, live `getBitNodeMultipliers()` reads when Source-File 5 is available, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
 - **Always-on modules:** Hacknet (hash upgrades plus overflow-only cash sales), coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills, and The Blade's Simulacrum coexistence).
@@ -34,11 +34,10 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 - **Orchestrator worker RAM:** singularity, stock and Hacknet work moved out of `main.ts` into `orchestrator/worker.ts`; the worker still bundles the whole decision stack and needs home RAM for its one thread.
 - **Fresh BN1 without Source-File 4** parks in economy-only mode; destroying the first `w0r1d_d43m0n` is a manual step.
 - **No recorded live run** yet; completion proof is the SF4 simulation.
-- **Augmentation routing and faction reputation** are config-driven and only partly per-BitNode; donation-based rep is not implemented.
 - **Runtime module control (A14), manual coexistence beyond sleeves (A15), offline elevated scripts (A16)** are incomplete.
 - **Bridge:** polling, snapshots, UI integration and bridge-side restart-ack verification are incomplete; `main.ts` now handles restart requests and worker reloads automatically.
 - **UI:** real bridge-backed UI (U1–U11) is not started.
 
 ## Last verified gates (2026-12-16)
 
-`typecheck 0` · `1574 tests passed` · `acceptance 78/78 passed`
+`typecheck 0` · `1598 tests passed` · `acceptance 78/78 passed`

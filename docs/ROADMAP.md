@@ -11,6 +11,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - Gang (A6): recruitment, task selection by aggressiveness, territory warfare, ascension and guarded equipment purchases.
 - Corporation core (A7): creation, division, Office/Warehouse APIs, office/employees, required materials, produced-material sales, investment rounds and profitable-division simulation gate.
 - Bladeburner (A11): division auto-join, action ranking by estimated success chance, configured stamina recovery/resume rules, contracts, operations, black ops, team size, autolevel, skill upgrades and mock-ns formula acceptance.
+- Progression depth: per-BitNode augmentation routing, install threshold and configurable donation/work faction reputation policy.
 - BitNode campaign core (A13/K7): BN1-12 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - Slim `main.ts` bootstrap + `orchestrator/worker.ts` decision worker (3.7 GB derived bootstrap RAM), orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
 - Config schema, presets and safety tests.
@@ -21,9 +22,8 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 2. **Corporation expansion** — products, research trees, exports, corporation upgrades/unlocks, IPO/shares and multi-division coordination.
 3. **Bladeburner depth** — city/chaos/population strategy, HP/hospitalization, team casualties and random events.
 4. **BitNode campaign depth** — BN13-15 profiles, per-BitNode module overrides, full multi-node reset simulation and live campaign validation.
-5. **Progression depth** — per-BitNode augmentation routing and donation/work faction-rep choice.
-6. **Runtime control and coexistence** — command-channel pickup, module pause/resume, manual takeover beyond sleeves, offline elevated scripts.
-7. **Bridge and UI** — polling/snapshots/local API, then the bridge-backed React UI (U1–U11).
+5. **Runtime control and coexistence** — command-channel pickup, module pause/resume, manual takeover beyond sleeves, offline elevated scripts.
+6. **Bridge and UI** — polling/snapshots/local API, then the bridge-backed React UI (U1–U11).
 
 ## Known limits to keep visible
 

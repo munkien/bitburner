@@ -17,6 +17,7 @@ import { createGangWorld } from "./gangWorld.ts";
 import { createCorporationWorld } from "./corporationWorld.ts";
 import { createBladeburnerWorld } from "./bladeburnerWorld.ts";
 import { bitNodeProfileMultipliers } from "../campaign/profiles.ts";
+import { PROGRESSION_GAME_CONSTANTS } from "../progression/gameConstants.ts";
 
 /** Thrown for any NS member the harness does not implement. Never swallowed, never defaulted. */
 export class UnmockedNsCall extends Error {
@@ -484,6 +485,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     ...sleeveWorld.getResetInfo(),
     ownedAugs: new Map<string, number>(installedAugs.map((name) => [name, N.one])),
   });
+  const currentBitNodeLevel = (): number => {
+    const reset = resetInfo();
+    return (reset.ownedSF.get(reset.currentNode) ?? N.zero) + N.one;
+  };
+  /** v3.0.1 `getFavorToDonate()`: BaseFavorToDonate * FavorToDonateToFaction. */
+  const favorToDonate = (): number => {
+    const reset = resetInfo();
+    const multiplier = bitNodeProfileMultipliers(
+      reset.currentNode,
+      currentBitNodeLevel(),
+    ).FavorToDonateToFaction;
+    return Math.floor(PROGRESSION_GAME_CONSTANTS.baseFavorToDonate * multiplier);
+  };
   const bladeburnerWorld = createBladeburnerWorld(
     {
       ...(fixture.sleeveWorld?.inBladeburner === undefined
@@ -986,6 +1000,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     }),
     /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
     getResetInfo: () => resetInfo(),
+    /** v3.0.1 `ns.getFavorToDonate()`: favor required to unlock faction donations. */
+    getFavorToDonate: (): number => favorToDonate(),
     /** v3.0.1 `ns.getBitNodeMultipliers()` (4 GB; Source-File 5 or BitNode 5). */
     getBitNodeMultipliers: (n?: number, lvl?: number): Record<string, number> => {
       const reset = resetInfo();
@@ -1274,6 +1290,34 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     getFactionFavor: (name: string): number => {
       assertSingularityAccess("getFactionFavor");
       return faction(name).favor;
+    },
+    donateToFaction: (name: string, amount: number): boolean => {
+      assertSingularityAccess("donateToFaction");
+      const f = faction(name);
+      if (!f.member) {
+        return false;
+      }
+      if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= N.zero) {
+        return false;
+      }
+      if (player.money < amount) {
+        return false;
+      }
+      if (f.favor < favorToDonate()) {
+        return false;
+      }
+      const repMultiplier = bitNodeProfileMultipliers(
+        resetInfo().currentNode,
+        currentBitNodeLevel(),
+      ).FactionWorkRepGain;
+      const repGain =
+        (amount / PROGRESSION_GAME_CONSTANTS.donateMoneyToRepDivisor) *
+        (player.multipliers["faction_rep"] ?? N.one) *
+        repMultiplier;
+      player.money -= amount;
+      f.rep += repGain;
+      recordPurchase("singularity.donateToFaction", name, amount);
+      return true;
     },
     getCurrentWork: () => {
       assertSingularityAccess("getCurrentWork");

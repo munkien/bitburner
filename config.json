@@ -44,6 +44,12 @@
       "Sector-03": 3000000,
       "Bachman Industries": 2000000,
       "ECorp": 1000000
+    },
+    "reputationPolicy": {
+      "mode": "auto",
+      "donationMinRep": 0,
+      "donationMaxCostRatio": 1,
+      "bitnodeOverrides": {}
     }
   },
   "augmentations": {
@@ -81,7 +87,9 @@
       "The Blade's Simulacrum",
       "The Red Pill"
     ],
-    "keepReserve": 10000000000
+    "keepReserve": 10000000000,
+    "minInstallCount": 3,
+    "bitnodeOverrides": {}
   },
   "watchdog": {
     "crashWindowMs": 300000,

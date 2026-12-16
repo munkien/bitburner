@@ -8,14 +8,24 @@
  */
 
 import type { Config } from "../config/types.ts";
-import type { Ledger, Observation, Phase } from "../orchestrator/types.ts";
+import type {
+  FactionObservation,
+  Ledger,
+  Observation,
+  Phase,
+} from "../orchestrator/types.ts";
 import {
   augmentationCapReached,
   evaluateNextAugmentation,
+  ownedSet,
   pendingAugmentations,
   planInstall,
 } from "./augmentations.ts";
-import { nextRepTarget, type FactionWorkPlan } from "./factions.ts";
+import { nextRepTarget, planRepGain, type FactionWorkPlan } from "./factions.ts";
+import {
+  effectiveMinInstallCount,
+  hasUnownedConfiguredAugmentation,
+} from "./policy.ts";
 
 export type ProgressionIntent =
   | {
@@ -28,6 +38,13 @@ export type ProgressionIntent =
       readonly name: string;
       readonly faction: string;
       readonly price: number;
+      readonly reason: string;
+    }
+  | {
+      readonly kind: "donate";
+      readonly faction: string;
+      readonly amount: number;
+      readonly targetRep: number;
       readonly reason: string;
     }
   | {
@@ -50,14 +67,57 @@ export interface ProgressionPlan {
   readonly intent: ProgressionIntent;
 }
 
-function installPlanStep(observation: Observation, ledger: Ledger): ProgressionPlan {
+function installPlanStep(
+  observation: Observation,
+  ledger: Ledger,
+  reason?: string,
+): ProgressionPlan {
   const install = planInstall(observation, ledger);
+  const installReason = reason ?? install.reason;
   return {
     phase: "augments",
     target: null,
     nextGoal: "install augmentations",
-    reason: install.reason,
-    intent: { kind: "install", names: install.names, reason: install.reason },
+    reason: installReason,
+    intent: { kind: "install", names: install.names, reason: installReason },
+  };
+}
+
+function repPlanStep(
+  observation: Observation,
+  config: Config,
+  faction: FactionObservation,
+  targetRep: number,
+  workReason: string,
+): ProgressionPlan {
+  const gain = planRepGain(observation, config, faction, targetRep, workReason);
+  if (gain.kind === "donate") {
+    return {
+      phase: "rep",
+      target: gain.faction,
+      nextGoal: `donate ${gain.amount} to ${gain.faction} for ${gain.targetRep} reputation`,
+      reason: gain.reason,
+      intent: {
+        kind: "donate",
+        faction: gain.faction,
+        amount: gain.amount,
+        targetRep: gain.targetRep,
+        reason: gain.reason,
+      },
+    };
+  }
+  return {
+    phase: "rep",
+    target: gain.faction,
+    nextGoal: `reach ${gain.targetRep} reputation with ${gain.faction}`,
+    reason: gain.reason,
+    intent: {
+      kind: "work",
+      faction: gain.faction,
+      targetRep: gain.targetRep,
+      workType: gain.workType,
+      reason: gain.reason,
+    },
   };
 }
 
@@ -73,10 +133,15 @@ export function planProgression(
 ): ProgressionPlan {
   const pending = pendingAugmentations(observation, ledger);
   const capped = augmentationCapReached(observation, ledger, config);
+  const minInstallCount = effectiveMinInstallCount(observation, config);
 
   if (capped) {
     if (pending.length > 0) {
-      return installPlanStep(observation, ledger);
+      return installPlanStep(
+        observation,
+        ledger,
+        `install ${pending.length} augmentation(s): augmentation cap reached`,
+      );
     }
     const reason = "augmentation cap reached this cycle; refusing to buy more before an install";
     return {
@@ -88,23 +153,25 @@ export function planProgression(
     };
   }
 
+  if (pending.length > 0 && pending.length >= minInstallCount) {
+    return installPlanStep(
+      observation,
+      ledger,
+      `install ${pending.length} augmentation(s): pending >= minInstallCount ${minInstallCount}`,
+    );
+  }
+
   const evaluation = evaluateNextAugmentation(observation, config, ledger);
 
   if (evaluation.state === "needs-rep" && evaluation.faction !== null) {
     const targetRep = evaluation.augmentation?.repRequirement ?? 0;
-    return {
-      phase: "rep",
-      target: evaluation.faction.name,
-      nextGoal: `reach ${targetRep} reputation with ${evaluation.faction.name}`,
-      reason: evaluation.reason,
-      intent: {
-        kind: "work",
-        faction: evaluation.faction.name,
-        targetRep,
-        workType: "hacking",
-        reason: evaluation.reason,
-      },
-    };
+    return repPlanStep(
+      observation,
+      config,
+      evaluation.faction,
+      targetRep,
+      evaluation.reason,
+    );
   }
 
   if (
@@ -138,35 +205,45 @@ export function planProgression(
     };
   }
 
+  const owned = ownedSet(observation, ledger);
+  const hasUnownedConfigured = hasUnownedConfiguredAugmentation(observation, config, owned);
+
   if (pending.length > 0) {
-    return installPlanStep(observation, ledger);
+    return installPlanStep(
+      observation,
+      ledger,
+      hasUnownedConfigured
+        ? `install ${pending.length} augmentation(s) before buying more`
+        : `install ${pending.length} augmentation(s): all configured augmentations are owned or installed`,
+    );
   }
 
-  const work = nextRepTarget(
-    observation,
-    config,
-    new Set([
-      ...observation.ownedAugmentations,
-      ...ledger.augmentations.map((augmentation) => augmentation.name),
-    ]),
-  );
-  if (work !== undefined) {
-    return {
-      phase: "rep",
-      target: work.faction,
-      nextGoal: `reach ${work.targetRep} reputation with ${work.faction}`,
-      reason: work.reason,
-      intent: {
-        kind: "work",
-        faction: work.faction,
-        targetRep: work.targetRep,
-        workType: work.workType,
+  if (hasUnownedConfigured) {
+    const work = nextRepTarget(observation, config, owned);
+    if (work !== undefined) {
+      const faction = observation.factions.find((candidate) => candidate.name === work.faction);
+      if (faction !== undefined) {
+        return repPlanStep(observation, config, faction, work.targetRep, work.reason);
+      }
+      return {
+        phase: "rep",
+        target: work.faction,
+        nextGoal: `reach ${work.targetRep} reputation with ${work.faction}`,
         reason: work.reason,
-      },
-    };
+        intent: {
+          kind: "work",
+          faction: work.faction,
+          targetRep: work.targetRep,
+          workType: work.workType,
+          reason: work.reason,
+        },
+      };
+    }
   }
 
-  const reason = "grow money and hacking until the next gate opens";
+  const reason = hasUnownedConfigured
+    ? "grow money and hacking until the next gate opens"
+    : "all configured augmentations are owned or installed; no faction reputation target remains; farming";
   return {
     phase: "money",
     target: null,

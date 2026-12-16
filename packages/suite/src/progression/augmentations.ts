@@ -6,6 +6,7 @@
 
 import type { Config } from "../config/types.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
+import { effectiveAugmentationPriority } from "./policy.ts";
 import {
   currentCyclePurchases,
   persistLedger,
@@ -23,8 +24,13 @@ export const RED_PILL = "The Red Pill";
 export const DAEDALUS = "Daedalus";
 
 /** The configured purchase order. The planner never invents a priority. */
-export function augmentationPriority(config: Config): readonly string[] {
-  return config.augmentations.priority;
+export function augmentationPriority(
+  config: Config,
+  observation?: Observation,
+): readonly string[] {
+  return observation === undefined
+    ? config.augmentations.priority
+    : effectiveAugmentationPriority(observation, config);
 }
 
 export interface AugmentationPurchaseInput {
@@ -258,7 +264,7 @@ export function nextPurchase(
   config: Config,
 ): PurchaseStep {
   const owned = ownedSet(observation, ledger);
-  for (const name of config.augmentations.priority) {
+  for (const name of effectiveAugmentationPriority(observation, config)) {
     if (name === RED_PILL || owned.has(name)) {
       continue;
     }

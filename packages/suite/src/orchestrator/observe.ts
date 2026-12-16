@@ -297,6 +297,18 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     }
   }
 
+  let favorToDonate: number | undefined;
+  try {
+    if (typeof ns.getFavorToDonate === "function") {
+      const value = ns.getFavorToDonate();
+      if (Number.isFinite(value)) {
+        favorToDonate = value;
+      }
+    }
+  } catch {
+    favorToDonate = undefined;
+  }
+  const factionRepMultiplier = player.mults?.["faction_rep"];
   const now = options.now ?? Date.now();
   const stocks =
     options.stocks?.enabled === true
@@ -319,6 +331,9 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
       hackingLevel: ns.getHackingLevel(),
       portOpeners: observePortOpeners(ns),
       currentWork,
+      ...(typeof factionRepMultiplier === "number" && Number.isFinite(factionRepMultiplier)
+        ? { factionRepMultiplier }
+        : {}),
       ...observeBladeburnerExclusivity(ns),
     },
     home,
@@ -329,6 +344,7 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     ownedAugmentations,
     singularityAvailable,
     ...(singularityError === undefined ? {} : { singularityError }),
+    ...(favorToDonate === undefined ? {} : { favorToDonate }),
     ...(stocks === undefined ? {} : { stocks }),
     ...(hacknet === undefined ? {} : { hacknet }),
     bitnode: observeBitnode(ns),

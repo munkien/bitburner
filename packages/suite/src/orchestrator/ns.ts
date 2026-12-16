@@ -117,6 +117,8 @@ export interface SingularityPort {
   checkFactionInvitations(): string[];
   getFactionRep(name: string): number;
   getFactionFavor(name: string): number;
+  /** Donate money to a joined faction for reputation; false when the game refuses. */
+  donateToFaction(name: string, amount: number): boolean;
   getAugmentationsFromFaction(name: string): string[];
   getAugmentationPrice(name: string): number;
   getAugmentationRepReq(name: string): number;
@@ -151,6 +153,8 @@ export interface NsPort {
   readonly args: readonly unknown[];
   // Reads. Only observe.ts may call these in the decision path.
   getPlayer(): PlayerInfo;
+  /** Favor a faction requires before donations are unlocked (v3.0.1 top-level API). */
+  getFavorToDonate(): number;
   getHackingLevel(): number;
   /**
    * The only reset/BitNode read. `main.ts` uses it to decide sleeve access

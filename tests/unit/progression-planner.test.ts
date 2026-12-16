@@ -12,6 +12,7 @@ import {
   GEN1,
   GEN2,
   makeAugmentation,
+  makeBitnodeObservation,
   makeConfig,
   makeFaction,
   makeObservation,
@@ -121,6 +122,88 @@ describe("progression planner", () => {
 
     expect(plan.phase).toBe("augments");
     expect(plan.intent).toMatchObject({ kind: "install", names: [GEN1] });
+    expect(plan.reason).toMatch(/cap reached/i);
+  });
+
+  it("holds a single pending augmentation below minInstallCount while the next is unaffordable", () => {
+    const observation = cyberSecObservation({
+      player: { money: 1_000, hackingLevel: 10, portOpeners: [] },
+      factions: [makeFaction({ name: "CyberSec", rep: 20_000, augmentations: [GEN1, GEN2] })],
+      ownedAugmentations: [GEN1],
+    });
+    const ledger = recordAugmentationPurchase(createLedger("run", 0), GEN1, "CyberSec", NOW);
+
+    const held = planProgression(observation, progressionConfig(), ledger);
+    expect(held.phase).toBe("money");
+    expect(held.intent).toMatchObject({ kind: "farm" });
+    expect(held.nextGoal).toContain(`afford ${GEN2}`);
+
+    const forced = planProgression(
+      observation,
+      progressionConfig({
+        augmentations: { priority: [GEN1, GEN2], keepReserve: 0, minInstallCount: 1 },
+      }),
+      ledger,
+    );
+    expect(forced.phase).toBe("augments");
+    expect(forced.intent).toMatchObject({ kind: "install", names: [GEN1] });
+  });
+
+  it("installs once pending count reaches minInstallCount and config override changes the trigger", () => {
+    const GEN3 = "Cranial Signal Processors - Gen III";
+    const observation = cyberSecObservation({
+      player: { money: 1_000, hackingLevel: 10, portOpeners: [] },
+      factions: [
+        makeFaction({ name: "CyberSec", rep: 30_000, augmentations: [GEN1, GEN2, GEN3] }),
+      ],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+        makeAugmentation({
+          name: GEN2,
+          price: 125_000_000,
+          repRequirement: 18_750,
+          prerequisites: [GEN1],
+          factions: ["CyberSec"],
+        }),
+        makeAugmentation({
+          name: GEN3,
+          price: 200_000_000,
+          repRequirement: 20_000,
+          prerequisites: [GEN2],
+          factions: ["CyberSec"],
+        }),
+      ],
+      ownedAugmentations: [GEN1, GEN2],
+    });
+    let ledger = createLedger("run", 0);
+    ledger = recordAugmentationPurchase(ledger, GEN1, "CyberSec", NOW);
+    ledger = recordAugmentationPurchase(ledger, GEN2, "CyberSec", NOW);
+
+    const held = planProgression(
+      observation,
+      progressionConfig({
+        augmentations: { priority: [GEN1, GEN2, GEN3], keepReserve: 0, minInstallCount: 3 },
+      }),
+      ledger,
+    );
+    expect(held.intent).toMatchObject({ kind: "farm" });
+    expect(held.nextGoal).toContain(`afford ${GEN3}`);
+
+    const installed = planProgression(
+      observation,
+      progressionConfig({
+        augmentations: { priority: [GEN1, GEN2, GEN3], keepReserve: 0, minInstallCount: 2 },
+      }),
+      ledger,
+    );
+    expect(installed.phase).toBe("augments");
+    expect(installed.intent).toMatchObject({ kind: "install", names: [GEN1, GEN2] });
+    expect(installed.reason).toMatch(/minInstallCount 2/);
   });
 
   it("installs pending purchases when nothing else in the priority list is actionable", () => {
@@ -139,7 +222,7 @@ describe("progression planner", () => {
     });
     const config = makeConfig({
       factions: { priority: ["CyberSec"], repTargets: { CyberSec: 5_000 } },
-      augmentations: { priority: [], keepReserve: 0 },
+      augmentations: { priority: ["Future Augmentation"], keepReserve: 0 },
       spending: { ...makeConfig().spending, reserve: 0 },
     });
 
@@ -147,6 +230,24 @@ describe("progression planner", () => {
 
     expect(plan.phase).toBe("rep");
     expect(plan.intent).toMatchObject({ kind: "work", faction: "CyberSec", targetRep: 5_000 });
+  });
+
+  it("stops configured faction rep targets once every configured augmentation is owned", () => {
+    const observation = cyberSecObservation({
+      factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1, GEN2] })],
+      installedAugmentations: [GEN1, GEN2],
+      ownedAugmentations: [GEN1, GEN2],
+    });
+    const config = progressionConfig({
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 5_000 } },
+    });
+    const ledger = recordAugmentationInstall(createLedger("run", 0), [GEN1, GEN2], NOW);
+
+    const plan = planProgression(observation, config, ledger);
+
+    expect(plan.phase).toBe("money");
+    expect(plan.intent).toMatchObject({ kind: "farm" });
+    expect(plan.reason).toMatch(/all configured augmentations are owned or installed/i);
   });
 
   it("farms money when no faction or augmentation is actionable", () => {
@@ -164,6 +265,43 @@ describe("progression planner", () => {
 
     expect(plan.phase).toBe("money");
     expect(plan.intent).toMatchObject({ kind: "farm" });
+  });
+
+  it("routes augmentation priority from the active BitNode override (BN1 vs BN6)", () => {
+    const observationFor = (node: number) =>
+      cyberSecObservation({
+        player: { money: 1_000_000_000, hackingLevel: 10, portOpeners: [] },
+        factions: [makeFaction({ name: "CyberSec", rep: 20_000, augmentations: [GEN1, GEN2] })],
+        augmentations: [
+          makeAugmentation({
+            name: GEN1,
+            price: 70_000_000,
+            repRequirement: 10_000,
+            factions: ["CyberSec"],
+          }),
+          makeAugmentation({
+            name: GEN2,
+            price: 125_000_000,
+            repRequirement: 18_750,
+            factions: ["CyberSec"],
+          }),
+        ],
+        bitnode: makeBitnodeObservation(node),
+      });
+    const config = progressionConfig({
+      augmentations: {
+        priority: [GEN1, GEN2],
+        keepReserve: 0,
+        minInstallCount: 3,
+        bitnodeOverrides: { "6": { priority: [GEN2, GEN1] } },
+      },
+    });
+
+    const bn1 = planProgression(observationFor(1), config, createLedger("run", 0));
+    const bn6 = planProgression(observationFor(6), config, createLedger("run", 0));
+
+    expect(bn1.intent).toMatchObject({ kind: "purchase", name: GEN1 });
+    expect(bn6.intent).toMatchObject({ kind: "purchase", name: GEN2 });
   });
 
   it("re-derives the route from a fresh observation instead of cached state", () => {

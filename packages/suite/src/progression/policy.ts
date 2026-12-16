@@ -1,0 +1,109 @@
+/**
+ * Pure per-BitNode policy resolution for progression.
+ *
+ * The repo schema validates every leaf before config reaches the game; the
+ * game-side loader does not run ajv, so this resolver also ignores malformed
+ * override leaves and falls back to the base config value. It never throws.
+ */
+
+import type { Config, FactionRepMode } from "../config/types.ts";
+import type { Observation } from "../orchestrator/types.ts";
+
+const RED_PILL = "The Red Pill";
+
+export interface ResolvedReputationPolicy {
+  readonly mode: FactionRepMode;
+  readonly donationMinRep: number;
+  readonly donationMaxCostRatio: number;
+}
+
+function validPriority(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((entry) => typeof entry === "string" && entry.length > 0)
+  );
+}
+
+function validInstallCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function validMode(value: unknown): value is FactionRepMode {
+  return value === "work" || value === "auto" || value === "donation";
+}
+
+function validNonNegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function validRatio(value: unknown): value is number {
+  return validNonNegative(value) && value <= 1;
+}
+
+function currentNode(observation: Observation): number | undefined {
+  return observation.bitnode?.node;
+}
+
+/** The priority list for the active BitNode, or the base list. */
+export function effectiveAugmentationPriority(
+  observation: Observation,
+  config: Config,
+): readonly string[] {
+  const node = currentNode(observation);
+  const override =
+    node === undefined ? undefined : config.augmentations.bitnodeOverrides[String(node)];
+  return override !== undefined && validPriority(override.priority)
+    ? override.priority
+    : config.augmentations.priority;
+}
+
+/** The pending-install trigger for the active BitNode, or the base threshold. */
+export function effectiveMinInstallCount(observation: Observation, config: Config): number {
+  const node = currentNode(observation);
+  const override =
+    node === undefined ? undefined : config.augmentations.bitnodeOverrides[String(node)];
+  if (override !== undefined && validInstallCount(override.minInstallCount)) {
+    return override.minInstallCount;
+  }
+  return validInstallCount(config.augmentations.minInstallCount)
+    ? config.augmentations.minInstallCount
+    : 1;
+}
+
+/** The faction reputation policy for the active BitNode. */
+export function resolveReputationPolicy(
+  observation: Observation,
+  config: Config,
+): ResolvedReputationPolicy {
+  const base = config.factions.reputationPolicy;
+  const node = currentNode(observation);
+  const override =
+    node === undefined ? undefined : config.factions.reputationPolicy.bitnodeOverrides[String(node)];
+  return {
+    mode: override !== undefined && validMode(override.mode) ? override.mode : base.mode,
+    donationMinRep:
+      override !== undefined && validNonNegative(override.donationMinRep)
+        ? override.donationMinRep
+        : base.donationMinRep,
+    donationMaxCostRatio:
+      override !== undefined && validRatio(override.donationMaxCostRatio)
+        ? override.donationMaxCostRatio
+        : base.donationMaxCostRatio,
+  };
+}
+
+/**
+ * True while at least one configured, non-Red-Pill augmentation is unowned.
+ * Red Pill has its own Daedalus flow, so it does not keep generic configured
+ * faction targets alive forever.
+ */
+export function hasUnownedConfiguredAugmentation(
+  observation: Observation,
+  config: Config,
+  owned: ReadonlySet<string>,
+): boolean {
+  return effectiveAugmentationPriority(observation, config).some(
+    (name) => name !== RED_PILL && !owned.has(name),
+  );
+}

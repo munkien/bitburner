@@ -147,6 +147,7 @@ export default [
       "packages/suite/src/corporation/types.ts",
       "packages/suite/src/bladeburner/types.ts",
       "packages/suite/src/campaign/profiles.ts",
+      "packages/suite/src/progression/gameConstants.ts",
     ],
     rules: {
       "local/no-threshold-literals": "off",

@@ -62,6 +62,35 @@ function mergeSleeves(raw: unknown): Config["sleeves"] {
   };
 }
 
+function mergeFactions(raw: unknown): Config["factions"] {
+  const base = DEFAULTS.factions;
+  const candidate: Partial<Config["factions"]> = plain(raw);
+  const policyCandidate: Partial<Config["factions"]["reputationPolicy"]> = plain(
+    candidate.reputationPolicy,
+  );
+  return {
+    ...base,
+    ...candidate,
+    reputationPolicy: {
+      ...base.reputationPolicy,
+      ...policyCandidate,
+      bitnodeOverrides:
+        policyCandidate.bitnodeOverrides ?? base.reputationPolicy.bitnodeOverrides,
+    },
+  };
+}
+
+function mergeAugmentations(raw: unknown): Config["augmentations"] {
+  const base = DEFAULTS.augmentations;
+  const candidate: Partial<Config["augmentations"]> = plain(raw);
+  return {
+    ...base,
+    ...candidate,
+    priority: candidate.priority ?? base.priority,
+    bitnodeOverrides: candidate.bitnodeOverrides ?? base.bitnodeOverrides,
+  };
+}
+
 /** Merge the operator's config over the in-game defaults, dropping unknown top-level keys. */
 export function mergeConfig(raw: unknown): { config: Config; warnings: string[] } {
   const warnings: string[] = [];
@@ -77,8 +106,8 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
     spending: { ...DEFAULTS.spending, ...(candidate.spending ?? {}) },
     targeting: { ...DEFAULTS.targeting, ...(candidate.targeting ?? {}) },
     batching: { ...DEFAULTS.batching, ...(candidate.batching ?? {}) },
-    factions: { ...DEFAULTS.factions, ...(candidate.factions ?? {}) },
-    augmentations: { ...DEFAULTS.augmentations, ...(candidate.augmentations ?? {}) },
+    factions: mergeFactions(candidate.factions),
+    augmentations: mergeAugmentations(candidate.augmentations),
     watchdog: { ...DEFAULTS.watchdog, ...(candidate.watchdog ?? {}) },
     logging: { ...DEFAULTS.logging, ...(candidate.logging ?? {}) },
     stocks: {

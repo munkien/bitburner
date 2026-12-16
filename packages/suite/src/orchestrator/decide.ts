@@ -47,6 +47,8 @@ function thresholdsFrom(config: Config): Thresholds {
     reserve: config.spending.reserve,
     keepReserve: config.augmentations.keepReserve,
     augmentationCap: config.spending.augmentations.cap,
+    minInstallCount: config.augmentations.minInstallCount,
+    factionRepMode: config.factions.reputationPolicy.mode,
     minMoneyRatio: config.targeting.minMoneyRatio,
     maxSecurityRatio: config.targeting.maxSecurityRatio,
     maxBatches: config.batching.maxBatches,
@@ -388,6 +390,40 @@ function progressionDecision(view: View): Decision {
         [],
         false,
         intent.name,
+      );
+    }
+    case "donate": {
+      const faction = view.obs.factions.find((candidate) => candidate.name === intent.faction);
+      if (faction === undefined) {
+        const reason = `faction ${intent.faction} was planned for donation but is absent from the observation`;
+        return idle(view, plan.phase, plan.nextGoal, reason, [reason], true);
+      }
+      if (!faction.isMember) {
+        return joinDecision(
+          view,
+          plan.phase,
+          faction.name,
+          `join ${faction.name}`,
+          `join ${faction.name} before donating: an invitation is not membership`,
+        );
+      }
+      return decision(
+        view,
+        plan.phase,
+        [
+          {
+            type: "donateToFaction",
+            faction: intent.faction,
+            amount: intent.amount,
+            targetRep: intent.targetRep,
+            reason: intent.reason,
+          },
+        ],
+        plan.nextGoal,
+        intent.reason,
+        [],
+        false,
+        intent.faction,
       );
     }
     case "work": {

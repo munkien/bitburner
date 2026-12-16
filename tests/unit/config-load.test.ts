@@ -31,6 +31,21 @@ describe("config/load.ts", () => {
     expect(Object.keys(config).sort()).toEqual(Object.keys(DEFAULTS).sort());
   });
 
+  it("keeps nested reputation policy and augmentation routing defaults on partial overrides", () => {
+    const { config, warnings } = mergeConfig({
+      factions: { reputationPolicy: { mode: "work" } },
+      augmentations: { minInstallCount: 5, bitnodeOverrides: { "6": { priority: ["BitWire"] } } },
+    });
+    expect(warnings).toEqual([]);
+    expect(config.factions.reputationPolicy).toEqual({
+      ...DEFAULTS.factions.reputationPolicy,
+      mode: "work",
+    });
+    expect(config.augmentations.minInstallCount).toBe(5);
+    expect(config.augmentations.priority).toEqual(DEFAULTS.augmentations.priority);
+    expect(config.augmentations.bitnodeOverrides).toEqual({ "6": { priority: ["BitWire"] } });
+  });
+
   it("the orchestrator worker re-exports the same game-side config loader", () => {
     expect(worker.CONFIG_PATH).toBe(CONFIG_PATH);
     expect(worker.mergeConfig).toBe(mergeConfig);

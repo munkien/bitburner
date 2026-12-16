@@ -165,6 +165,8 @@ function baseThresholds(config: Config): Readonly<Record<string, number | string
     reserve: config.spending.reserve,
     keepReserve: config.augmentations.keepReserve,
     augmentationCap: config.spending.augmentations.cap,
+    minInstallCount: config.augmentations.minInstallCount,
+    factionRepMode: config.factions.reputationPolicy.mode,
     maxCrashes: config.watchdog.maxCrashes,
     crashWindowMs: config.watchdog.crashWindowMs,
   };
@@ -500,6 +502,7 @@ const DECISION_LABELS: Readonly<
   joinFaction: { decision: "join", action: "join" },
   workForFaction: { decision: "work", action: "work" },
   purchaseAugmentation: { decision: "purchase", action: "buy" },
+  donateToFaction: { decision: "donate", action: "donate" },
   installAugmentations: { decision: "install", action: "install" },
   hackWorldDaemon: { decision: "destroy", action: "hack" },
   upgradeCapacity: { decision: "upgrade", action: "buy" },

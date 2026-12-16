@@ -72,7 +72,34 @@ describe("progression factions", () => {
     });
   });
 
-  it("falls back to the configured target once the faction's augmentations are owned", () => {
+  it("falls back to the configured target while another configured augmentation is unowned", () => {
+    const observation = makeObservation({
+      factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1] })],
+      augmentations: [
+        makeAugmentation({
+          name: GEN1,
+          price: 70_000_000,
+          repRequirement: 10_000,
+          factions: ["CyberSec"],
+        }),
+      ],
+    });
+    const config = makeConfig({
+      factions: { priority: ["CyberSec"], repTargets: { CyberSec: 4_000 } },
+      augmentations: { priority: [GEN1, "Future Augmentation"] },
+    });
+
+    const goal = nextRepGoal(observation.factions[0]!, observation, config, new Set([GEN1]));
+
+    expect(goal).toEqual({
+      faction: "CyberSec",
+      target: 4_000,
+      current: 0,
+      source: "config",
+    });
+  });
+
+  it("stops configured rep targets once every configured augmentation is owned", () => {
     const observation = makeObservation({
       factions: [makeFaction({ name: "CyberSec", rep: 0, augmentations: [GEN1] })],
       augmentations: [
@@ -89,14 +116,9 @@ describe("progression factions", () => {
       augmentations: { priority: [GEN1] },
     });
 
-    const goal = nextRepGoal(observation.factions[0]!, observation, config, new Set([GEN1]));
-
-    expect(goal).toEqual({
-      faction: "CyberSec",
-      target: 4_000,
-      current: 0,
-      source: "config",
-    });
+    expect(nextRepGoal(observation.factions[0]!, observation, config, new Set([GEN1]))).toBeUndefined();
+    expect(pickWorkFaction(observation, config, new Set([GEN1]))).toBeUndefined();
+    expect(nextRepTarget(observation, config, new Set([GEN1]))).toBeUndefined();
   });
 
   it("picks the highest-priority invited faction still below its goal", () => {
