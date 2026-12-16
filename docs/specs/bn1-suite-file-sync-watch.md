@@ -1,3 +1,8 @@
+> **Historical note (superseded by issue #5):** the current `main.ts` handles
+> `/data/restart.request.json` itself by restarting the orchestrator and module
+> workers. The manual `supervisor.ts` bootstrap notes below describe the earlier
+> design and are kept for historical context.
+
 # File-Watch Sync: edit outside, live inside
 
 Requirement from the operator, 2026-11-21: while the suite runs, editing script files on disk should push them into the game and restart the running suite with the new code — no manual upload, no manual kill/run.

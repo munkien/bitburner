@@ -125,7 +125,7 @@ describe("ns.write overwrite sites (v3.0.1 append default)", () => {
       tprint: () => undefined,
       exec: () => 42,
       kill: () => true,
-      isRunning: () => true,
+      isRunning: () => false,
     };
 
     fs.seed(

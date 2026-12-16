@@ -45,7 +45,39 @@ export interface BootstrapNs {
 export type OrchestratorLaunchOutcome =
   | { readonly state: "running" }
   | { readonly state: "launched"; readonly pid: number }
-  | { readonly state: "failed"; readonly pid: number };
+  | { readonly state: "failed"; readonly pid: number }
+  | { readonly state: "stopped"; readonly reason: string };
+
+const STATUS_PATH = "/data/status.json";
+
+/** Read a durable orchestrator terminal state; null means it is safe to start. */
+function stoppedStatusReason(ns: Pick<BootstrapNs, "fileExists" | "read">): string | null {
+  try {
+    if (!ns.fileExists(STATUS_PATH, "home")) {
+      return null;
+    }
+    const status = JSON.parse(ns.read(STATUS_PATH)) as {
+      runState?: unknown;
+      nextGoal?: unknown;
+    };
+    if (
+      status.runState === "failed" ||
+      status.runState === "stopped" ||
+      status.runState === "complete" ||
+      status.nextGoal === "stopped"
+    ) {
+      return `orchestrator stopped: runState=${String(status.runState)} nextGoal=${String(status.nextGoal)}`;
+    }
+  } catch {
+    // An unreadable status file must not prevent a fresh worker from starting.
+  }
+  return null;
+}
+
+export interface BootstrapTickOptions {
+  /** Allow one fresh start even if a previous run left a terminal status. */
+  readonly allowStoppedStart?: boolean;
+}
 
 export interface BootstrapTickResult {
   readonly outcome: OrchestratorLaunchOutcome;
@@ -76,7 +108,11 @@ export function ensureOrchestratorWorker(ns: Pick<BootstrapNs, "ps" | "exec">): 
 }
 
 /** One bootstrap cycle: handle a pending bridge restart, then ensure the worker. */
-export function bootstrapTick(ns: BootstrapNs, now: number): BootstrapTickResult {
+export function bootstrapTick(
+  ns: BootstrapNs,
+  now: number,
+  options: BootstrapTickOptions = {},
+): BootstrapTickResult {
   let request: RestartRequest | null = null;
   try {
     request = readPendingRestart(ns);
@@ -108,6 +144,13 @@ export function bootstrapTick(ns: BootstrapNs, now: number): BootstrapTickResult
     return { outcome, restarted: true, request, killedWorkers };
   }
 
+  if (!orchestratorWorkerRunning(ns) && options.allowStoppedStart !== true) {
+    const reason = stoppedStatusReason(ns);
+    if (reason !== null) {
+      return { outcome: { state: "stopped", reason }, restarted: false };
+    }
+  }
+
   const outcome = ensureOrchestratorWorker(ns);
   if (outcome.state === "launched") {
     ns.tprint(`[suite] started ${ORCHESTRATOR_WORKER_SCRIPT} pid=${outcome.pid}`);
@@ -121,9 +164,16 @@ export function bootstrapTick(ns: BootstrapNs, now: number): BootstrapTickResult
 
 export async function main(ns: BootstrapNs): Promise<void> {
   ns.tprint(`[suite] bootstrap supervising ${ORCHESTRATOR_WORKER_SCRIPT}`);
+  let first = true;
+  let lastState = "";
   for (;;) {
     try {
-      bootstrapTick(ns, Date.now());
+      const result = bootstrapTick(ns, Date.now(), { allowStoppedStart: first });
+      first = false;
+      if (result.outcome.state === "stopped" && lastState !== "stopped") {
+        ns.tprint(`[suite] ${result.outcome.reason}; not relaunching until a new restart request`);
+      }
+      lastState = result.outcome.state;
     } catch (error) {
       ns.tprint(`[suite] bootstrap cycle error: ${error instanceof Error ? error.message : String(error)}`);
     }

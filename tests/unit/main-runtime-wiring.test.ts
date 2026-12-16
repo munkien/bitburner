@@ -83,6 +83,35 @@ describe("in-game bootstrap wiring", () => {
     expect(orchestratorWorkerRunning(ns)).toBe(true);
   });
 
+  it("does not relaunch an orchestrator that stopped by watchdog after an allow-stopped first start", () => {
+    const { ns, execs, files } = bootstrapFake([], {
+      "/data/status.json": JSON.stringify({ runState: "failed", nextGoal: "stopped" }),
+    });
+    // A manual start may launch once despite an old terminal status.
+    const fresh = bootstrapTick(ns, 1, { allowStoppedStart: true });
+    expect(fresh.outcome.state).toBe("launched");
+    expect(execs).toHaveLength(1);
+    // Simulate the child ending; the terminal status now prevents relaunching.
+    ns.kill(ORCHESTRATOR_WORKER_SCRIPT, "home");
+    const stopped = bootstrapTick(ns, 2);
+    expect(stopped.outcome.state).toBe("stopped");
+    expect(stopped.restarted).toBe(false);
+    expect(execs).toHaveLength(1);
+    expect(files["/data/status.json"]).toContain("failed");
+
+    // A bridge restart request still recovers from the terminal state.
+    files["/data/restart.request.json"] = JSON.stringify({
+      requestedAt: 3,
+      requestedBy: "test",
+      runId: "run-stopped",
+      files: ["/orchestrator/worker.ts"],
+      hash: "hash-stopped",
+    });
+    const recovered = bootstrapTick(ns, 3);
+    expect(recovered.restarted).toBe(true);
+    expect(execs).toHaveLength(2);
+  });
+
   it("handles a bridge restart request by killing old workers, relaunching and acking", () => {
     const request = {
       requestedAt: 10,

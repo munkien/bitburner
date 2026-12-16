@@ -108,7 +108,7 @@ function fakeSupervisor(): {
       execs.push(script);
       return 42;
     },
-    isRunning: () => true,
+    isRunning: () => false,
   } as unknown as SupervisorNs;
   return { ns, files, killed, execs };
 }
@@ -147,6 +147,16 @@ describe("supervisor", () => {
 
     expect(supervisorTick(ns, 20)).toBe(true);
     expect(execs).toEqual(["main.ts", "main.ts"]);
+  });
+
+  it("does not acknowledge when the old orchestrator worker survives the kill", () => {
+    const { ns, files, execs } = fakeSupervisor();
+    files.set("/data/restart.request.json", request);
+    (ns as unknown as { isRunning: () => boolean }).isRunning = () => true;
+
+    expect(supervisorTick(ns, 10)).toBe(false);
+    expect(execs).toEqual([]);
+    expect(files.has("/data/restart.ack.json")).toBe(false);
   });
 
   it("does not acknowledge a failed exec", () => {

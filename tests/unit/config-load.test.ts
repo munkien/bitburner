@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULTS } from "../../packages/suite/src/config/defaults";
 import { CONFIG_PATH, mergeConfig } from "../../packages/suite/src/config/load";
+import * as worker from "../../packages/suite/src/orchestrator/worker";
 
 /**
  * Spec § 14.2: `config/load.ts` owns config merging so the contracts worker can
@@ -28,6 +29,11 @@ describe("config/load.ts", () => {
     expect(config.spending).toEqual(DEFAULTS.spending);
     expect(config).not.toHaveProperty("unknownFutureKey");
     expect(Object.keys(config).sort()).toEqual(Object.keys(DEFAULTS).sort());
+  });
+
+  it("the orchestrator worker re-exports the same game-side config loader", () => {
+    expect(worker.CONFIG_PATH).toBe(CONFIG_PATH);
+    expect(worker.mergeConfig).toBe(mergeConfig);
   });
 
   it("returns the defaults with a warning for a non-object config", () => {

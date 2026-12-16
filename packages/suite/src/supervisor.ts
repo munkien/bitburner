@@ -5,7 +5,8 @@
  * game has to perform the restart. This script is that something: it is tiny,
  * changes rarely, and survives the restart of the suite it manages.
  *
- * Run this instead of `main.ts` when the bridge is active:
+ * Legacy standalone path: `main.ts` now handles bridge restart requests
+ * itself. Run `supervisor.ts` only for a full bootstrap restart or compatibility:
  *   run supervisor.ts
  */
 import type { NsPort } from "./orchestrator/ns.ts";
@@ -137,6 +138,10 @@ export function supervisorTick(ns: SupervisorNs, now: number): boolean {
     killed = false;
   }
   const killedWorkers = killWorkerScripts(ns);
+  if (ns.isRunning("orchestrator/worker.ts", "home")) {
+    ns.tprint("[supervisor] restart deferred: old orchestrator/worker.ts is still running");
+    return false;
+  }
   const pid = ns.exec(ENTRYPOINT, "home", 1);
   if (pid === 0) {
     ns.tprint(`[supervisor] restart failed: could not exec ${ENTRYPOINT} (RAM?)`);

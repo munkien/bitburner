@@ -61,11 +61,7 @@ module workers too if you want them gone). A restart resumes from the ledger.
 - **First-run divergence is expected.** Real server values, RAM costs and API
   shapes will differ from the fixtures somewhere. When they do, the suite parks
   the phase and writes a warning to `status.json` rather than guessing.
-- **No bridge yet.** This milestone has no file sync and no UI. Changing a script
-  means rebuilding `game-upload` and re-uploading. The watcher arrives in
-  milestone 2.
-- **No run record yet.** Run recording (F5c) is designed but not wired into this
-  build; until then `status.json` is your only live view.
+- **Bridge and UI:** the bridge can mirror and restart workers (see `docs/bridge.md`); the real React UI is still not started. Without the bridge, rebuild `game-upload` and re-upload after changing a script. Run records are written under `/data/runs/` when the recorder is configured.
 
 ## 6. If it stops immediately
 
