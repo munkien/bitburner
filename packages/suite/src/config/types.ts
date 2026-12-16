@@ -437,6 +437,8 @@ export type BladeburnerRecoveryAction =
   | "Training"
   | "Diplomacy";
 
+export type BladeburnerCityPolicy = "stay" | "highestPopulation" | "lowestChaos";
+
 export type BladeburnerActionType =
   | "General"
   | "Contracts"
@@ -478,6 +480,24 @@ export interface Bladeburner {
   readonly operationTeamSize: number;
   readonly upgradeSkills: boolean;
   readonly skillPriority: readonly BladeburnerSkillName[];
+  /** City selection policy; non-stay policies switch to the best eligible city. */
+  readonly cityPolicy: BladeburnerCityPolicy;
+  /** Minimum estimated city population required to stay or move there. */
+  readonly minCityPopulation: number;
+  /** Maximum city chaos allowed for a city to be eligible as the target. */
+  readonly maxCityChaos: number;
+  /** Minimum Synthoid communities required for a city to be eligible. */
+  readonly minCityCommunities: number;
+  /** Switch to Diplomacy while current city chaos is above this threshold. */
+  readonly chaosReductionThreshold: number;
+  /** Resume ranked actions once current city chaos is at or below this target. */
+  readonly chaosReductionTarget: number;
+  /** Start Hyperbolic Regeneration Chamber recovery below this HP percentage. */
+  readonly hpLowPercent: number;
+  /** Resume ranked actions once HP reaches this percentage while recovering. */
+  readonly hpHighPercent: number;
+  /** Minimum HP percentage that must remain after a worst-case failed action. */
+  readonly hpSafetyPercent: number;
 }
 
 export interface Campaign {

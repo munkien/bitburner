@@ -51,6 +51,26 @@ describe("Bladeburner executor", () => {
     expect(lines.length).toBe(4);
   });
 
+  it("executes switchCity and reports invalid city refusals as values", () => {
+    const fake = setup();
+    const lines: string[] = [];
+    const result = executeBladeburner(
+      decision([
+        { type: "switchCity", city: "Aevum", reason: "better city" },
+        { type: "switchCity", city: "Nowhere", reason: "invalid" },
+      ]),
+      fake.ns,
+      { log: (line) => lines.push(line) },
+    );
+    expect(fake.inspect().bladeburner.city).toBe("Aevum");
+    expect(result.results.map((r) => [r.action, r.ok])).toEqual([
+      ["switchCity", true],
+      ["switchCity", false],
+    ]);
+    expect(result.results[1]?.detail).toMatch(/invalid city|refused/);
+    expect(lines).toHaveLength(2);
+  });
+
   it("reports game refusals and exceptions as values, never throws", () => {
     const fake = setup();
     fake.mutate.injectFault({ method: "startAction", message: "boom" });

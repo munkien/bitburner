@@ -5,18 +5,22 @@
  */
 import type { ResetInfoView } from "../orchestrator/ns.ts";
 import {
-  actionDifficulty,
   actionRankGain,
   actionRankLoss,
   actionTimeSeconds,
   calculateMaxStamina,
+  difficultyMultiplier,
+  diplomacyChaosReductionPercent,
   hasBladeburnerAccess,
+  hpDamageForRoll,
+  maxHpForDefense,
   skillMultipliers,
   skillUpgradeCost,
   staminaGainPerSecond,
   staminaPenalty,
   successChance,
   successRange,
+  teamCasualtyBounds,
 } from "../bladeburner/rules.ts";
 import {
   BLADEBURNER_BLACKOPS,
@@ -68,6 +72,11 @@ interface BladeState {
   stamina: number;
   maxStaminaOverride: number | undefined;
   staminaBonus: number;
+  hp: { current: number; max: number };
+  hospitalizations: number;
+  moneyLost: number;
+  teamLost: number;
+  randomEventCounter: number;
   city: string;
   cities: Record<string, CityState>;
   currentAction: BladeburnerCurrentAction | null;
@@ -86,6 +95,8 @@ export interface BladeburnerWorldDeps {
   getResetInfo(): ResetInfoView;
   mult(name: string): number;
   now(): number;
+  getMoney?(): number;
+  loseMoney?(amount: number): void;
 }
 
 function makeRng(seed: number): () => number {
@@ -164,6 +175,8 @@ export function createBladeburnerWorld(
   for (const name of BLACKOP_NAMES) {
     blackOps[name] = { teamCount: 0 };
   }
+  const initialMaxHp = maxHpForDefense(combat.defense);
+  const maxHp = seed?.hpMax ?? initialMaxHp;
   let state: BladeState = {
     inBladeburner: seed?.inBladeburner ?? false,
     inFaction: seed?.inFaction ?? false,
@@ -172,6 +185,11 @@ export function createBladeburnerWorld(
     stamina: seed?.stamina ?? 0,
     maxStaminaOverride: seed?.maxStamina,
     staminaBonus: seed?.staminaBonus ?? 0,
+    hp: { current: seed?.hpCurrent ?? maxHp, max: maxHp },
+    hospitalizations: 0,
+    moneyLost: 0,
+    teamLost: 0,
+    randomEventCounter: seed?.randomEventCounter ?? 300,
     city: seed?.city ?? "Sector-12",
     cities,
     currentAction: seed?.currentAction ? { ...seed.currentAction } : null,
@@ -189,6 +207,168 @@ export function createBladeburnerWorld(
   const calls: { method: string; args: unknown[] }[] = [];
   const writes: { method: string; args: unknown[]; result: unknown }[] = [];
   const faults: { method: string; remaining: number; message?: string }[] = [];
+  const randomInt = (min: number, max: number): number =>
+    min + Math.floor(rng() * (max - min + 1));
+  const randomCity = (): string =>
+    BLADEBURNER_CITIES[Math.floor(rng() * BLADEBURNER_CITIES.length)]!;
+  const currentCityStats = (): CityState => state.cities[state.city] ?? defaultCity;
+  const clampTeamCounts = (): void => {
+    for (const action of [...Object.values(state.operations), ...Object.values(state.blackOps)]) {
+      action.teamCount = Math.min(action.teamCount, state.teamSize);
+    }
+  };
+  const setTeamSizeState = (size: number): void => {
+    state.teamSize = Math.max(0, Math.floor(size));
+    clampTeamCounts();
+  };
+  const changeChaosByPercentage = (city: CityState, percentage: number): void => {
+    city.chaos = Math.max(0, city.chaos * (1 + percentage / 100));
+  };
+  const improvePopulationEstimate = (city: CityState, percentage: number): void => {
+    const clamped = Math.max(0, Math.min(100, percentage));
+    const factor = clamped / 100;
+    if (city.popEst < city.pop) {
+      city.popEst = Math.max(0, Math.min(city.pop, (city.popEst + clamped) * (1 + factor)));
+    } else {
+      city.popEst = Math.max(city.pop, (city.popEst - clamped) / (1 + factor));
+    }
+  };
+  const improvePopulationEstimateByCount = (city: CityState, count: number): void => {
+    const n = Math.max(0, Math.trunc(count));
+    const diff = Math.abs(city.popEst - city.pop);
+    if (diff <= n) {
+      city.popEst = city.pop;
+    } else if (city.popEst < city.pop) {
+      city.popEst += n;
+    } else {
+      city.popEst -= n;
+    }
+  };
+  const changePopulationByPercentage = (
+    city: CityState,
+    percentage: number,
+    options: { readonly changeEstEqually?: boolean; readonly nonZero?: boolean } = {},
+  ): void => {
+    let change = Math.trunc(city.pop * (percentage / 100));
+    if (options.nonZero === true && change === 0) {
+      change = percentage > 0 ? 1 : -1;
+    }
+    city.pop = Math.max(0, city.pop + change);
+    if (options.changeEstEqually === true) {
+      city.popEst = Math.max(0, city.popEst + change);
+    }
+  };
+  const changePopulationByCount = (city: CityState, amount: number): void => {
+    city.pop = Math.max(0, city.pop + Math.trunc(amount));
+    city.popEst = Math.max(0, city.popEst + Math.trunc(amount));
+  };
+  const takeDamage = (damage: number): boolean => {
+    if (!(damage > 0)) {
+      return false;
+    }
+    state.hp.current -= damage;
+    if (state.hp.current <= 0) {
+      const money = deps.getMoney?.() ?? 0;
+      const cost = Math.min(
+        Math.max(0, money) * 0.1,
+        (state.hp.max - state.hp.current) * BLADEBURNER_CONSTANTS.hospitalCostPerHp,
+      );
+      if (cost > 0) {
+        deps.loseMoney?.(cost);
+      }
+      state.moneyLost += cost;
+      state.hospitalizations += 1;
+      state.hp.current = state.hp.max;
+      return true;
+    }
+    return false;
+  };
+  const applyTeamCasualties = (
+    actionTeamCount: number,
+    success: boolean,
+    minimumCasualties: number,
+  ): number => {
+    const bounds = teamCasualtyBounds(actionTeamCount, success, minimumCasualties);
+    if (bounds === null) {
+      return 0;
+    }
+    const losses = randomInt(bounds.min, bounds.max);
+    const newTeamSize = Math.max(0, state.teamSize - losses);
+    state.teamSize = newTeamSize;
+    state.teamLost += losses;
+    clampTeamCounts();
+    return losses;
+  };
+  const triggerMigration = (sourceName: string): void => {
+    let destName = randomCity();
+    while (destName === sourceName) {
+      destName = randomCity();
+    }
+    const source = state.cities[sourceName]!;
+    const dest = state.cities[destName]!;
+    let percentage = randomInt(3, 15) / 100;
+    if (rng() < 0.05 && source.comms > 0) {
+      percentage *= randomInt(2, 4);
+      source.comms -= 1;
+      dest.comms += 1;
+    }
+    const count = Math.round(source.pop * percentage);
+    source.pop -= count;
+    dest.pop += count;
+    if (dest.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
+      dest.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
+    }
+  };
+  const randomEvent = (): void => {
+    const chance = rng();
+    const sourceName = randomCity();
+    let destName = randomCity();
+    while (destName === sourceName) {
+      destName = randomCity();
+    }
+    const source = state.cities[sourceName]!;
+    const dest = state.cities[destName]!;
+    if (chance <= 0.05) {
+      source.comms += 1;
+      const count = Math.round(source.pop * (randomInt(10, 20) / 100));
+      source.pop += count;
+      if (source.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
+        source.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
+      }
+    } else if (chance <= 0.1) {
+      if (source.comms <= 0) {
+        source.comms += 1;
+        const count = Math.round(source.pop * (randomInt(10, 20) / 100));
+        source.pop += count;
+        if (source.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
+          source.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
+        }
+      } else {
+        source.comms -= 1;
+        dest.comms += 1;
+        const count = Math.round(source.pop * (randomInt(10, 20) / 100));
+        source.pop -= count;
+        dest.pop += count;
+        if (dest.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
+          dest.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
+        }
+      }
+    } else if (chance <= 0.3) {
+      const count = Math.round(source.pop * (randomInt(8, 24) / 100));
+      source.pop += count;
+      if (source.pop < BLADEBURNER_CONSTANTS.popGrowthCeiling) {
+        source.pop += BLADEBURNER_CONSTANTS.basePopGrowth;
+      }
+    } else if (chance <= 0.5) {
+      triggerMigration(sourceName);
+    } else if (chance <= 0.7) {
+      source.chaos += 1;
+      changeChaosByPercentage(source, randomInt(5, 20));
+    } else if (chance <= 0.9) {
+      const count = Math.round(source.pop * (randomInt(8, 20) / 100));
+      source.pop -= count;
+    }
+  };
 
   const mults = () => skillMultipliers(state.skills as Partial<Record<BladeburnerSkillName, number>>);
   const maxStamina = (): number => {
@@ -614,6 +794,73 @@ export function createBladeburnerWorld(
     };
   }
 
+  const completeOperation = (name: string, success: boolean): void => {
+    const city = currentCityStats();
+    const estimateMult = mults().estimate;
+    switch (name) {
+      case "Investigation":
+        if (success) {
+          improvePopulationEstimate(city, 0.4 * estimateMult);
+        } else if (rng() < 0.1) {
+          triggerMigration(state.city);
+        }
+        break;
+      case "Undercover Operation":
+        if (success) {
+          improvePopulationEstimate(city, 0.8 * estimateMult);
+        } else if (rng() < 0.15) {
+          triggerMigration(state.city);
+        }
+        break;
+      case "Sting Operation":
+        if (success) {
+          changePopulationByPercentage(city, -0.1, { changeEstEqually: true, nonZero: true });
+        }
+        city.chaos += 0.1;
+        break;
+      case "Raid":
+        if (success) {
+          changePopulationByPercentage(city, -1, { changeEstEqually: true, nonZero: true });
+          city.comms = Math.max(0, city.comms - 1);
+        } else {
+          changePopulationByPercentage(city, randomInt(-10, -5) / 10, { nonZero: true });
+        }
+        changeChaosByPercentage(city, randomInt(1, 5));
+        break;
+      case "Stealth Retirement Operation":
+        if (success) {
+          changePopulationByPercentage(city, -0.5, { changeEstEqually: true, nonZero: true });
+        }
+        changeChaosByPercentage(city, randomInt(-3, -1));
+        break;
+      case "Assassination":
+        if (success) {
+          changePopulationByCount(city, -1);
+        }
+        changeChaosByPercentage(city, randomInt(-5, 5));
+        break;
+    }
+  };
+  const completeContract = (name: string, success: boolean): void => {
+    if (!success) {
+      return;
+    }
+    const city = currentCityStats();
+    switch (name) {
+      case "Tracking":
+        improvePopulationEstimateByCount(city, randomInt(100, 1000) * mults().estimate);
+        break;
+      case "Bounty Hunter":
+        changePopulationByCount(city, -1);
+        city.chaos += 0.02;
+        break;
+      case "Retirement":
+        changePopulationByCount(city, -1);
+        city.chaos += 0.04;
+        break;
+    }
+  };
+
   const completeAction = (): void => {
     const action = state.currentAction;
     if (action === null) return;
@@ -621,12 +868,27 @@ export function createBladeburnerWorld(
     if (type === "General") {
       if (action.name === "Field Analysis") {
         state.rank += actionRankGain("General", BLADEBURNER_CONTRACTS.Tracking!, 1, 1, action.name);
+        improvePopulationEstimate(
+          currentCityStats(),
+          0.04 * Math.pow(state.combatSkills.hacking, 0.3) +
+            0.04 * Math.pow(state.combatSkills.intelligence, 0.9) +
+            0.02 * Math.pow(state.combatSkills.charisma, 0.3),
+        );
       } else if (action.name === "Hyperbolic Regeneration Chamber") {
+        state.hp.current = Math.min(
+          state.hp.max,
+          state.hp.current + BLADEBURNER_CONSTANTS.hrcHpGain,
+        );
         const max = maxStamina();
         state.stamina = Math.min(max, state.stamina + max * (BLADEBURNER_CONSTANTS.hrcStaminaGain / 100));
       } else if (action.name === "Training") {
         state.stamina = Math.max(0, state.stamina - 0.5 * BLADEBURNER_CONSTANTS.baseStaminaLoss);
         state.staminaBonus += 0.04 * mults().stamina;
+      } else if (action.name === "Diplomacy") {
+        changeChaosByPercentage(
+          currentCityStats(),
+          -diplomacyChaosReductionPercent(state.combatSkills.charisma),
+        );
       }
       return;
     }
@@ -637,11 +899,10 @@ export function createBladeburnerWorld(
           ? BLADEBURNER_OPERATIONS[action.name]!
           : BLADEBURNER_BLACKOPS[action.name]!;
     const level = type === "Contracts" || type === "Operations" ? (actionState(type, action.name)?.level ?? 1) : 1;
-    const difficulty = actionDifficulty(type, def, level);
-    const difficultyMult =
-      Math.pow(difficulty, BLADEBURNER_CONSTANTS.diffMultExponentialFactor) +
-      difficulty / BLADEBURNER_CONSTANTS.diffMultLinearFactor;
-    state.stamina = Math.max(0, state.stamina - BLADEBURNER_CONSTANTS.baseStaminaLoss * difficultyMult);
+    state.stamina = Math.max(
+      0,
+      state.stamina - BLADEBURNER_CONSTANTS.baseStaminaLoss * difficultyMultiplier(type, def, level),
+    );
     const chance = successChance(successParams(type, action.name));
     const success = rng() < chance;
     if (type === "Contracts" || type === "Operations") {
@@ -659,21 +920,46 @@ export function createBladeburnerWorld(
       } else {
         st.failures += 1;
         state.rank = Math.max(0, state.rank - actionRankLoss(type, def, level));
+        if (def.hpLoss > 0) {
+          takeDamage(hpDamageForRoll(type, def, level, rng()));
+        }
+      }
+      if (type === "Operations") {
+        completeOperation(action.name, success);
+        applyTeamCasualties(st.teamCount, success, 0);
+      } else if (success) {
+        completeContract(action.name, true);
       }
     } else {
-      const def = BLADEBURNER_BLACKOPS[action.name]!;
+      const blackDef = BLADEBURNER_BLACKOPS[action.name]!;
+      const teamCount = state.blackOps[action.name]?.teamCount ?? 0;
       if (success) {
         state.blackOpsComplete += 1;
-        state.rank += actionRankGain(type, def, 1);
+        state.rank += actionRankGain(type, blackDef, 1);
       } else {
-        state.rank = Math.max(0, state.rank - actionRankLoss(type, def, 1));
+        state.rank = Math.max(0, state.rank - actionRankLoss(type, blackDef, 1));
+        if (blackDef.hpLoss > 0) {
+          takeDamage(hpDamageForRoll(type, blackDef, 1, rng()));
+        }
       }
+      applyTeamCasualties(teamCount, success, BLADEBURNER_CONSTANTS.blackOpMinCasualties);
     }
   };
 
   const advanceBladeburner = (seconds: number): void => {
     const whole = Math.max(0, Math.floor(seconds));
     for (let i = 0; i < whole; i += 1) {
+      for (const city of Object.values(state.cities)) {
+        city.chaos = Math.max(
+          0,
+          city.chaos - BLADEBURNER_CONSTANTS.chaosPassiveReductionPerSecond,
+        );
+      }
+      state.randomEventCounter -= 1;
+      if (state.randomEventCounter <= 0) {
+        randomEvent();
+        state.randomEventCounter += randomInt(240, 600);
+      }
       const max = maxStamina();
       if (state.maxStaminaOverride === undefined) {
         // Scale current stamina with max changes (agility/training skill changes).
@@ -726,8 +1012,18 @@ export function createBladeburnerWorld(
       if (patch.skillPoints !== undefined) state.skillPoints = patch.skillPoints;
       if (patch.stamina !== undefined) state.stamina = patch.stamina;
       if (patch.maxStamina !== undefined) state.maxStaminaOverride = patch.maxStamina;
+      if (patch.hpMax !== undefined) {
+        state.hp.max = patch.hpMax;
+        state.hp.current = Math.min(state.hp.current, state.hp.max);
+      }
+      if (patch.hpCurrent !== undefined) {
+        state.hp.current = Math.min(Math.max(0, patch.hpCurrent), state.hp.max);
+      }
+      if (patch.randomEventCounter !== undefined) {
+        state.randomEventCounter = patch.randomEventCounter;
+      }
       if (patch.city !== undefined) state.city = patch.city;
-      if (patch.teamSize !== undefined) state.teamSize = patch.teamSize;
+      if (patch.teamSize !== undefined) setTeamSizeState(patch.teamSize);
       if (patch.blackOpsComplete !== undefined) state.blackOpsComplete = patch.blackOpsComplete;
       if (patch.currentAction !== undefined) {
         state.currentAction = patch.currentAction ? { ...patch.currentAction } : null;
@@ -778,7 +1074,10 @@ export function createBladeburnerWorld(
       state.stamina = stamina;
     },
     setTeamSizeAvailable: (teamSize: number): void => {
-      state.teamSize = Math.max(0, Math.floor(teamSize));
+      setTeamSizeState(teamSize);
+    },
+    triggerRandomEvent: (): void => {
+      randomEvent();
     },
     injectFault: (fault: { method: string; message?: string; times?: number }): void => {
       const method = fault.method.startsWith("bladeburner.")
@@ -801,7 +1100,15 @@ export function createBladeburnerWorld(
     stamina: state.stamina,
     maxStamina: maxStamina(),
     staminaPercent: (state.stamina / maxStamina()) * 100,
+    hp: { ...state.hp },
+    hospitalizations: state.hospitalizations,
+    moneyLost: state.moneyLost,
+    teamLost: state.teamLost,
+    randomEventCounter: state.randomEventCounter,
     city: state.city,
+    cities: Object.fromEntries(
+      Object.entries(state.cities).map(([name, city]) => [name, { ...city }]),
+    ),
     currentAction: state.currentAction === null ? null : { ...state.currentAction },
     teamSize: state.teamSize,
     blackOpsComplete: state.blackOpsComplete,
@@ -815,5 +1122,7 @@ export function createBladeburnerWorld(
     writes: writes.map((w) => ({ ...w, args: [...w.args] })),
   });
 
-  return { bladeburner, mutate, inspect, advanceBladeburner };
+  const getHp = (): { current: number; max: number } => ({ ...state.hp });
+
+  return { bladeburner, mutate, inspect, advanceBladeburner, getHp };
 }

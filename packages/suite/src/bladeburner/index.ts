@@ -1,4 +1,11 @@
-export { decideBladeburner, rankCandidates, bladeburnerDecisionLine } from "./strategy.ts";
+export {
+  chooseBladeburnerCity,
+  decideBladeburner,
+  isActionHpSafe,
+  rankCandidates,
+  bladeburnerDecisionLine,
+} from "./strategy.ts";
+export type { BladeburnerCityChoice, BladeburnerHpSafety } from "./strategy.ts";
 export { executeBladeburner } from "./execute.ts";
 export { observeBladeburner } from "./observe.ts";
 export { runBladeburnerOnce } from "./run.ts";

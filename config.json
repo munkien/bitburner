@@ -277,7 +277,16 @@
       "Cyber's Edge",
       "Hands of Midas",
       "Hyperdrive"
-    ]
+    ],
+    "cityPolicy": "stay",
+    "minCityPopulation": 1000000000,
+    "maxCityChaos": 50,
+    "minCityCommunities": 1,
+    "chaosReductionThreshold": 50,
+    "chaosReductionTarget": 25,
+    "hpLowPercent": 30,
+    "hpHighPercent": 70,
+    "hpSafetyPercent": 10
   },
   "campaign": {
     "sequence": [

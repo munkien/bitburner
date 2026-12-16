@@ -1052,7 +1052,16 @@
         "autoLevel",
         "operationTeamSize",
         "upgradeSkills",
-        "skillPriority"
+        "skillPriority",
+        "cityPolicy",
+        "minCityPopulation",
+        "maxCityChaos",
+        "minCityCommunities",
+        "chaosReductionThreshold",
+        "chaosReductionTarget",
+        "hpLowPercent",
+        "hpHighPercent",
+        "hpSafetyPercent"
       ],
       "properties": {
         "enabled": {
@@ -1129,6 +1138,60 @@
               "Hyperdrive"
             ]
           }
+        },
+        "cityPolicy": {
+          "type": "string",
+          "enum": [
+            "stay",
+            "highestPopulation",
+            "lowestChaos"
+          ],
+          "description": "City selection policy: stay unless thresholds fail, highest eligible population, or lowest eligible chaos"
+        },
+        "minCityPopulation": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Minimum estimated city population required for a city to be eligible"
+        },
+        "maxCityChaos": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Maximum city chaos allowed for a city to be eligible"
+        },
+        "minCityCommunities": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Minimum Synthoid communities required for a city to be eligible"
+        },
+        "chaosReductionThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Switch to Diplomacy while current city chaos is above this threshold"
+        },
+        "chaosReductionTarget": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000,
+          "description": "Resume ranked actions once current city chaos is at or below this target"
+        },
+        "hpLowPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Start Hyperbolic Regeneration Chamber recovery below this HP percentage"
+        },
+        "hpHighPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Resume ranked actions once HP reaches this percentage while recovering"
+        },
+        "hpSafetyPercent": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Minimum HP percentage that must remain after a worst-case failed action"
         }
       }
     },

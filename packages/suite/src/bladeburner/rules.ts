@@ -167,6 +167,77 @@ export function actionDifficulty(
   return def.baseDifficulty;
 }
 
+/** `difficulty ^ DiffMultExponentialFactor + difficulty / DiffMultLinearFactor`. */
+export function difficultyMultiplier(
+  type: BladeburnerActionType,
+  def: BladeburnerActionDef,
+  level = 1,
+): number {
+  const difficulty = actionDifficulty(type, def, level);
+  return (
+    Math.pow(difficulty, BLADEBURNER_CONSTANTS.diffMultExponentialFactor) +
+    difficulty / BLADEBURNER_CONSTANTS.diffMultLinearFactor
+  );
+}
+
+/** Worst-case failure damage for an action (`addOffset(..., 10)` upper bound). */
+export function maxActionHpLoss(
+  type: BladeburnerActionType,
+  def: BladeburnerActionDef,
+  level = 1,
+): number {
+  if (!(def.hpLoss > 0)) {
+    return 0;
+  }
+  const midpoint = def.hpLoss * difficultyMultiplier(type, def, level);
+  return Math.ceil(midpoint * (1 + BLADEBURNER_CONSTANTS.hpLossOffsetFraction));
+}
+
+/** Actual failure damage for a random roll in `[0, 1)`. */
+export function hpDamageForRoll(
+  type: BladeburnerActionType,
+  def: BladeburnerActionDef,
+  level: number,
+  roll: number,
+): number {
+  if (!(def.hpLoss > 0)) {
+    return 0;
+  }
+  const midpoint = def.hpLoss * difficultyMultiplier(type, def, level);
+  const offset = midpoint * BLADEBURNER_CONSTANTS.hpLossOffsetFraction;
+  return Math.ceil(midpoint + (roll * offset * 2 - offset));
+}
+
+/** `Person.ts` max HP: floor(10 + defense / 10). */
+export function maxHpForDefense(defense: number): number {
+  return Math.floor(
+    BLADEBURNER_CONSTANTS.baseHp + defense * BLADEBURNER_CONSTANTS.hpPerDefense,
+  );
+}
+
+/** `TeamCasualties.ts` casualty bounds for an operation/black-op team. */
+export function teamCasualtyBounds(
+  actionTeamCount: number,
+  success: boolean,
+  minimumCasualties: number,
+): { readonly min: number; readonly max: number } | null {
+  if (!(actionTeamCount > 0)) {
+    return null;
+  }
+  const max = success
+    ? Math.ceil(actionTeamCount * BLADEBURNER_CONSTANTS.casualtyFactorLow)
+    : Math.floor(actionTeamCount * BLADEBURNER_CONSTANTS.casualtyFactorHigh);
+  return { min: minimumCasualties, max: Math.max(minimumCasualties, max) };
+}
+
+/** `Bladeburner.ts` Diplomacy chaos reduction percentage from charisma. */
+export function diplomacyChaosReductionPercent(charisma: number): number {
+  return (
+    Math.pow(charisma, BLADEBURNER_CONSTANTS.diplomacyCharismaExponentialFactor) +
+    charisma / BLADEBURNER_CONSTANTS.diplomacyCharismaLinearFactor
+  );
+}
+
 export function actionTimeSeconds(params: {
   readonly type: BladeburnerActionType;
   readonly def?: BladeburnerActionDef | null;

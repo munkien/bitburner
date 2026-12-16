@@ -108,15 +108,27 @@ export interface BladeburnerSkillObservation {
   readonly upgradeCost: number;
 }
 
+export interface BladeburnerCityObservation {
+  readonly name: string;
+  /** v3.0.1 `getCityEstimatedPopulation`; the game does not expose actual pop. */
+  readonly populationEstimate: number;
+  readonly communities: number;
+  readonly chaos: number;
+}
+
 export interface BladeburnerObservationAvailable {
   readonly kind: "available";
   readonly at: number;
   readonly rank: number;
   readonly skillPoints: number;
   readonly city: string;
+  readonly cities: readonly BladeburnerCityObservation[];
   readonly stamina: number;
   readonly maxStamina: number;
   readonly staminaPercent: number;
+  readonly hpCurrent: number;
+  readonly hpMax: number;
+  readonly hpPercent: number;
   readonly currentAction: BladeburnerCurrentAction | null;
   readonly teamSize: number;
   readonly nextBlackOp: { readonly name: string; readonly rank: number } | null;
@@ -176,6 +188,7 @@ export interface BladeburnerWorkerPort {
     readonly money?: number;
     readonly skills?: Partial<BladeburnerPlayerSkills>;
     readonly mults?: Readonly<Record<string, number>>;
+    readonly hp?: { readonly current: number; readonly max: number };
   };
   getResetInfo(): import("../orchestrator/ns.ts").ResetInfoView;
   read(path: string): string;
@@ -194,6 +207,7 @@ export type BladeburnerAction =
       readonly name: string;
       readonly reason: string;
     }
+  | { readonly type: "switchCity"; readonly city: string; readonly reason: string }
   | {
       readonly type: "setActionAutolevel";
       readonly actionType: BladeburnerActionType;
@@ -242,6 +256,9 @@ export interface BladeburnerStatus {
   readonly stamina: number;
   readonly maxStamina: number;
   readonly staminaPercent: number;
+  readonly hp: number;
+  readonly hpMax: number;
+  readonly hpPercent: number;
   readonly currentAction: BladeburnerCurrentAction | null;
   readonly chosenAction: BladeburnerCurrentAction | null;
   readonly nextEvalAt: number;
@@ -276,6 +293,22 @@ export const BLADEBURNER_CONSTANTS = {
   blackOpTimePenalty: 1.5,
   maxStaminaBonus: 0,
   staminaMinPenalty: 0.5,
+  // `Person.ts` (max HP), `Bladeburner.ts` (failure damage offset),
+  // `City.ts` / `Constants.ts` (population growth), `TeamCasualties.ts`
+  // (casualty bounds), and `Hospital/Hospital.ts` + `Constants.ts` (cost).
+  baseHp: 10,
+  hpPerDefense: 0.1,
+  hpLossOffsetFraction: 0.1,
+  popGrowthCeiling: 1.5e9,
+  basePopGrowth: 100,
+  casualtyFactorLow: 0.5,
+  casualtyFactorHigh: 1,
+  blackOpMinCasualties: 1,
+  hospitalCostPerHp: 100e3,
+  chaosPassiveReductionPerSecond: 0.0001,
+  // `Bladeburner.ts` getDiplomacyPercentage.
+  diplomacyCharismaLinearFactor: 1e3,
+  diplomacyCharismaExponentialFactor: 0.045,
 } as const;
 
 export const BLADEBURNER_CONTRACTS: Readonly<Record<string, BladeburnerActionDef>> = {

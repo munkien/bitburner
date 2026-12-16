@@ -13,6 +13,7 @@ import {
   type BladeburnerPlayerSkills,
 } from "../../packages/suite/src/bladeburner/types.ts";
 import {
+  maxActionHpLoss,
   skillMultipliers,
   staminaPenalty,
   successChance,
@@ -73,9 +74,19 @@ function setup(world: Partial<FixtureBladeburnerWorld> = {}) {
   return { fake, config };
 }
 
-function expectedBest(config: Config["bladeburner"]): { type: string; name: string } | null {
+interface CityStatsForFormula {
+  readonly pop: number;
+  readonly popEst: number;
+  readonly comms: number;
+  readonly chaos: number;
+}
+
+function expectedBest(
+  config: Config["bladeburner"],
+  cityStats: CityStatsForFormula = { pop: 1e9, popEst: 1e9, comms: 30, chaos: 0 },
+  hp: { readonly current: number; readonly max: number } = { current: 25, max: 25 },
+): { type: string; name: string } | null {
   const mults = skillMultipliers({});
-  const city = { pop: 1e9, popEst: 1e9, comms: 30, chaos: 0 };
   const candidates: { type: string; name: string; avg: number; timeMs: number }[] = [];
   for (const [type, table] of [
     ["Contracts", BLADEBURNER_CONTRACTS],
@@ -92,9 +103,15 @@ function expectedBest(config: Config["bladeburner"]): { type: string; name: stri
         skills: SKILLS,
         mults,
         staminaPenalty: staminaPenalty(1000, 1000),
-        city,
+        city: cityStats,
       });
       if (chance < config.minSuccessChance) continue;
+      const maxLoss = maxActionHpLoss(type, def, 1);
+      if (maxLoss > 0) {
+        const remaining = hp.current - maxLoss;
+        const floor = (hp.max * config.hpSafetyPercent) / 100;
+        if (!(remaining > 0 && remaining >= floor)) continue;
+      }
       candidates.push({ type, name, avg: chance, timeMs: def.baseDifficulty });
     }
   }
@@ -162,5 +179,179 @@ describe("A11 Bladeburner: success ranking and stamina rules", () => {
     expect(cycle.status.state).toBe("disabled");
     expect(disabled.fake.fs.read(BLADEBURNER_PATH)).toContain('"state": "disabled"');
     expect(disabled.fake.inspect().bladeburner.writes).toEqual([]);
+  });
+});
+
+describe("A11 Bladeburner depth: city/chaos/HP and event handling", () => {
+  it("runs a city, HP, stamina and chaos recovery sequence then resumes ranked work", () => {
+    const ineligible = { pop: 1e9, popEst: 1e9, comms: 30, chaos: 70 };
+    const { fake, config } = setup({
+      hpCurrent: 5,
+      hpMax: 100,
+      city: "Sector-12",
+      cityStats: {
+        "Sector-12": { pop: 1e9, popEst: 1e9, comms: 30, chaos: 60 },
+        Aevum: { pop: 2e9, popEst: 2e9, comms: 30, chaos: 10 },
+        Chongqing: ineligible,
+        "New Tokyo": ineligible,
+        Ishima: ineligible,
+        Volhaven: ineligible,
+      },
+    });
+    const cfg: Config = {
+      ...config,
+      bladeburner: {
+        ...config.bladeburner,
+        cityPolicy: "highestPopulation",
+        minCityPopulation: 1e9,
+        maxCityChaos: 50,
+        minCityCommunities: 1,
+        chaosReductionThreshold: 50,
+        chaosReductionTarget: 25,
+        hpLowPercent: 30,
+        hpHighPercent: 70,
+        hpSafetyPercent: 10,
+        staminaLowPercent: 20,
+        staminaHighPercent: 60,
+        operationTeamSize: 0,
+      },
+    };
+    const tick = () => {
+      fake.clock.advance(10_000);
+      return runBladeburnerOnce(fake.ns, cfg, fake.clock.now());
+    };
+
+    const cityCycle = tick();
+    expect(cityCycle.decision?.actions).toContainEqual(
+      expect.objectContaining({ type: "switchCity", city: "Aevum" }),
+    );
+    expect(fake.inspect().bladeburner.city).toBe("Aevum");
+
+    const hpCycle = tick();
+    expect(hpCycle.decision?.actions).toContainEqual(
+      expect.objectContaining({
+        type: "startAction",
+        actionType: "General",
+        name: "Hyperbolic Regeneration Chamber",
+      }),
+    );
+    expect(hpCycle.status.reason).toMatch(/hp recovery/);
+
+    fake.mutate.setBladeburnerWorld({ hpCurrent: 80, stamina: 100, maxStamina: 1000 });
+    const staminaCycle = tick();
+    expect(staminaCycle.decision?.actions).toContainEqual(
+      expect.objectContaining({
+        type: "startAction",
+        actionType: "General",
+        name: "Field Analysis",
+      }),
+    );
+    expect(staminaCycle.status.reason).toMatch(/recovery/);
+
+    fake.mutate.setBladeburnerWorld({
+      stamina: 800,
+      maxStamina: 1000,
+      cityStats: {
+        "Sector-12": { chaos: 70 },
+        Aevum: { chaos: 60 },
+      },
+    });
+    const chaosCycle = tick();
+    expect(chaosCycle.decision?.actions).toContainEqual(
+      expect.objectContaining({
+        type: "startAction",
+        actionType: "General",
+        name: "Diplomacy",
+      }),
+    );
+    expect(chaosCycle.status.reason).toMatch(/chaos recovery/);
+
+    fake.mutate.setBladeburnerWorld({ cityStats: { Aevum: { chaos: 20 } } });
+    const resumed = tick();
+    const expected = expectedBest(
+      cfg.bladeburner,
+      { pop: 2e9, popEst: 2e9, comms: 30, chaos: 20 },
+      { current: 80, max: 100 },
+    );
+    expect(expected).not.toBeNull();
+    expect(resumed.status.state).toBe("running");
+    expect(fake.inspect().bladeburner.currentAction).toEqual({
+      type: expected!.type,
+      name: expected!.name,
+    });
+  });
+
+  it("observes post-hospitalization HP and continues without stalling the worker", () => {
+    const weak: BladeburnerPlayerSkills = {
+      hacking: 1,
+      strength: 1,
+      defense: 1,
+      dexterity: 1,
+      agility: 1,
+      charisma: 1,
+      intelligence: 0,
+    };
+    const { fake, config } = setup({
+      rngSeed: 1,
+      hpCurrent: 1,
+      hpMax: 100,
+      stamina: 1000,
+      maxStamina: 1000,
+      combatSkills: weak,
+    });
+    expect(fake.ns.bladeburner.startAction("Contracts", "Tracking")).toBe(true);
+    const duration = fake.ns.bladeburner.getActionTime("Contracts", "Tracking");
+    fake.advanceBladeburner(Math.ceil(duration / 1000) + 1);
+    expect(fake.inspect().bladeburner.hospitalizations).toBe(1);
+    fake.clock.advance(10_000);
+    const cycle = runBladeburnerOnce(fake.ns, config, fake.clock.now());
+    expect(cycle.status.state).toBe("running");
+    expect(cycle.status.hp).toBe(100);
+    expect(cycle.status.hpMax).toBe(100);
+    expect(cycle.decision).not.toBeNull();
+  });
+
+  it("keeps success-chance ranking after random events without stalling the worker", () => {
+    const { fake, config } = setup({ rngSeed: 13 });
+    const cfg: Config = {
+      ...config,
+      bladeburner: {
+        ...config.bladeburner,
+        cityPolicy: "stay",
+        minCityPopulation: 0,
+        maxCityChaos: 1000,
+        chaosReductionThreshold: 1000,
+        chaosReductionTarget: 1000,
+        operationTeamSize: 0,
+      },
+    };
+    const before = JSON.stringify(fake.inspect().bladeburner.cities);
+    for (let index = 0; index < 100; index += 1) {
+      fake.mutate.triggerRandomEvent();
+      if (JSON.stringify(fake.inspect().bladeburner.cities) !== before) break;
+    }
+    const after = fake.inspect().bladeburner.cities["Sector-12"]!;
+    expect(JSON.stringify(after)).not.toBe(
+      JSON.stringify(JSON.parse(before)["Sector-12"]),
+    );
+    fake.clock.advance(10_000);
+    const cycle = runBladeburnerOnce(fake.ns, cfg, fake.clock.now());
+    const expected = expectedBest(
+      cfg.bladeburner,
+      after,
+      { current: 25, max: 25 },
+    );
+    expect(expected).not.toBeNull();
+    expect(cycle.status.state).toBe("running");
+    expect(fake.inspect().bladeburner.currentAction).toEqual({
+      type: expected!.type,
+      name: expected!.name,
+    });
+
+    fake.mutate.triggerRandomEvent();
+    fake.clock.advance(10_000);
+    const next = runBladeburnerOnce(fake.ns, cfg, fake.clock.now());
+    expect(next.decision).not.toBeNull();
+    expect(next.status.state).toBe("running");
   });
 });

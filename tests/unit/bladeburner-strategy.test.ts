@@ -45,6 +45,12 @@ function available(overrides: Partial<Extract<BladeburnerObservation, { kind: "a
     stamina: 100,
     maxStamina: 100,
     staminaPercent: 100,
+    hpCurrent: 100,
+    hpMax: 100,
+    hpPercent: 100,
+    cities: [
+      { name: "Sector-12", populationEstimate: 1e9, communities: 30, chaos: 0 },
+    ],
     currentAction: null,
     teamSize: 0,
     nextBlackOp: null,
@@ -173,5 +179,189 @@ describe("Bladeburner strategy", () => {
       name: "Field Analysis",
     });
     expect(decision.reason).toMatch(/no eligible/);
+  });
+});
+
+describe("Bladeburner depth strategy", () => {
+  const city = (name: string, populationEstimate: number, chaos: number, communities = 30) => ({
+    name,
+    populationEstimate,
+    chaos,
+    communities,
+  });
+
+  it("selects and switches cities by configured thresholds and policy", () => {
+    const cities = [
+      city("Sector-12", 1e9, 60),
+      city("Aevum", 1.2e9, 10),
+      city("Volhaven", 2e9, 30),
+    ];
+    const base = { cities };
+
+    const stayEligible = decideBladeburner(
+      available({ city: "Sector-12", cities: [city("Sector-12", 1e9, 0)] }),
+      DEFAULTS.bladeburner,
+    );
+    expect(stayEligible.actions.some((a) => a.type === "switchCity")).toBe(false);
+
+    const thresholdSwitch = decideBladeburner(available({ city: "Sector-12", ...base }), {
+      ...DEFAULTS.bladeburner,
+      maxCityChaos: 50,
+    });
+    // Sector-12 fails maxCityChaos, so stay falls back to the best eligible city.
+    expect(thresholdSwitch.actions).toContainEqual(
+      expect.objectContaining({ type: "switchCity", city: "Volhaven" }),
+    );
+
+    const highest = decideBladeburner(
+      available({ city: "Aevum", cities }),
+      { ...DEFAULTS.bladeburner, cityPolicy: "highestPopulation", maxCityChaos: 100 },
+    );
+    expect(highest.actions).toContainEqual(
+      expect.objectContaining({ type: "switchCity", city: "Volhaven" }),
+    );
+
+    const lowestChaos = decideBladeburner(
+      available({
+        city: "Volhaven",
+        cities: [city("Volhaven", 2e9, 30), city("Aevum", 1.2e9, 10)],
+      }),
+      { ...DEFAULTS.bladeburner, cityPolicy: "lowestChaos", maxCityChaos: 100 },
+    );
+    expect(lowestChaos.actions).toContainEqual(
+      expect.objectContaining({ type: "switchCity", city: "Aevum" }),
+    );
+
+    const noEligible = decideBladeburner(
+      available({ city: "Sector-12", cities: [city("Sector-12", 1e9, 0, 0)] }),
+      { ...DEFAULTS.bladeburner, minCityCommunities: 5 },
+    );
+    expect(noEligible.actions.some((a) => a.type === "switchCity")).toBe(false);
+  });
+
+  it("runs Diplomacy while current city chaos exceeds the threshold and resumes at the target", () => {
+    const cities = [city("Sector-12", 1e9, 60)];
+    const start = decideBladeburner(available({ cities }), {
+      ...DEFAULTS.bladeburner,
+      chaosReductionThreshold: 50,
+      chaosReductionTarget: 25,
+    });
+    expect(start.actions).toContainEqual(
+      expect.objectContaining({
+        type: "startAction",
+        actionType: "General",
+        name: "Diplomacy",
+      }),
+    );
+    expect(start.reason).toMatch(/chaos recovery/);
+
+    const keep = decideBladeburner(
+      available({
+        cities: [city("Sector-12", 1e9, 40)],
+        currentAction: { type: "General", name: "Diplomacy" },
+      }),
+      { ...DEFAULTS.bladeburner, chaosReductionThreshold: 50, chaosReductionTarget: 25 },
+    );
+    expect(keep.actions).toEqual([]);
+
+    const resume = decideBladeburner(
+      available({
+        cities: [city("Sector-12", 1e9, 20)],
+        currentAction: { type: "General", name: "Diplomacy" },
+      }),
+      { ...DEFAULTS.bladeburner, chaosReductionThreshold: 50, chaosReductionTarget: 25 },
+    );
+    expect(resume.actions[0]).toMatchObject({ type: "startAction", actionType: "Contracts" });
+  });
+
+  it("recovers HP with Hyperbolic Regeneration Chamber below low and resumes at high", () => {
+    const low = decideBladeburner(
+      available({ hpCurrent: 20, hpMax: 100, hpPercent: 20 }),
+      { ...DEFAULTS.bladeburner, hpLowPercent: 30, hpHighPercent: 70 },
+    );
+    expect(low.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Hyperbolic Regeneration Chamber",
+    });
+    expect(low.reason).toMatch(/hp recovery/);
+
+    const keep = decideBladeburner(
+      available({
+        hpCurrent: 50,
+        hpMax: 100,
+        hpPercent: 50,
+        currentAction: { type: "General", name: "Hyperbolic Regeneration Chamber" },
+      }),
+      { ...DEFAULTS.bladeburner, hpLowPercent: 30, hpHighPercent: 70 },
+    );
+    expect(keep.actions).toEqual([]);
+
+    const resume = decideBladeburner(
+      available({
+        hpCurrent: 75,
+        hpMax: 100,
+        hpPercent: 75,
+        currentAction: { type: "General", name: "Hyperbolic Regeneration Chamber" },
+      }),
+      { ...DEFAULTS.bladeburner, hpLowPercent: 30, hpHighPercent: 70 },
+    );
+    expect(resume.actions[0]).toMatchObject({ type: "startAction", actionType: "Contracts" });
+  });
+
+  it("HP safety guard never starts a lethal action and prefers HP recovery when blocked", () => {
+    const raid = action("Operations", "Raid", 0.99);
+    const tracking = action("Contracts", "Tracking", 0.8);
+    const guarded = decideBladeburner(
+      available({
+        hpCurrent: 50,
+        hpMax: 100,
+        hpPercent: 50,
+        actions: [raid, tracking],
+      }),
+      { ...DEFAULTS.bladeburner, hpSafetyPercent: 10 },
+    );
+    expect(guarded.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "Contracts",
+      name: "Tracking",
+    });
+    expect(rankCandidates([raid, tracking], DEFAULTS.bladeburner, {
+      hpCurrent: 50,
+      hpMax: 100,
+      hpSafetyPercent: 10,
+    }).map((a) => a.name)).toEqual(["Tracking"]);
+
+    const blocked = decideBladeburner(
+      available({
+        hpCurrent: 50,
+        hpMax: 100,
+        hpPercent: 50,
+        actions: [raid],
+      }),
+      { ...DEFAULTS.bladeburner, hpSafetyPercent: 10 },
+    );
+    expect(blocked.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Hyperbolic Regeneration Chamber",
+    });
+    expect(blocked.actions.some((a) => a.type === "startAction" && a.name === "Raid")).toBe(false);
+
+    const fullHealth = decideBladeburner(
+      available({
+        hpCurrent: 100,
+        hpMax: 100,
+        hpPercent: 100,
+        actions: [raid],
+      }),
+      { ...DEFAULTS.bladeburner, hpSafetyPercent: 0 },
+    );
+    expect(fullHealth.actions[0]).toMatchObject({
+      type: "startAction",
+      actionType: "General",
+      name: "Field Analysis",
+    });
+    expect(fullHealth.reason).toMatch(/no eligible/);
   });
 });

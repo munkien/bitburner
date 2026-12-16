@@ -261,9 +261,20 @@ const bladeburnerArb = fc.record({
   operationTeamSize: fc.integer({ min: 0, max: 100 }),
   upgradeSkills: fc.boolean(),
   skillPriority: fc.array(fc.constantFrom(...["Blade's Intuition","Cloak","Short-Circuit","Digital Observer","Tracer","Overclock","Reaper","Evasive System","Datamancer","Cyber's Edge","Hands of Midas","Hyperdrive"]), { maxLength: 4 }),
-}).map(({ staminaGap, ...r }) => ({
+  cityPolicy: fc.constantFrom("stay", "highestPopulation", "lowestChaos"),
+  minCityPopulation: finiteDouble(0, 1e12),
+  maxCityChaos: finiteDouble(0, 1000),
+  minCityCommunities: fc.integer({ min: 0, max: 1000 }),
+  chaosReductionTarget: finiteDouble(0, 500),
+  chaosGap: finiteDouble(0, 500),
+  hpLowPercent: finiteDouble(0, 50),
+  hpGap: finiteDouble(0, 50),
+  hpSafetyPercent: finiteDouble(0, 100),
+}).map(({ staminaGap, chaosGap, hpGap, ...r }) => ({
   ...r,
   staminaHighPercent: Math.min(100, r.staminaLowPercent + staminaGap),
+  chaosReductionThreshold: Math.min(1000, r.chaosReductionTarget + chaosGap),
+  hpHighPercent: Math.min(100, r.hpLowPercent + hpGap),
 }));
 
 const configArb = fc.record({

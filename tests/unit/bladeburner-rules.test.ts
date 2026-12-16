@@ -3,14 +3,20 @@ import {
   actionRankGain,
   actionTimeSeconds,
   calculateMaxStamina,
+  difficultyMultiplier,
+  diplomacyChaosReductionPercent,
   effectiveSkill,
   hasBladeburnerAccess,
+  hpDamageForRoll,
   intelligenceBonus,
+  maxActionHpLoss,
+  maxHpForDefense,
   skillMultipliers,
   skillUpgradeCost,
   staminaPenalty,
   successChance,
   successRange,
+  teamCasualtyBounds,
 } from "../../packages/suite/src/bladeburner/rules.ts";
 import {
   BLADEBURNER_BLACKOPS,
@@ -141,5 +147,35 @@ describe("Bladeburner rules", () => {
     expect(skillUpgradeCost("Blade's Intuition", 0, 1)).toBe(3);
     expect(skillUpgradeCost("Blade's Intuition", 0, 2)).toBe(8);
     expect(effectiveSkill(skills, skillMultipliers({ Reaper: 10 }), "strength")).toBeCloseTo(120, 12);
+  });
+
+  it("computes difficulty multiplier, HP damage bounds and max HP", () => {
+    const raid = BLADEBURNER_CONTRACTS.Tracking!;
+    const difficulty = raid.baseDifficulty;
+    const expectedMult =
+      Math.pow(difficulty, BLADEBURNER_CONSTANTS.diffMultExponentialFactor) +
+      difficulty / BLADEBURNER_CONSTANTS.diffMultLinearFactor;
+    expect(difficultyMultiplier("Contracts", raid, 1)).toBeCloseTo(expectedMult, 12);
+    expect(maxActionHpLoss("Contracts", raid, 1)).toBe(
+      Math.ceil(raid.hpLoss * expectedMult * (1 + BLADEBURNER_CONSTANTS.hpLossOffsetFraction)),
+    );
+    expect(hpDamageForRoll("Contracts", raid, 1, 0)).toBeLessThanOrEqual(
+      hpDamageForRoll("Contracts", raid, 1, 1),
+    );
+    expect(hpDamageForRoll("Contracts", raid, 1, 1)).toBe(maxActionHpLoss("Contracts", raid, 1));
+    expect(maxHpForDefense(100)).toBe(20);
+    expect(maxHpForDefense(150)).toBe(25);
+  });
+
+  it("computes team casualty bounds and Diplomacy chaos reduction", () => {
+    expect(teamCasualtyBounds(0, true, 0)).toBeNull();
+    expect(teamCasualtyBounds(4, true, 0)).toEqual({ min: 0, max: 2 });
+    expect(teamCasualtyBounds(4, false, 0)).toEqual({ min: 0, max: 4 });
+    expect(teamCasualtyBounds(1, true, 1)).toEqual({ min: 1, max: 1 });
+    expect(diplomacyChaosReductionPercent(100)).toBeCloseTo(
+      Math.pow(100, BLADEBURNER_CONSTANTS.diplomacyCharismaExponentialFactor) +
+        100 / BLADEBURNER_CONSTANTS.diplomacyCharismaLinearFactor,
+      12,
+    );
   });
 });

@@ -46,6 +46,19 @@ export function executeBladeburner(
         }
         break;
       }
+      case "switchCity": {
+        try {
+          const ok = ns.bladeburner.switchCity(action.city);
+          push({
+            action: action.type,
+            ok,
+            detail: ok ? action.reason : `switchCity(${action.city}) refused`,
+          });
+        } catch (error) {
+          push({ action: action.type, ok: false, detail: `switchCity threw: ${messageOf(error)}` });
+        }
+        break;
+      }
       case "setActionAutolevel": {
         try {
           ns.bladeburner.setActionAutolevel(action.actionType, action.name, action.autoLevel);

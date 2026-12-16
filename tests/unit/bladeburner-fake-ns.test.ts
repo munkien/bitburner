@@ -140,6 +140,96 @@ describe("fake Bladeburner world", () => {
     expect(BLADEBURNER_SKILLS["Blade's Intuition"]?.baseCost).toBe(3);
   });
 
+  it("observes HP, heals with Hyperbolic Regeneration Chamber and models hospitalization", () => {
+    const healer = setup({ hpCurrent: 50, hpMax: 100, stamina: 1000, maxStamina: 1000 });
+    expect(healer.ns.getPlayer().hp).toEqual({ current: 50, max: 100 });
+    expect(healer.ns.bladeburner.startAction("General", "Hyperbolic Regeneration Chamber")).toBe(
+      true,
+    );
+    healer.advanceBladeburner(61);
+    expect(healer.inspect().bladeburner.hp).toEqual({ current: 52, max: 100 });
+
+    const weak: BladeburnerPlayerSkills = {
+      hacking: 1,
+      strength: 1,
+      defense: 1,
+      dexterity: 1,
+      agility: 1,
+      charisma: 1,
+      intelligence: 0,
+    };
+    const hospitalized = setup({
+      rngSeed: 1,
+      hpCurrent: 1,
+      hpMax: 100,
+      stamina: 1000,
+      maxStamina: 1000,
+      combatSkills: weak,
+    });
+    expect(hospitalized.ns.bladeburner.startAction("Contracts", "Tracking")).toBe(true);
+    const duration = hospitalized.ns.bladeburner.getActionTime("Contracts", "Tracking");
+    hospitalized.advanceBladeburner(Math.ceil(duration / 1000) + 1);
+    const bb = hospitalized.inspect().bladeburner;
+    expect(bb.hospitalizations).toBe(1);
+    expect(bb.hp).toEqual({ current: 100, max: 100 });
+    expect(bb.moneyLost).toBeGreaterThan(0);
+    expect(hospitalized.inspect().money).toBeLessThan(1000);
+  });
+
+  it("models Diplomacy chaos reduction and random events without throwing", () => {
+    const fake = setup({
+      city: "Sector-12",
+      cityStats: { "Sector-12": { pop: 1e9, popEst: 1e9, comms: 30, chaos: 40 } },
+      stamina: 1000,
+      maxStamina: 1000,
+    });
+    expect(fake.ns.bladeburner.startAction("General", "Diplomacy")).toBe(true);
+    fake.advanceBladeburner(61);
+    expect(fake.inspect().bladeburner.cities["Sector-12"]?.chaos).toBeLessThan(40);
+
+    const events = setup({ rngSeed: 13 });
+    const before = JSON.stringify(events.inspect().bladeburner.cities);
+    let changed = false;
+    for (let index = 0; index < 100 && !changed; index += 1) {
+      expect(() => events.mutate.triggerRandomEvent()).not.toThrow();
+      changed = JSON.stringify(events.inspect().bladeburner.cities) !== before;
+    }
+    expect(changed).toBe(true);
+    events.mutate.setBladeburnerWorld({ randomEventCounter: 0.5 });
+    expect(() => events.advanceBladeburner(1)).not.toThrow();
+    expect(events.inspect().bladeburner.randomEventCounter).toBeGreaterThan(0);
+  });
+
+  it("resolves team casualties and clamps assigned team counts", () => {
+    const high: BladeburnerPlayerSkills = {
+      ...SKILLS,
+      strength: 1e6,
+      defense: 1e6,
+      dexterity: 1e6,
+      agility: 1e6,
+      charisma: 1e6,
+      hacking: 1e6,
+    };
+    const fake = setup({
+      rank: 3000,
+      stamina: 100000,
+      maxStamina: 100000,
+      teamSize: 4,
+      combatSkills: high,
+    });
+    expect(fake.ns.bladeburner.setTeamSize("Black Operations", "Operation Typhoon", 1)).toBe(1);
+    expect(fake.ns.bladeburner.startAction("Black Operations", "Operation Typhoon")).toBe(true);
+    const duration = fake.ns.bladeburner.getActionTime(
+      "Black Operations",
+      "Operation Typhoon",
+    );
+    fake.advanceBladeburner(Math.ceil(duration / 1000) + 1);
+    const bb = fake.inspect().bladeburner;
+    expect(bb.teamLost).toBe(1);
+    expect(bb.teamSize).toBe(3);
+    expect(bb.operations.Assassination?.teamCount).toBeLessThanOrEqual(3);
+  });
+
   it("still rejects methods outside the implemented surface", () => {
     const fake = setup();
     const bb = fake.ns.bladeburner as unknown as Record<string, unknown>;
