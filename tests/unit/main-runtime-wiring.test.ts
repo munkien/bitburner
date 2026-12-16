@@ -111,6 +111,25 @@ describe("in-game bootstrap wiring", () => {
     expect(execs).toHaveLength(1);
   });
 
+  it("does not ack a restart when the old orchestrator worker could not be killed", () => {
+    const request = {
+      requestedAt: 10,
+      requestedBy: "test",
+      runId: "run-4",
+      files: ["/orchestrator/worker.ts"],
+      hash: "hash-4",
+    };
+    const { ns, files, execs } = bootstrapFake([ORCHESTRATOR_WORKER_SCRIPT], {
+      "/data/restart.request.json": JSON.stringify(request),
+    });
+    ns.kill = () => false;
+    const result = bootstrapTick(ns, 1);
+    expect(result.restarted).toBe(false);
+    expect(result.outcome).toEqual({ state: "running" });
+    expect(execs).toHaveLength(0);
+    expect(files["/data/restart.ack.json"]).toBeUndefined();
+  });
+
   it("does not ack a failed restart launch and retries on the next tick", () => {
     const request = {
       requestedAt: 10,

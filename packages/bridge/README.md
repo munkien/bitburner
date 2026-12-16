@@ -235,23 +235,27 @@ installs the locked tree. This is documented in `eslint.config.mjs` as well and
 is not introduced by the bridge. No dependency was added to the bridge except
 `ws`, which was already a root devDependency.
 
-## Restart lifecycle (manual, by decision)
+## Restart lifecycle
 
-The bridge can push files but cannot execute anything, so the in-game
-`packages/suite/src/supervisor.ts` performs the restart: it polls
-`/data/restart.request.json`, kills `main.ts`, re-execs it, and writes
-`/data/restart.ack.json`.
+The bridge can push files but cannot execute anything. From the v3 bootstrap
+split, `main.ts` handles restart requests itself: it polls
+`/data/restart.request.json`, kills the old orchestrator and module workers,
+starts a fresh `orchestrator/worker.ts`, and writes `/data/restart.ack.json`.
 
-Start the supervisor **once** and leave it running:
+On first setup, upload the `game-upload/` tree and run:
 
 ```sh
-run supervisor.ts
+run main.ts
 ```
 
-`main.ts` does **not** auto-start it: zero-touch auto-spawn was considered on
-2026-11-22 and declined by the operator (see
-`docs/specs/bn1-suite-file-sync-watch.md`). Running only `main.ts`
-means a bridge push will not restart it.
+From then on a saved change is pushed, the workers are replaced, and the new
+code takes effect within a second or two. Changes to `main.ts` or its bundled
+restart helpers are the exception: the already running bootstrap keeps its old
+code, so restart it manually (`kill main.ts; run main.ts`) or run the standalone
+`supervisor.ts` path when bootstrap files change.
+
+`supervisor.ts` remains available as the legacy full-main restart: it kills
+`main.ts`, re-execs it, and writes the ack.
 
 Known gap: the bridge writes the restart request but does not yet read the ack,
 so a restart that never happens is silent (acceptance criterion 6 in

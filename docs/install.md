@@ -40,7 +40,8 @@ module launchers — lives in `orchestrator/worker.ts`, not in `main.ts`.
 
 If the bridge writes `/data/restart.request.json`, `main.ts` also kills the old
 workers, launches a fresh `orchestrator/worker.ts`, and writes
-`/data/restart.ack.json` without needing a separate supervisor.
+`/data/restart.ack.json` without needing a separate supervisor. If `main.ts`
+itself changed, restart the bootstrap manually (`kill main.ts; run main.ts`).
 
 ## 4. Watch it
 

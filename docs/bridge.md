@@ -57,7 +57,10 @@ run main.ts
 
 From then on `main.ts` handles bridge restart requests: edit locally, save, and
 within a second or two the new code is pushed, old workers are killed, the new
-orchestrator worker starts, and the ack is written.
+orchestrator worker starts, and the ack is written. Changes to `main.ts` or its
+bundled `supervisor.ts` helpers are an exception because the running bootstrap
+keeps its old code; restart it manually or use the standalone `supervisor.ts`
+path for bootstrap changes.
 
 ## Known limits
 

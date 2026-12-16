@@ -88,10 +88,16 @@ export function bootstrapTick(ns: BootstrapNs, now: number): BootstrapTickResult
   }
   if (request !== null) {
     const killedWorkers = killWorkerScripts(ns);
-    const outcome = ensureOrchestratorWorker(ns);
-    if (outcome.state === "failed") {
+    if (orchestratorWorkerRunning(ns)) {
       ns.tprint(
-        `[suite] restart failed: could not start ${ORCHESTRATOR_WORKER_SCRIPT} (exec returned ${outcome.pid}; check home RAM)`,
+        `[suite] restart deferred: old ${ORCHESTRATOR_WORKER_SCRIPT} is still running; will retry`,
+      );
+      return { outcome: { state: "running" }, restarted: false, request, killedWorkers };
+    }
+    const outcome = ensureOrchestratorWorker(ns);
+    if (outcome.state !== "launched") {
+      ns.tprint(
+        `[suite] restart failed: could not start ${ORCHESTRATOR_WORKER_SCRIPT} (state ${outcome.state}; check home RAM)`,
       );
       return { outcome, restarted: false, request, killedWorkers };
     }

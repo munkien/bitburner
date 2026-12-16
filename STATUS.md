@@ -1,6 +1,6 @@
 # STATUS
 
-Live snapshot of the Bitburner build. Last verified: 2026-12-15.
+Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 
 ## Where the truth lives
 
@@ -36,9 +36,9 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-15.
 - **No recorded live run** yet; completion proof is the SF4 simulation.
 - **Augmentation routing and faction reputation** are config-driven and only partly per-BitNode; donation-based rep is not implemented.
 - **Runtime module control (A14), manual coexistence beyond sleeves (A15), offline elevated scripts (A16)** are incomplete.
-- **Bridge:** polling, snapshots, UI integration and restart ack are incomplete; restart via `supervisor.ts` is manual.
+- **Bridge:** polling, snapshots, UI integration and bridge-side restart-ack verification are incomplete; `main.ts` now handles restart requests and worker reloads automatically.
 - **UI:** real bridge-backed UI (U1–U11) is not started.
 
-## Last verified gates (2026-12-15)
+## Last verified gates (2026-12-16)
 
-`typecheck 0` · `1569 tests passed` · `acceptance 78/78 passed`
+`typecheck 0` · `1570 tests passed` · `acceptance 78/78 passed`
