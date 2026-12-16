@@ -17,6 +17,13 @@ import {
 import { main as growWorker } from "../economy/workers/grow.ts";
 import { main as hackWorker } from "../economy/workers/hack.ts";
 import { main as weakenWorker } from "../economy/workers/weaken.ts";
+import { runHacknetCycle } from "../hacknet/run.ts";
+import { saveHacknetStatus } from "../hacknet/state.ts";
+import { mergeModuleStatus } from "../module-status.ts";
+import { readMainSignal } from "../orchestrator/signal.ts";
+import { runStocksCycle } from "../stocks/run.ts";
+import { loadStocksFile, saveStocksFile } from "../stocks/state.ts";
+import type { StocksLedger } from "../stocks/types.ts";
 import {
   createFakeNs,
   type CallRecord,
@@ -255,6 +262,11 @@ export async function runBn1Simulation(
   let crashesLeft = crashBudget;
 
   const maxTicks = options.maxTicks ?? options.stopAfterTicks ?? 50_000;
+  let stocksState: StocksLedger = loadStocksFile(fake.ns).state;
+  let stocksLastActionAt: number | undefined;
+  let stocksReason: string | undefined;
+  let stocksStatus: Awaited<ReturnType<typeof runStocksCycle>>["status"];
+  let stockCycle = 0;
   const run = await runOrchestrator({
     ns: fake.ns,
     config: fixture.config,
@@ -263,6 +275,35 @@ export async function runBn1Simulation(
     now: () => fake.clock.now(),
     tickDelayMs: N.simulationTickMs,
     sleep: async (ms) => {
+      // Drive the dedicated stocks/Hacknet workers once per orchestrator tick,
+      // at the same game time the old inline module act ran. The worker files
+      // are written directly, never to /data/status.json.
+      const now = fake.clock.now();
+      if (fixture.config.stocks.enabled) {
+        const cycle = runStocksCycle(fake.ns as unknown as NsPort, fixture.config, now, {
+          state: stocksState,
+          cycle: stockCycle,
+          ...(stocksLastActionAt === undefined ? {} : { lastActionAt: stocksLastActionAt }),
+          ...(stocksReason === undefined ? {} : { reason: stocksReason }),
+          savingFor: readMainSignal(fake.ns).savingFor,
+          bitnodeComplete: readMainSignal(fake.ns).bitnodeComplete,
+          persist: (candidate) => saveStocksFile(fake.ns, candidate, stocksStatus) === null,
+        });
+        stocksState = cycle.state;
+        stocksLastActionAt = cycle.actionAt ?? stocksLastActionAt;
+        stocksReason = cycle.reason;
+        stocksStatus = cycle.status;
+        saveStocksFile(fake.ns, stocksState, cycle.status);
+        stockCycle += 1;
+      }
+      if (fixture.config.hacknet.enabled) {
+        const signal = readMainSignal(fake.ns);
+        const cycle = runHacknetCycle(fake.ns as unknown as NsPort, fixture.config, now, {
+          savingFor: signal.savingFor,
+          secondsUntilNextEvaluation: ms / 1000,
+        });
+        saveHacknetStatus(fake.ns, cycle.status);
+      }
       await fake.clock.advance(ms);
     },
     batchLauncher: launcher,
@@ -308,7 +349,7 @@ export async function runBn1Simulation(
 
   const inspect = fake.inspect();
   const daemon = inspect.servers.find((server) => server.hostname === "w0r1d_d43m0n");
-  const status = run.status;
+  const status = mergeModuleStatus(fake.ns, run.status).status;
   const finalDecision = run.finalDecision;
   return {
     ledger: run.ledger,

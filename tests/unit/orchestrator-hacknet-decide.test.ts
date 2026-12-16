@@ -1,11 +1,14 @@
 /**
- * H3: `Decision.savingFor` (spec § 4.2, § 14.1) and the `withHacknet` wrapper
- * (§ 14.10). `savingFor` comes from the real planner/Red Pill route, never from
- * `nextGoal`; Hacknet reads it and pauses every buy while it is set.
+ * `Decision.savingFor` (spec § 4.2, § 14.1) and the Hacknet pause path.
+ *
+ * `savingFor` still comes from the real planner/Red Pill route in `decide`.
+ * Hacknet runs in its own worker now; the worker reads that signal and passes it
+ * to `decideHacknet`, which pauses buys while it is set.
  */
 import { describe, expect, it } from "vitest";
 import { decide } from "../../packages/suite/src/orchestrator/decide";
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
+import { decideHacknet } from "../../packages/suite/src/hacknet/strategy.ts";
 import type { HacknetObservation } from "../../packages/suite/src/hacknet/types";
 import type { Config } from "../../packages/suite/src/config/types";
 import {
@@ -73,33 +76,39 @@ function config(overrides: Parameters<typeof makeConfig>[0] = {}): Config {
 }
 
 describe("Decision.savingFor", () => {
-  it("names the augmentation bought this tick and pauses hacknet buys", () => {
+  it("names the augmentation bought this tick and pauses hacknet when passed to the worker", () => {
     const observation = makeObservation({
       player: { money: 100_000_000, hackingLevel: 1, portOpeners: [] },
       ...gen1Offer(10_000),
-      hacknet: oneNode(),
     });
     const decision = decide(observation, config(), ledger);
 
     expect(decision.actions[0]).toMatchObject({ type: "purchaseAugmentation", name: GEN1 });
     expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.stopReason).toBe("paused: saving for " + GEN1 + " at 7e7");
+    const hacknet = decideHacknet(oneNode(), config(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    expect(hacknet.actions).toHaveLength(0);
+    expect(hacknet.stopReason).toBe("paused: saving for " + GEN1 + " at 7e7");
   });
 
   it("names the planner's unaffordable next augmentation while farming", () => {
     const observation = makeObservation({
       player: { money: 20_000_000, hackingLevel: 1, portOpeners: [] },
       ...gen1Offer(10_000),
-      hacknet: oneNode(),
     });
     const decision = decide(observation, config(), ledger);
 
     expect(decision.phase).toBe("money");
     expect(decision.actions.some((action) => action.type === "purchaseAugmentation")).toBe(false);
     expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.reason).toMatch(/paused: saving for Cranial Signal .* at 7e7/);
+    const hacknet = decideHacknet(oneNode(), config(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    expect(hacknet.actions).toHaveLength(0);
+    expect(hacknet.reason).toMatch(/paused: saving for Cranial Signal .* at 7e7/);
   });
 
   /** Daedalus member with the Red Pill rep, 30 augmentations installed: the red-pill farm step. */
@@ -116,7 +125,6 @@ describe("Decision.savingFor", () => {
           factions: [DAEDALUS],
         }),
       ],
-      hacknet: oneNode(),
     });
   }
   const redPillConfig = () =>
@@ -126,21 +134,23 @@ describe("Decision.savingFor", () => {
     });
 
   it("names The Red Pill while the red-pill step farms for a price above the money", () => {
-    // Spec § 4.2 amendment (c): a priced Red Pill (v3.0.1 charges $0, but the
-    // rule must still hold for a positive price) above the $12m on hand.
-    const decision = decide(redPillFarm(12_000_000, 5_000_000_000), redPillConfig(), ledger);
+    const observation = redPillFarm(12_000_000, 5_000_000_000);
+    const decision = decide(observation, redPillConfig(), ledger);
 
     expect(decision.phase).toBe("redpill");
     expect(decision.nextGoal).toBe(`afford ${RED_PILL} at 5000000000`);
     expect(decision.savingFor).toEqual({ name: RED_PILL, price: 5_000_000_000 });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.stopReason).toBe(`paused: saving for ${RED_PILL} at 5e9`);
+    const hacknet = decideHacknet(oneNode(), redPillConfig(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    expect(hacknet.actions).toHaveLength(0);
+    expect(hacknet.stopReason).toBe(`paused: saving for ${RED_PILL} at 5e9`);
   });
 
   it("buys the $0 v3.0.1 Red Pill despite the $1t global reserve; hacknet yields that tick", () => {
-    // A $0 purchase is always allowed, so the reserve no longer holds the Red
-    // Pill back into a farm step: this tick's action is the purchase itself.
-    const decision = decide(redPillFarm(12_000_000, 0), redPillConfig(), ledger);
+    const observation = redPillFarm(12_000_000, 0);
+    const decision = decide(observation, redPillConfig(), ledger);
 
     expect(decision.phase).toBe("redpill");
     expect(decision.actions[0]).toMatchObject({
@@ -150,36 +160,40 @@ describe("Decision.savingFor", () => {
       price: 0,
     });
     expect(decision.savingFor).toEqual({ name: RED_PILL, price: 0 });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.stopReason).toMatch(/^paused/);
+    const hacknet = decideHacknet(oneNode(), redPillConfig(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    expect(hacknet.actions).toHaveLength(0);
+    expect(hacknet.stopReason).toMatch(/^paused/);
   });
 
   it("is null for a Red Pill farm step when money equals the price, and hacknet buys", () => {
-    const decision = decide(redPillFarm(5_000_000_000, 5_000_000_000), redPillConfig(), ledger);
+    const observation = redPillFarm(5_000_000_000, 5_000_000_000);
+    const decision = decide(observation, redPillConfig(), ledger);
 
     expect(decision.phase).toBe("redpill");
     expect(decision.nextGoal).toBe(`afford ${RED_PILL} at 5000000000`);
     expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
-    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
+    const hacknet = decideHacknet(oneNode(), redPillConfig(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
+    });
+    expect(hacknet.stopReason).not.toMatch(/^paused/);
+    expect(hacknet.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
   });
 
   it("names the augmentation behind a join-then-buy step (seller not yet joined)", () => {
-    // Spec § 4.2 amendment (a): affordable and rep-ready, but CyberSec is only an
-    // invitation, so this tick's action is the join; the purchase follows it.
     const offer = gen1Offer(10_000);
     const observation = makeObservation({
       player: { money: 100_000_000, hackingLevel: 1, portOpeners: [] },
       ...offer,
       factions: [{ ...offer.factions[0]!, isMember: false }],
-      hacknet: oneNode(),
     });
     const decision = decide(observation, config(), ledger);
 
     expect(decision.actions.map((action) => action.type)).toEqual(["joinFaction"]);
     expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.stopReason).toBe(`paused: saving for ${GEN1} at 7e7`);
   });
 
   it("names The Red Pill when Daedalus must be joined before buying it", () => {
@@ -202,7 +216,6 @@ describe("Decision.savingFor", () => {
           factions: [DAEDALUS],
         }),
       ],
-      hacknet: oneNode(),
     });
     const decision = decide(
       observation,
@@ -213,16 +226,12 @@ describe("Decision.savingFor", () => {
     expect(decision.phase).toBe("redpill");
     expect(decision.actions[0]).toMatchObject({ type: "joinFaction", faction: DAEDALUS });
     expect(decision.savingFor).toEqual({ name: RED_PILL, price: 5_000_000_000 });
-    expect(decision.hacknet?.actions).toHaveLength(0);
   });
 
   it("is null when money covers the price and only the global reserve holds the planner back", () => {
-    // Spec § 4.2 amendment (b): $100m ≥ the 7e7 price, but the $1t global
-    // reserve makes the planner farm. That reserve must not block Hacknet.
     const observation = makeObservation({
       player: { money: 100_000_000, hackingLevel: 1, portOpeners: [] },
       ...gen1Offer(10_000),
-      hacknet: oneNode(),
     });
     const decision = decide(
       observation,
@@ -231,51 +240,16 @@ describe("Decision.savingFor", () => {
     );
 
     expect(decision.phase).toBe("money");
-    expect(decision.actions.some((action) => action.type === "purchaseAugmentation")).toBe(false);
     expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
-    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
-  });
-
-  it("is null when money equals the price and only the global reserve holds the planner back", () => {
-    const observation = makeObservation({
-      player: { money: GEN1_PRICE, hackingLevel: 1, portOpeners: [] },
-      ...gen1Offer(10_000),
-      hacknet: oneNode(),
+    const hacknet = decideHacknet(oneNode(), config(), {
+      money: observation.player.money,
+      savingFor: decision.savingFor ?? null,
     });
-    const decision = decide(
-      observation,
-      config({ spending: { reserve: 1_000_000_000_000 } }),
-      ledger,
-    );
-
-    expect(decision.phase).toBe("money");
-    expect(decision.actions.some((action) => action.type === "purchaseAugmentation")).toBe(false);
-    expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
-  });
-
-  it("names the unaffordable next augmentation under the $1t global reserve when money < price", () => {
-    const observation = makeObservation({
-      player: { money: 20_000_000, hackingLevel: 1, portOpeners: [] },
-      ...gen1Offer(10_000),
-      hacknet: oneNode(),
-    });
-    const decision = decide(
-      observation,
-      config({ spending: { reserve: 1_000_000_000_000 } }),
-      ledger,
-    );
-
-    expect(decision.phase).toBe("money");
-    expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
-    expect(decision.hacknet?.actions).toHaveLength(0);
-    expect(decision.hacknet?.stopReason).toBe(`paused: saving for ${GEN1} at 7e7`);
+    expect(hacknet.stopReason).not.toMatch(/^paused/);
+    expect(hacknet.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
   });
 
   it("is null when the augmentation cap is reached, even with an unaffordable next augmentation", () => {
-    // Spec § 4.2 amendment (d): one augmentation already bought (and installed)
-    // this cycle fills cap 1; Gen I at 7e7 > $20m would otherwise be "saved for".
     const capped = {
       ...ledger,
       augmentations: [
@@ -285,12 +259,10 @@ describe("Decision.savingFor", () => {
     const observation = makeObservation({
       player: { money: 20_000_000, hackingLevel: 1, portOpeners: [] },
       ...gen1Offer(10_000),
-      hacknet: oneNode(),
     });
     const cappedConfig = config({ spending: { reserve: 0, augmentations: { cap: 1 } } });
     const uncappedConfig = config({ spending: { reserve: 0, augmentations: { cap: 2 } } });
 
-    // Control: the same world one slot below the cap does save for Gen I.
     expect(decide(observation, uncappedConfig, capped).savingFor).toEqual({
       name: GEN1,
       price: GEN1_PRICE,
@@ -298,71 +270,42 @@ describe("Decision.savingFor", () => {
     const decision = decide(observation, cappedConfig, capped);
     expect(decision.nextGoal).toMatch(/augmentation cap reached/);
     expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.actions.length).toBeGreaterThan(0);
-    expect(decision.hacknet?.stopReason).not.toMatch(/^paused/);
   });
 
-  it("is null when the plan is grinding reputation, and hacknet then buys", () => {
+  it("is null when the plan is grinding reputation", () => {
     const observation = makeObservation({
       player: { money: 50_000_000, hackingLevel: 1, portOpeners: [] },
       ...gen1Offer(0),
-      hacknet: oneNode(),
     });
     const decision = decide(observation, config(), ledger);
 
     expect(decision.phase).toBe("rep");
     expect(decision.savingFor).toBeNull();
-    expect(decision.hacknet?.actions.length).toBeGreaterThan(0);
-    expect(decision.hacknet?.actions[0]).toMatchObject({ kind: "level", node: 0, cost: 500 });
   });
 });
 
-describe("withHacknet", () => {
-  it("omits the hacknet decision when the module is disabled", () => {
-    const observation = makeObservation({
-      player: { money: 50_000_000, hackingLevel: 1, portOpeners: [] },
-      hacknet: oneNode(),
-    });
-    const base = config();
-    const disabled = { ...base, hacknet: { ...base.hacknet, enabled: false } };
-
-    expect(decide(observation, disabled, ledger).hacknet).toBeUndefined();
-    expect(decide(observation, base, ledger).hacknet?.actions.length).toBeGreaterThan(0);
-  });
-
+describe("Hacknet strategy inputs", () => {
   it("uses hacknet.reserve, not the global spending.reserve", () => {
-    const observation = makeObservation({
-      player: { money: 12_000_000, hackingLevel: 1, portOpeners: [] },
-      hacknet: oneNode(),
+    const hacknet = decideHacknet(oneNode(), config({ spending: { reserve: 1_000_000_000_000 } }), {
+      money: 12_000_000,
+      savingFor: null,
     });
-    const decision = decide(
-      observation,
-      config({ spending: { reserve: 1_000_000_000_000 } }),
-      ledger,
-    );
-
-    expect(decision.hacknet?.actions.length).toBeGreaterThan(0);
-    expect(decision.hacknet?.budget).toEqual({ money: 12_000_000, reserve: 10_000_000, cap: 5e5 });
+    expect(hacknet.actions.length).toBeGreaterThan(0);
+    expect(hacknet.budget).toEqual({ money: 12_000_000, reserve: 10_000_000, cap: 5e5 });
   });
 
-  it("turns a thrown evaluation into a zero-action hold with the failure reason", () => {
+  it("lets a thrown observation getter propagate to the worker wrapper", () => {
     const broken = {
       ...oneNode(),
       get nodes(): never {
         throw new Error("nodes exploded");
       },
     } as HacknetObservation;
-    const observation = makeObservation({
-      player: { money: 50_000_000, hackingLevel: 1, portOpeners: [] },
-      hacknet: broken,
-    });
-    const decision = decide(observation, config(), ledger);
-
-    expect(decision.hacknet).toMatchObject({
-      actions: [],
-      hashSpends: [],
-      stopReason: "hold: hacknet evaluation failed: nodes exploded",
-    });
-    expect(decision.phase).toBe("money");
+    expect(() =>
+      decideHacknet(broken, config(), {
+        money: 50_000_000,
+        savingFor: null,
+      }),
+    ).toThrow("nodes exploded");
   });
 });

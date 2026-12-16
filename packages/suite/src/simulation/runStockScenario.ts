@@ -1,33 +1,22 @@
 /**
- * Headless stock-market scenario driver (A9).
+ * Headless stock-market scenario driver (A9) for the dedicated stocks worker.
  *
- * `runStockScenario(name)` loads one of the documented fixtures from
- * `testing/data/stocks/` and drives the *production* tick path — `runTick`,
- * which is observe → decide → act → persist — against the deterministic fake
- * market. Nothing here re-implements the strategy: the fixture supplies a
- * market scenario, the real module decides and executes, and the result exposes
- * what actually happened (trades, balance, positions, durable ledger, logs and
- * stock call counts) so acceptance and property tests can assert observable
- * outcomes.
+ * `runStockFixtureScenario` drives one cycle of `runStocksCycle` per market
+ * update against the deterministic fake market; that is the exact evaluation /
+ * decision / execution path `stocks/worker.ts` runs each second. The worker
+ * cadence helper still gates action sets to `actEveryStockUpdates ×
+ * msPerStockUpdate`, so the fixture's series length bounds the updates.
  *
- * Cadence mirrors the game: the market advances once per `msPerStockUpdate`
- * and the orchestrator evaluates the stock module once per market update. The
- * fixture's series length bounds the number of updates, so a scenario never
- * invents ticks the fixture did not document.
- *
- * `resumeLedger` models a restart: a fresh world is built from the same fixture
- * and the earlier run's ledger is loaded, exactly as `loadLedger` would on a
- * real relaunch. Durable capability flags (shorts/order book) and tuning are
- * therefore re-derived, never re-probed.
+ * Durable state is persisted to `/data/stocks.json` by the same helper the
+ * worker uses. `resumeState` models a restart: a fresh world is built from the
+ * fixture and the earlier run's stock state is loaded, so durable fallback
+ * flags and tuning are re-derived, never re-probed.
  */
 
 import type { Config } from "../config/types.ts";
 import { DEFAULTS } from "../config/defaults.ts";
-import { createActionExecutor } from "../orchestrator/act.ts";
-import { createLedger } from "../orchestrator/ledger.ts";
-import { runTick } from "../orchestrator/loop.ts";
-import type { NsPort } from "../orchestrator/ns.ts";
-import type { Ledger } from "../orchestrator/types.ts";
+import { runStocksCycle } from "../stocks/run.ts";
+import { loadStocksFile, saveStocksFile } from "../stocks/state.ts";
 import type {
   AccessTier,
   StockAction,
@@ -35,13 +24,13 @@ import type {
   StockObservation,
   StockPortfolio,
   StockPosition,
+  StocksLedger,
+  StocksStatus,
 } from "../stocks/types.ts";
 import { createFakeNs, type CallRecord, type FakeNsHandle } from "../testing/fakeNs.ts";
 import { loadBn1Fixture, loadStockFixture } from "../testing/fixtures.ts";
 import { N } from "../testing/numbers.ts";
 import type { StockFixture, StockMarketSnapshot, StockTrade } from "../testing/stockMarket.ts";
-
-const RUN_ID = "stock-scenario";
 
 /** One observed stock cycle, before the executor touched the market. */
 export interface StockScenarioCycle {
@@ -52,7 +41,7 @@ export interface StockScenarioCycle {
   readonly observation: StockObservation;
   /** The pure action set the production strategy produced. */
   readonly decision: StockDecision;
-  /** Durable portfolio state before this tick, when the ledger had one. */
+  /** Durable portfolio state before this tick, when the state had one. */
   readonly portfolioBefore?: StockPortfolio;
   /** Durable portfolio state after this tick's action set. */
   readonly portfolioAfter?: StockPortfolio;
@@ -66,11 +55,11 @@ export interface StockScenarioCycle {
 
 export interface StockScenarioOptions {
   /**
-   * Resume from a ledger produced by an earlier scenario/run. The fresh world
-   * starts from the fixture again, so this tests the durable-state path rather
-   * than replaying in-memory positions.
+   * Resume from stock state produced by an earlier scenario/run. The fresh
+   * world starts from the fixture again, so this tests durable state instead of
+   * replaying in-memory positions.
    */
-  readonly resumeLedger?: Ledger;
+  readonly resumeState?: StocksLedger;
   /** Overrides for the stock config block (thresholds, loss limits, cadence). */
   readonly stocks?: Partial<Config["stocks"]>;
   /** Explicit full config; wins over `stocks` and the fixture-derived defaults. */
@@ -93,8 +82,8 @@ export interface StockScenarioResult {
   readonly actions: readonly StockAction[];
   /** Every fill the fake market executed, with commission and update index. */
   readonly trades: readonly StockTrade[];
-  /** The durable orchestrator ledger after the scenario. */
-  readonly ledger: Ledger;
+  /** The durable stock state after the scenario (also in `/data/stocks.json`). */
+  readonly state: StocksLedger;
   /** Player cash after the scenario (the game's own wallet). */
   readonly balance: number;
   readonly positions: readonly StockPosition[];
@@ -170,7 +159,7 @@ function seriesUpdates(fixture: StockFixture): number {
   return lengths.length === 0 ? 0 : Math.max(...lengths);
 }
 
-function stepMsOf(ns: Pick<NsPort, "stock">): number {
+function stepMsOf(ns: Pick<FakeNsHandle["ns"], "stock">): number {
   try {
     const value = ns.stock.getConstants().msPerStockUpdate;
     if (Number.isFinite(value) && value > N.zero) {
@@ -200,10 +189,9 @@ function snapshotOf(fake: FakeNsHandle): StockMarketSnapshot {
 }
 
 /**
- * Drive one fixture through the production tick path.
- *
- * Exported for seeded property tests that synthesise a scenario rather than
- * loading a named file; `runStockScenario` is the public fixture-name entry.
+ * Drive one fixture through the production stocks worker cycle once per market
+ * update. Exported for seeded property tests; `runStockScenario` is the public
+ * fixture-name entry.
  */
 export async function runStockFixtureScenario(
   fixture: StockFixture,
@@ -211,12 +199,21 @@ export async function runStockFixtureScenario(
 ): Promise<StockScenarioResult> {
   const config = scenarioConfig(fixture, options);
   const fake = createScenarioFake(fixture);
-  const executor = createActionExecutor(fake.ns, { config });
   const stepMs = stepMsOf(fake.ns);
   const updates = Math.max(N.zero, Math.floor(options.maxUpdates ?? seriesUpdates(fixture)));
 
-  let ledger: Ledger = options.resumeLedger ?? createLedger(RUN_ID, N.zero);
-  let lastStockActionAt: number | undefined;
+  let state: StocksLedger =
+    options.resumeState ??
+    (() => {
+      const loaded = loadStocksFile(fake.ns);
+      return loaded.state;
+    })();
+  if (options.resumeState !== undefined) {
+    saveStocksFile(fake.ns, options.resumeState, undefined);
+  }
+  let lastActionAt: number | undefined;
+  let reason: string | undefined;
+  let lastStatus: StocksStatus | undefined;
   let driven = N.zero;
   const actions: StockAction[] = [];
   const cycles: StockScenarioCycle[] = [];
@@ -224,55 +221,51 @@ export async function runStockFixtureScenario(
   for (let update = N.zero; update < updates; update += N.one) {
     const now = update * stepMs;
     const before = snapshotOf(fake);
-    const portfolioBefore = ledger.stocks?.portfolio;
-    const result = await runTick({
-      ns: fake.ns,
-      config,
-      ledger,
-      runId: RUN_ID,
-      tick: update,
-      now,
-      executor,
-      ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
+    const portfolioBefore = state.portfolio;
+    const result = runStocksCycle(fake.ns, config, now, {
+      state,
+      cycle: update,
+      ...(lastActionAt === undefined ? {} : { lastActionAt }),
+      ...(reason === undefined ? {} : { reason }),
+      savingFor: null,
+      bitnodeComplete: false,
+      persist: (candidate) => saveStocksFile(fake.ns, candidate, lastStatus) === null,
     });
     driven += N.one;
-    ledger = result.ledger;
-    lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
+    state = result.state;
+    lastActionAt = result.actionAt ?? lastActionAt;
+    reason = result.reason;
+    lastStatus = result.status;
+    saveStocksFile(fake.ns, state, result.status);
 
-    const observation = result.observation.stocks;
-    const decision = result.decision.stocks;
     const after = snapshotOf(fake);
-    if (observation === undefined || decision === undefined) {
-      // Stocks are disabled or the tick was not a stock update; the market
-      // still advances so the fixture's series is consumed exactly once.
+    if (result.decision === undefined) {
       if (update + N.one < updates) {
         fake.stock.advance(N.one);
       }
       continue;
     }
 
-    actions.push(...decision.actions);
+    actions.push(...result.decision.actions);
     cycles.push(
       Object.freeze({
         update,
         now,
-        observation,
-        decision,
+        observation: result.observation,
+        decision: result.decision,
         balanceBefore: before.money,
         balanceAfter: after.money,
         trades: Object.freeze(after.trades.slice(before.trades.length)),
         ...(portfolioBefore === undefined ? {} : { portfolioBefore }),
-        ...(result.ledger.stocks?.portfolio === undefined
-          ? {}
-          : { portfolioAfter: result.ledger.stocks.portfolio }),
+        ...(state.portfolio === undefined ? {} : { portfolioAfter: state.portfolio }),
       }),
     );
 
     // A fixture documents one stock outcome. Once the production path has
     // produced its action set, stop consuming the series — unless the portfolio
     // just halted, where continuing proves the halt keeps entries stopped.
-    const haltedNow = typeof result.ledger.stocks?.portfolio?.haltedAt === "number";
-    const stop = options.runAllUpdates !== true && decision.actions.length > 0 && !haltedNow;
+    const haltedNow = typeof state.portfolio?.haltedAt === "number";
+    const stop = options.runAllUpdates !== true && result.decision.actions.length > 0 && !haltedNow;
     if (stop) {
       break;
     }
@@ -282,15 +275,15 @@ export async function runStockFixtureScenario(
   }
 
   const finalSnapshot = snapshotOf(fake);
-  const haltedAt = ledger.stocks?.portfolio?.haltedAt;
-  const shortsDisabled = ledger.stocks?.shortsDisabled !== undefined;
-  const orderBookDisabled = ledger.stocks?.orderBookDisabled !== undefined;
+  const haltedAt = state.portfolio?.haltedAt;
+  const shortsDisabled = state.shortsDisabled !== undefined;
+  const orderBookDisabled = state.orderBookDisabled !== undefined;
 
   return Object.freeze({
     name: fixture.name,
     actions: Object.freeze([...actions]),
     trades: Object.freeze(finalSnapshot.trades.map((trade) => ({ ...trade }))),
-    ledger,
+    state,
     balance: finalSnapshot.money,
     positions: Object.freeze(finalSnapshot.positions.map((position) => ({ ...position }))),
     logs: Object.freeze([...fake.inspect().logs]),
@@ -304,7 +297,7 @@ export async function runStockFixtureScenario(
   });
 }
 
-/** Load a documented fixture by name and drive it through the production tick path. */
+/** Load a documented fixture by name and drive it through the production worker cycle. */
 export async function runStockScenario(
   name: string,
   options: StockScenarioOptions = {},

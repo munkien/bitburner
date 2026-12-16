@@ -23,7 +23,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 - **BitNode campaign core:** BN1-12 multiplier profiles, live `getBitNodeMultipliers()` reads when Source-File 5 is available, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
 - **Always-on modules:** Hacknet (hash upgrades plus overflow-only cash sales), coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills, and The Blade's Simulacrum coexistence).
-- **Operations:** slim `main.ts` bootstrap (3.7 GB derived static RAM) supervising `orchestrator/worker.ts` and handling bridge restart requests, orchestrator (observe → decide → act), watchdog, run recorder, bridge core, repo mirror and command-file transport.
+- **Operations:** slim `main.ts` bootstrap (3.7 GB derived static RAM) supervising `orchestrator/worker.ts` and handling bridge restart requests, orchestrator (observe → decide → act) plus dedicated workers for stocks (`/data/stocks.json`) and Hacknet (`/data/hacknet.json`), other module workers, watchdog, run recorder, bridge core, repo mirror and command-file transport. The orchestrator merges the workers' status slices into `/data/status.json`; Stocks/Hacknet re-read config each 1 s poll, gate stock actions to market updates and read `savingFor`/live money before spending.
 - **UI:** mock-data prototype only (`packages/ui/prototype`).
 
 ## Known gaps
@@ -31,7 +31,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 - **Corporation expansion** (products, research, export, upgrades, IPO) is not implemented.
 - **Bladeburner depth:** city/chaos/population strategy, HP/hospitalization, team casualties and random events are not modelled.
 - **Campaign depth:** BN13-15 profiles, automatic application of per-BitNode module overrides, multi-node reset simulation and live campaign validation are not implemented yet.
-- **Orchestrator worker RAM:** singularity, stock and Hacknet work moved out of `main.ts` into `orchestrator/worker.ts`; the worker still bundles the whole decision stack and needs home RAM for its one thread.
+- **Orchestrator worker RAM:** singularity, progression and the module launchers moved out of `main.ts` into `orchestrator/worker.ts`; stocks and Hacknet now run in dedicated workers (`stocks/worker.ts`, `hacknet/worker.ts`), but the orchestrator still bundles the remaining decision stack and needs home RAM for its one thread.
 - **Fresh BN1 without Source-File 4** parks in economy-only mode; destroying the first `w0r1d_d43m0n` is a manual step.
 - **No recorded live run** yet; completion proof is the SF4 simulation.
 - **Runtime module control (A14), manual coexistence beyond sleeves (A15), offline elevated scripts (A16)** are incomplete.
@@ -40,4 +40,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 
 ## Last verified gates (2026-12-16)
 
-`typecheck 0` · `1615 tests passed` · `acceptance 78/78 passed`
+`typecheck 0` · `lint 0` · `1626 tests passed` · `acceptance 78/78 passed` · `node tools/push.mjs` rebuilt `game-upload/`

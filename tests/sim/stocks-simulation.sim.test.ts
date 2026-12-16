@@ -42,7 +42,7 @@ describe("stock scenario simulation", () => {
     expect(result.positions.find((position) => position.symbol === "ECP")?.longShares).toBe(
       result.trades[0]?.shares,
     );
-    expect(result.ledger.stocks?.portfolio?.realizedPnl ?? 0).toBe(0);
+    expect(result.state.portfolio?.realizedPnl ?? 0).toBe(0);
     expect(result.logs.some((line) => /stocks: enterLong symbol=ECP .*cap=1/.test(line))).toBe(
       true,
     );
@@ -58,7 +58,7 @@ describe("stock scenario simulation", () => {
     expect(result.actions[0]).toMatchObject({ kind: "exitLong", symbol: "ECP" });
     expect(result.trades).toHaveLength(1);
     expect(result.trades[0]).toMatchObject({ symbol: "ECP", side: "sell", price: 7 });
-    expect(result.ledger.stocks?.portfolio?.realizedPnl).toBe(-3_000_000_000);
+    expect(result.state.portfolio?.realizedPnl).toBe(-3_000_000_000);
     expect(result.halted).toBe(true);
     // The series is consumed past the halt update to prove entries stay stopped.
     expect(result.updates).toBeGreaterThan(1);
@@ -72,7 +72,7 @@ describe("stock scenario simulation", () => {
     expect(first.actions.filter((action) => action.kind === "enterLong")).toHaveLength(1);
 
     const resumed = await runStockScenario("short-refusing", {
-      resumeLedger: first.ledger,
+      resumeState: first.state,
     });
     expect(resumed.calls.buyShort ?? 0).toBe(0);
     expect(resumed.shortsDisabled).toBe(true);

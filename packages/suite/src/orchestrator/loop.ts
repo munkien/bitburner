@@ -1,4 +1,5 @@
 import type { Config } from "../config/types.ts";
+import { CONFIG_PATH, loadConfigFile } from "../config/load.ts";
 import type { NsPort } from "./ns.ts";
 import { observe } from "./observe.ts";
 import { decide } from "./decide.ts";
@@ -9,13 +10,13 @@ import {
   LEDGER_PATH,
   STATUS_PATH,
   hasMilestone,
+  isBitnodeComplete,
   loadLedger,
   persistLedger,
   withRunId,
 } from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
-import { hacknetDecisionLine, hacknetStatusSummary } from "../hacknet/status.ts";
-import type { HacknetExecution } from "../hacknet/execute.ts";
+import { mergeModuleStatus } from "../module-status.ts";
 import { buildCoordination } from "../sleeves/coordination.ts";
 import type {
   SleevesLaunchResult,
@@ -23,14 +24,10 @@ import type {
   SleevesStatusRecord,
 } from "../sleeves/launch.ts";
 import type { SleevesCoordination } from "../sleeves/types.ts";
-import { stockStatusSummary } from "../stocks/status.ts";
-import { stocksLedgerOrEmpty } from "../stocks/types.ts";
-import type { AccessTier, StockDecision, StocksStatus } from "../stocks/types.ts";
 import type { Recorder, RecorderEntry, RunSummaryInput } from "./recorder.ts";
 import type {
   Action,
   Decision,
-  HacknetStatusRecord,
   Ledger,
   Observation,
   OrchestratorEvent,
@@ -57,23 +54,9 @@ export interface TickContext {
   readonly executor: ActionExecutor;
   readonly previous?: PreviousTick;
   /**
-   * Loop-local timestamp of the last stock action set (never the pre-act
-   * observation's balance). The orchestrator threads it between ticks so the
-   * module runs at most once per `actEveryStockUpdates × msPerStockUpdate`.
-   * Omitted (or undefined) means "act on this tick".
-   */
-  readonly lastStockActionAt?: number;
-  /**
-   * Loop-local copy of the latest `StockDecision.reason`. Threaded between
-   * ticks so the status feed keeps the last explanation even on ticks where the
-   * stocks module does not evaluate (`statusEveryTicks` cadence, stock-update
-   * gating). Omitted before the first evaluation.
-   */
-  readonly stockReason?: string;
-  /**
-   * Milliseconds the loop sleeps before the next tick. Hacknet's overflow guard
-   * keeps one interval of hash production below capacity (spec § 7.4 step 1).
-   * Omitted means 0 (the next evaluation follows at once).
+   * Milliseconds the loop sleeps before the next tick. Module workers run in
+   * their own scripts, so this is now only the orchestrator decision cadence.
+   * Omitted means 0 (the next tick follows at once).
    */
   readonly tickDelayMs?: number;
 }
@@ -85,79 +68,24 @@ export interface TickResult {
   readonly ledger: Ledger;
   readonly results: Awaited<ReturnType<ActionExecutor["execute"]>>["results"];
   readonly events: readonly OrchestratorEvent[];
-  /**
-   * Timestamp of the stock action set this tick, absent when the module did not
-   * act (disabled or between stock updates). Feed it back as
-   * `lastStockActionAt` on the next call.
-   */
-  readonly stockActionAt?: number;
-  /**
-   * The latest stock decision reason after this tick, absent when no evaluation
-   * has produced one. Feed it back as `stockReason` to keep the status feed
-   * populated between stock updates.
-   */
-  readonly stockReason?: string;
-  /** What the Hacknet module executed this tick; absent when it is disabled. */
-  readonly hacknet?: HacknetExecution;
 }
 
-/**
- * The Hacknet slice of `/data/status.json` (spec § 7.7). Node mode reports
- * `maxNumNodes() === Infinity`; it is written as `null` (unlimited) on
- * purpose, because JSON has no Infinity.
- */
-export function hacknetStatusRecord(
-  observation: Observation,
-  decision: Decision,
-  execution: HacknetExecution | undefined,
-): HacknetStatusRecord | undefined {
-  if (observation.hacknet === undefined) {
-    return undefined;
-  }
-  const summary = hacknetStatusSummary(observation.hacknet, decision.hacknet, execution);
-  return { ...summary, max: Number.isFinite(summary.max) ? summary.max : null };
-}
-
-/**
- * The one line emitted per stock evaluation (spec § 3.2). `actions` is the
- * planned action count and `reason` may be empty; the empty string is rendered
- * explicitly so `access`/`actions`/`reason` stay parseable by position.
- */
-export function stocksDecisionLine(access: AccessTier, decision: StockDecision): string {
-  return `stocks: decision access=${access} actions=${decision.actions.length} reason=${decision.reason ?? ""}`;
-}
-
-/**
- * Whether this tick falls on a stock update. The game advances the market every
- * `msPerStockUpdate`; acting more often would place several action sets inside
- * one update (anti-scenario 8). Reads/observations are allowed every tick: they
- * feed the status block without touching the market.
- */
-function stocksActionDue(
-  observation: Observation,
+function moduleSliceOptions(
+  ns: Pick<NsPort, "fileExists" | "read">,
   config: Config,
-  now: number,
-  lastStockActionAt: number | undefined,
-): boolean {
-  const stocks = observation.stocks;
-  if (stocks === undefined) {
-    return false;
+): {
+  readonly stocks: boolean;
+  readonly hacknet: boolean;
+} {
+  try {
+    if (ns.fileExists(CONFIG_PATH, "home")) {
+      const current = loadConfigFile(ns).config;
+      return { stocks: current.stocks.enabled, hacknet: current.hacknet.enabled };
+    }
+  } catch {
+    // Fall back to the startup config when the runtime config is unreadable.
   }
-  if (lastStockActionAt === undefined) {
-    return true;
-  }
-  const msPerStockUpdate = stocks.msPerStockUpdate;
-  if (
-    msPerStockUpdate === undefined ||
-    !Number.isFinite(msPerStockUpdate) ||
-    msPerStockUpdate <= 0
-  ) {
-    // Unknown cadence: the safe choice is to evaluate every tick rather than
-    // wait forever. The observation always carries the constant in production.
-    return true;
-  }
-  const every = Math.max(1, Math.floor(config.stocks.actEveryStockUpdates));
-  return now - lastStockActionAt >= every * msPerStockUpdate;
+  return { stocks: config.stocks.enabled, hacknet: config.hacknet.enabled };
 }
 
 function baseThresholds(config: Config): Readonly<Record<string, number | string | boolean>> {
@@ -180,8 +108,6 @@ export function buildStatus(
   warnings: readonly string[],
   runState: RunState,
   incomePerSec: number,
-  stocks?: StocksStatus,
-  hacknet?: HacknetStatusRecord,
   sleeves?: {
     readonly coordination?: SleevesCoordination;
     readonly record?: SleevesStatusRecord;
@@ -199,8 +125,7 @@ export function buildStatus(
     thresholds: decision.thresholds,
     warnings: [...warnings],
     runState,
-    ...(stocks === undefined ? {} : { stocks }),
-    ...(hacknet === undefined ? {} : { hacknet }),
+    savingFor: decision.savingFor ?? null,
     ...(sleeves?.coordination === undefined ? {} : { coordination: sleeves.coordination }),
     ...(sleeves?.record === undefined ? {} : { sleeves: sleeves.record }),
     ...(observation.bitnode === undefined ? {} : { bitnode: observation.bitnode }),
@@ -291,41 +216,8 @@ function incomeSince(observation: Observation, previous: PreviousTick | undefine
  * function returns, so a kill after the tick leaves an accurate status file.
  */
 export async function runTick(context: TickContext): Promise<TickResult> {
-  const stockLedger = stocksLedgerOrEmpty(context.ledger.stocks);
-  const observation = observe(context.ns, {
-    now: context.now,
-    tick: context.tick,
-    stocks: {
-      enabled: context.config.stocks.enabled,
-      shortsDisabled: stockLedger.shortsDisabled !== undefined,
-      orderBookDisabled: stockLedger.orderBookDisabled !== undefined,
-      reconcileOrders: (stockLedger.openOrders?.length ?? 0) > 0,
-    },
-    hacknet: context.config,
-  });
-  const stockActed = stocksActionDue(
-    observation,
-    context.config,
-    context.now,
-    context.lastStockActionAt,
-  );
-  const decision = decide(observation, context.config, context.ledger, {
-    stocksActionDue: stockActed,
-    secondsUntilNextEvaluation: (context.tickDelayMs ?? 0) / 1000,
-  });
-  // Exactly one decision line per stock evaluation, never per 1 s tick: the
-  // decision exists only on ticks where the action set is due. `print` reaches
-  // the same log `tail main.ts` shows.
-  let stockReason = context.stockReason;
-  if (decision.stocks !== undefined) {
-    stockReason = decision.stocks.reason;
-    context.ns.print(stocksDecisionLine(observation.stocks?.access ?? "none", decision.stocks));
-  }
-  // One Hacknet decision line per evaluation (every tick while enabled), on the
-  // `print` channel `tail main.ts` shows; the executor adds one line per buy.
-  if (decision.hacknet !== undefined) {
-    context.ns.print(hacknetDecisionLine(decision.hacknet));
-  }
+  const observation = observe(context.ns, { now: context.now, tick: context.tick });
+  const decision = decide(observation, context.config, context.ledger);
   const execution = await context.executor.execute(decision, {
     observation,
     ledger: context.ledger,
@@ -347,21 +239,6 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       warnings.push(warning);
     }
   }
-  // The stocks feed is written on its configured cadence. It reflects the
-  // ledger after this tick's execution and the positions/actions observed in it.
-  // The reason is the loop-local latest one, so a cadence tick between
-  // evaluations still explains the last decision.
-  const stocksCadence = Math.max(1, Math.floor(context.config.stocks.statusEveryTicks));
-  const stockStatus =
-    observation.stocks !== undefined && context.tick % stocksCadence === 0
-      ? stockStatusSummary(
-          observation.stocks,
-          stocksLedgerOrEmpty(execution.ledger.stocks),
-          execution.stocks?.executed ?? [],
-          execution.stockAccess ?? observation.stocks.access,
-          stockReason,
-        )
-      : undefined;
   const sleevesSlices = sleevesStatusSlices(
     observation,
     context.config,
@@ -385,12 +262,12 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     warnings,
     "running",
     incomeSince(observation, context.previous),
-    stockStatus,
-    hacknetStatusRecord(observation, decision, execution.hacknet),
     sleevesSlices,
   );
+  const bitnode = observation.bitnode?.node ?? Number(DEFAULT_BITNODE);
   const status: Status = {
     ...baseStatus,
+    bitnodeComplete: isBitnodeComplete(context.ledger, String(bitnode)),
     ...(execution.gangLaunch === undefined
       ? {}
       : { gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason } }),
@@ -411,10 +288,18 @@ export async function runTick(context: TickContext): Promise<TickResult> {
           },
         }),
   };
-  const written = writeStatus(context.ns, status);
+  const mergedStatus = mergeModuleStatus(
+    context.ns,
+    status,
+    moduleSliceOptions(context.ns, context.config),
+  ).status;
+  const written = writeStatus(context.ns, mergedStatus);
   const finalStatus = written
-    ? status
-    : { ...status, warnings: [...status.warnings, "status: /data/status.json write failed"] };
+    ? mergedStatus
+    : {
+        ...mergedStatus,
+        warnings: [...mergedStatus.warnings, "status: /data/status.json write failed"],
+      };
 
   if (context.config.logging.tprintDecisions) {
     context.ns.print(
@@ -442,9 +327,6 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     ledger: execution.ledger,
     results: execution.results,
     events,
-    ...(stockActed && observation.stocks !== undefined ? { stockActionAt: context.now } : {}),
-    ...(stockReason === undefined ? {} : { stockReason }),
-    ...(execution.hacknet === undefined ? {} : { hacknet: execution.hacknet }),
   };
 }
 
@@ -590,6 +472,8 @@ function initialStatus(
     thresholds: baseThresholds(config),
     warnings: [...warnings],
     runState: "running",
+    savingFor: null,
+    bitnodeComplete: false,
   };
 }
 
@@ -639,12 +523,14 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
   const sleep = options.sleep ?? ((ms: number) => options.ns.sleep(ms));
   const tickDelayMs = options.tickDelayMs ?? 0;
 
-  let status = initialStatus(options.config, runId, startedAt, loadWarnings);
+  let status = mergeModuleStatus(
+    options.ns,
+    initialStatus(options.config, runId, startedAt, loadWarnings),
+    moduleSliceOptions(options.ns, options.config),
+  ).status;
   writeStatus(options.ns, status);
   const recorder = options.recorder;
   let previous: PreviousTick | undefined;
-  let lastStockActionAt: number | undefined;
-  let lastStockReason: string | undefined;
   let tick = 0;
   let peakIncomePerSec = 0;
   let snapshot = {
@@ -721,17 +607,10 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
         executor,
         tickDelayMs,
         ...(previous === undefined ? {} : { previous }),
-        ...(lastStockActionAt === undefined ? {} : { lastStockActionAt }),
-        ...(lastStockReason === undefined ? {} : { stockReason: lastStockReason }),
       });
       ledger = result.ledger;
       currentBitnode = String(result.observation.bitnode?.node ?? Number(DEFAULT_BITNODE));
       finalDecision = result.decision;
-      lastStockActionAt = result.stockActionAt ?? lastStockActionAt;
-      // A new evaluation may clear the reason (undefined) as well as replace it.
-      if (result.decision.stocks !== undefined) {
-        lastStockReason = result.decision.stocks.reason;
-      }
       status = { ...result.status, runState: "running" };
       peakIncomePerSec = Math.max(peakIncomePerSec, status.incomePerSec);
       snapshot = {
@@ -791,25 +670,33 @@ export async function runOrchestrator(options: RunOrchestratorOptions): Promise<
       emit({ type: "exception", message, at });
       const crash = watchdog.recordCrash(at);
       if (crash.action === "restart") {
-        status = {
-          ...status,
-          updatedAt: at,
-          runState: "running",
-          warnings: [...status.warnings, `watchdog: ${crash.reason}`],
-        };
+        status = mergeModuleStatus(
+          options.ns,
+          {
+            ...status,
+            updatedAt: at,
+            runState: "running",
+            warnings: [...status.warnings, `watchdog: ${crash.reason}`],
+          },
+          moduleSliceOptions(options.ns, options.config),
+        ).status;
         writeStatus(options.ns, status);
         emit({ type: "watchdogRestart", restarts: crash.restarts, at });
         await sleep(crash.delayMs);
         tick += 1;
         continue;
       }
-      status = {
-        ...status,
-        updatedAt: at,
-        runState: "failed",
-        nextGoal: "stopped",
-        warnings: [...status.warnings, `watchdog: ${crash.reason}`],
-      };
+      status = mergeModuleStatus(
+        options.ns,
+        {
+          ...status,
+          updatedAt: at,
+          runState: "failed",
+          nextGoal: "stopped",
+          warnings: [...status.warnings, `watchdog: ${crash.reason}`],
+        },
+        moduleSliceOptions(options.ns, options.config),
+      ).status;
       writeStatus(options.ns, status);
       emit({ type: "watchdogStopped", crashes: crash.recentCrashes, at });
       options.ns.tprint(
