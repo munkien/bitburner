@@ -14,7 +14,7 @@ The Build agent owns the implementation and commits.
 
 1. Read `MISTAKES.md`, the issue body and all issue comments. Confirm
    `Status: Ready` and that the completion form is a code/test/doc change.
-2. Implement against the issue's `## 受け入れ条件` and `## スコープ外` only.
+2. Implement against the issue's `## Acceptance Criteria` and `## Out of Scope` only.
    Keep unrelated fixes out; create an issue for unrelated findings.
 3. Commit in bounded, meaningful commits. Never amend or rewrite history to hide
    review fixes.

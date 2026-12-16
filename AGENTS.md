@@ -1,30 +1,32 @@
 # AGENTS.md
 
-Du arbejder på Bitburner-automationssuiten i dette repo. Svar brugeren på dansk, kort og konkret. Kode, commits og tekniske docs skrives på engelsk.
+You are working on the Bitburner automation suite in this repository. Reply to the user in Danish, concise and concrete. Code, commits, and technical documentation are written in English.
 
-## Ufravigelige regler
+## Non-negotiable rules
 
-1. **Læs altid `MISTAKES.md` ved start af hver opgave.** Når brugeren retter dig, eller du opdager en fejl undervejs, log den straks i `MISTAKES.md` i det fastlagte format — nyeste øverst. Format og eksempler står i filen.
-2. **Brug altid Paseos progress-værktøjer detaljeret — også ved små opgaver.**
-   - Start hver opgave med `progress_start` med en sigende titel, subtitle og `itemLabel`.
-   - Opret en ticket pr. reelt trin med `progress_ticket_add` med titel, estimat i minutter, status og eventuel `source`.
-   - Opdater tickets med `progress_ticket_update`, når et trin går i gang, skifter stage, bliver færdigt eller bliver blokeret. Brug `progress`/`detail`/`eta` ved længere kørsler.
-   - Opdater `progress_ticker` ved hvert nyt trin, så panelet altid viser, hvad du laver lige nu.
-   - Tilføj `progress_deliverable_add` for hver fil, rapport eller link brugeren kan gennemse.
-   - Afslut først med `progress_finish` med én præcis linje om udfaldet, når opgaven er slut, alle tickets er `done` eller `skipped`, og der ikke er åbne spørgsmål.
-   - Panelet er brugerens eneste indsigt i fremdriften. Start kørslen i den worktree/session hvor arbejdet faktisk foregår.
-3. **Læs kilden før du ændrer den.** `docs/product.md` er kravledgeren; `STATUS.md`, `docs/ROADMAP.md` og relevante specs/research-noter beskriver den aktuelle tilstand. Spørg i stedet for at gætte, når et krav eller en grænseflade er uklar.
-4. **Bevar sikkerheds- og arkitekturreglerne.** Ingen hemmeligheder i repoet; slet aldrig filer i spillet; ingen magiske thresholds uden for config (C1); følg de eksisterende mønstre med pure strategi, guarded executor, separate workers og fake NS.
-5. **Verificér før du melder færdig.** Kør de relevante gates: `npm run typecheck`, `npm run lint`, `npm test` og `npm run test:acceptance`. Når spillogikken ændres, genbyg `game-upload/` med `node tools/push.mjs`. Rapportér kun det, der faktisk er kørt og bestået.
-6. **Opdater dokumentationen sammen med ændringen.** Ændrer du adfærd, konfiguration eller kendte grænser, opdatér `STATUS.md` og relevante docs i samme arbejdsgang.
-7. **Commit i afgrænsede bid.** Undlad at committe lokale værktøjsfiler som `.codex/`, `.mcp.json`, `.vitest/` og `opencode.json`. Push kun når brugeren beder om det.
-8. **Build → Review → Test med adskilte agenter.** Hver issue eller større ændring gennemløber tre roller i rækkefølge: en Build-agent implementerer og committer, en uafhængig Review-agent læser diffen read-only, og en tredje Test-agent verificerer hver acceptance-kriterium og kører de fulde gates. Ingen agent godkender sit eget arbejde. Build retter fund i nye commits, og Review/Test gentages indtil alt er grønt. Roller, overdragelse og evidenskrav står i `docs/process.md`.
+1. **Always read `MISTAKES.md` at the start of every task.** When the user corrects you, or you discover a mistake during the work, log it in `MISTAKES.md` immediately in the established format — newest first. The format and examples are in the file.
+2. **Always use the Paseo progress tools in detail — even for small tasks.**
+   - Start every task with `progress_start` with a descriptive title, subtitle, and `itemLabel`.
+   - Create one ticket per real step with `progress_ticket_add` (title, estimate in minutes, status, and optional `source`).
+   - Update tickets with `progress_ticket_update` when a step starts, changes stage, finishes, or is blocked. Use `progress`/`detail`/`eta` for longer-running work.
+   - Update `progress_ticker` at every new step so the panel always shows what you are doing right now.
+   - Add `progress_deliverable_add` for every file, report, or link the user can review.
+   - Only finish with `progress_finish` and one precise outcome line when the task is done, every ticket is `done` or `skipped`, and no questions are open.
+   - The panel is the user's only insight into progress. Start the run in the worktree/session where the work actually happens.
+3. **Read the source before changing it.** `docs/product.md` is the requirement ledger; `STATUS.md`, `docs/ROADMAP.md`, and the relevant specs/research notes describe the current state. Ask instead of guessing when a requirement or interface is unclear.
+4. **Preserve the safety and architecture rules.** No secrets in the repository; never delete game files; no magic thresholds outside config (C1); follow the established patterns with pure strategy, guarded executors, separate workers, and fake NS.
+5. **Verify before reporting done.** Run the relevant gates: `npm run typecheck`, `npm run lint`, `npm test`, and `npm run test:acceptance`. When game logic changes, rebuild `game-upload/` with `node tools/push.mjs`. Report only what was actually run and passed.
+6. **Update documentation with the change.** When behavior, configuration, or known limits change, update `STATUS.md` and the relevant docs in the same change.
+7. **Commit in bounded chunks.** Do not commit local tool files such as `.codex/`, `.mcp.json`, `.vitest/`, and `opencode.json`. Push only when the user asks.
+8. **Build → Review → Test with separate agents.** Every issue or substantial change runs through three roles in order: a Build agent implements and commits, an independent Review agent reads the diff read-only, and a third Test agent verifies every acceptance criterion and runs the full gates. No agent approves its own work. Build fixes findings in new commits, and Review/Test are repeated until green. Roles, handoffs, and evidence requirements are in `docs/process.md`.
+9. **All documentation and Markdown files must be in English.** This includes `AGENTS.md`, `MISTAKES.md`, `STATUS.md`, `docs/`, READMEs, `game-upload/RUN.md`, GitHub issue/PR descriptions and comments, and commit bodies. Use English section headings such as `Summary`, `Background / Motivation`, `Acceptance Criteria`, `Out of Scope`, and `References`; never use Chinese/Japanese headings or text, even if a local tool or skill template shows them. Only chat replies to the user are in Danish.
 
-## Hurtig oversigt
+## Quick reference
 
-- Produktkrav: `docs/product.md`
-- Arkitektur og testregler: `docs/architecture.md`, `docs/testing.md`
-- Næste skridt: `docs/ROADMAP.md`
-- Nuværende status: `STATUS.md`
-- Byg upload til spillet: `node tools/push.mjs`
-- Fulde gates: `npm run typecheck && npm run lint && npm test && npm run test:acceptance`
+- Product requirements: `docs/product.md`
+- Architecture and testing rules: `docs/architecture.md`, `docs/testing.md`
+- Development process: `docs/process.md`
+- Next steps: `docs/ROADMAP.md`
+- Current status: `STATUS.md`
+- Build the in-game upload: `node tools/push.mjs`
+- Full gates: `npm run typecheck && npm run lint && npm test && npm run test:acceptance`

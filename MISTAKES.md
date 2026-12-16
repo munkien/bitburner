@@ -1,24 +1,30 @@
 # Mistakes
 
-Fejl jeg er blevet rettet på. Læses ved start af hver opgave. Nyeste øverst.
+Mistakes I have been corrected on. Read at the start of every task. Newest first.
 
-Format pr. post: dato · hvad gik galt · korrekt adfærd · hvor det gælder.
+Format per entry: date · what went wrong · correct behavior · where it applies.
 
-<!-- Eksempel:
-## 2026-01-01 — Gættede på timepris
-- **Fejl:** Skrev en fakturaklad med antaget timepris i stedet for at spørge.
-- **Korrekt:** Stop og stil maks. 3 korte spørgsmål når timepris mangler i kundefilen.
-- **Gælder:** Alle faktura- og tilbudsopgaver.
+<!-- Example:
+## 2026-01-01 — Guessed the hourly rate
+- **Mistake:** Wrote an invoice draft with an assumed hourly rate instead of asking.
+- **Correct:** Stop and ask at most 3 short questions when the hourly rate is missing from the customer file.
+- **Applies to:** All invoicing and quote tasks.
 -->
 
-## 2026-12-15 — Fremdriften blev først rapporteret efter brugeren spurgte
+## 2026-12-16 — Chinese/Japanese headings in documentation and GitHub issues
 
-- **Fejl:** Arbejdede igennem flere trin uden at starte en kørsel i Paseos Progress-panel, og panelet stod tomt, indtil brugeren bad om ETA og mindede om at bruge progress-værktøjerne.
-- **Korrekt:** Start altid `progress_start` ved opgavens begrundelse, opret tickets pr. trin, opdater `progress_ticker` ved hvert nyt trin, læg deliverables ind og afslut med `progress_finish`. Det gælder også små opgaver.
-- **Gælder:** Alle opgaver i repoet. Står nu i `AGENTS.md` regel 2.
+- **Mistake:** Used Japanese-language section headings from the issue-creation skill template in GitHub issues and referenced them in `docs/process.md`. The user perceives this as Chinese and requires all documentation and `.md` files to be in English.
+- **Correct:** Write all documentation, `.md` files, issue/PR descriptions, comments, and commit bodies in English. Use English headings such as `Summary`, `Background / Motivation`, `Acceptance Criteria`, `Out of Scope`, and `References`. A local skill template does not override the repository language rule. Only chat replies to the user stay in Danish.
+- **Applies to:** All documentation, Markdown files, GitHub issues/PRs/comments, and commit messages.
 
-## 2026-12-15 — Begyndte at flytte workers ud af home før scope var bekræftet
+## 2026-12-15 — Progress was only reported after the user asked
 
-- **Fejl:** Opfattede «flyt ting ud af main.ts» som om alle langtidskørende module-workers også skulle flyttes væk fra `home`, og var nået at ændre launcherne, før brugeren præciserede at workers kan blive på `home` — kun hack-batcheren skal bruge alle servere.
-- **Korrekt:** Bekræft scope og hvad der faktisk skal flyttes, før større refaktoreringer igangsættes; ryd op og gendan med det samme, når præciseringen kommer.
-- **Gælder:** Arkitektur- og refaktoreringsopgaver, især når flere moduler berøres.
+- **Mistake:** Worked through several steps without starting a run in the Paseo Progress panel, leaving it empty until the user asked for an ETA and reminded me to use the progress tools.
+- **Correct:** Always start `progress_start` at the beginning of the task, create tickets for each step, update `progress_ticker` at every new step, add deliverables, and finish with `progress_finish`. This applies to small tasks too.
+- **Applies to:** All tasks in the repository. Now in `AGENTS.md` rule 2.
+
+## 2026-12-15 — Started moving module workers off home before confirming scope
+
+- **Mistake:** Interpreted "move things out of main.ts" as also moving all long-running module workers away from `home`, and changed the launchers before the user clarified that workers may stay on `home` — only the hack batcher should use all servers.
+- **Correct:** Confirm scope and what is actually being moved before starting larger refactors; revert immediately when the clarification arrives.
+- **Applies to:** Architecture and refactoring tasks, especially when several modules are touched.
