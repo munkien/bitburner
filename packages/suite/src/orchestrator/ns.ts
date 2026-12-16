@@ -75,7 +75,6 @@ export interface ResetInfoView {
   readonly ownedAugs?: ReadonlyMap<string, number>;
 }
 
-
 /** One running script, as reported by `ns.ps`. */
 export interface ProcessInfo {
   readonly pid: number;

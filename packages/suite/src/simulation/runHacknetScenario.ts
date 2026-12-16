@@ -1,35 +1,28 @@
 /**
- * Headless Hacknet scenario driver (A4, decomposition § Interface Contracts).
+ * Headless Hacknet scenario driver (A4).
  *
- * `runHacknetScenario(options)` drives the *production* loop — `runOrchestrator`,
- * observe → decide → act → persist — over the fail-loud fake NS. The world is
- * the `sf4` BN1 fixture with its servers stripped, so the phase machine can
+ * Drives one `runHacknetCycle` per evaluation tick — the same cycle
+ * `hacknet/worker.ts` runs — over the fail-loud fake NS. The world is the
+ * `sf4` BN1 fixture with its servers stripped, so the phase machine can
  * neither root nor buy capacity: every wallet change is attributable to the
- * Hacknet module (or a hash sale feeding it). Nothing here re-implements the
- * strategy; the runner only seeds the fake, advances game time between ticks,
- * and records what the real executor did.
+ * Hacknet module (or a hash sale feeding it). `savingFor` is read from the real
+ * planner (`observe` + `decide`) on every tick, never overridden.
  *
- * Time: one orchestrator tick per `main.ts` loop delay (1 s). Between ticks the
- * fake accrues hashes from its own v3.0.1 production formula. `hashTrace` holds
- * the hash count after every spend and at every tick end (after the act), as
- * the contract defines; accrual between ticks is reported in `hashesWasted`.
- *
- * `augmentationSaving` uses the real planner path: one fixture faction is made
- * a member with enough reputation for one of its augmentations priced above
- * the scenario's money, which the config makes the only priority. Its price is
- * out of reach, so the planner reports it unaffordable and `decide` sets
- * `savingFor` (spec § 4.2: judged against the price, not the global reserve). After N ticks the augmentation is installed in the fake, the
- * planner stops reporting it, and Hacknet resumes. No decision is overridden.
+ * Time: one evaluation per tick (default 1 s). Between ticks the fake accrues
+ * hashes from its own v3.0.1 production formula. `hashTrace` holds the hash
+ * count after every spend and at every tick end.
  */
 
 import { applyPreset } from "bitburner4-config-schema";
 import type { Config, HashSpendEntry, HashUpgradeName, PresetName } from "../config/types.ts";
 import type { HacknetExecution } from "../hacknet/execute.ts";
 import type { HacknetPort, HacknetUpgradeKind } from "../hacknet/types.ts";
-import { createActionExecutor, type ActionExecutor } from "../orchestrator/act.ts";
-import { STATUS_PATH } from "../orchestrator/ledger.ts";
-import { runOrchestrator } from "../orchestrator/loop.ts";
+import { runHacknetCycle } from "../hacknet/run.ts";
+import { loadHacknetStatus, saveHacknetStatus } from "../hacknet/state.ts";
+import { decide } from "../orchestrator/decide.ts";
+import { createLedger } from "../orchestrator/ledger.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
+import { observe } from "../orchestrator/observe.ts";
 import { createFakeNs, type FakeNsHandle } from "../testing/fakeNs.ts";
 import { loadBn1Fixture, type Bn1Fixture } from "../testing/fixtures.ts";
 import { N } from "../testing/numbers.ts";
@@ -55,8 +48,8 @@ export interface HacknetScenarioOptions {
   /** The fake multiplies live costs of a kind after its first buy, forcing projection drift. */
   liveCostInflation?: number;
   /**
-   * Extension beyond the interface contract: game time per tick. Defaults to the
-   * `main.ts` loop delay (1 s); long simulations (24 h) pass a coarser step.
+   * Extension beyond the interface contract: game time per tick. Defaults to
+   * the 1 s worker evaluation interval; long simulations pass a coarser step.
    */
   tickMs?: number;
   /**
@@ -90,7 +83,7 @@ export interface HacknetScenarioResult {
   writeCalls: number;
   /** Print channel only. */
   printLogs: string[];
-  /** Parsed `/data/status.json`. */
+  /** Module status slice (as the orchestrator would merge into `/data/status.json`). */
   status: { hacknet?: { count: number; mode: string } } | undefined;
   /** Extension: hashes lost to the capacity cap while accruing between ticks. */
   hashesWasted: number;
@@ -191,13 +184,17 @@ export async function runHacknetScenario(
   // Instrument the namespace: money after every write, hashes after every spend.
   const rawHacknet = fake.ns.hacknet as unknown as HacknetPort;
   const hacknet = new Proxy(rawHacknet, {
-    get(target, prop, receiver) {
-      const member: unknown = Reflect.get(target, prop, receiver);
+    get(targetNs, prop, receiver) {
+      const member: unknown = Reflect.get(targetNs, prop, receiver);
       if (typeof prop !== "string" || typeof member !== "function") {
         return member;
       }
       return (...args: unknown[]): unknown => {
-        const value: unknown = Reflect.apply(member as (...a: unknown[]) => unknown, target, args);
+        const value: unknown = Reflect.apply(
+          member as (...a: unknown[]) => unknown,
+          targetNs,
+          args,
+        );
         if (WRITE_METHODS.has(prop)) {
           moneyTrace.push(fake.peek.money());
         } else if (prop === "spendHashes") {
@@ -208,24 +205,21 @@ export async function runHacknetScenario(
     },
   });
   const ns = new Proxy(fake.ns as unknown as NsPort, {
-    get(target, prop, receiver) {
+    get(targetNs, prop, receiver) {
       if (prop === "hacknet") {
         return hacknet;
       }
       if (prop === "print") {
         return (...args: unknown[]): void => {
           printLogs.push(args.map(String).join(" "));
-          target.print(...args);
+          targetNs.print(...args);
         };
       }
-      return Reflect.get(target, prop, receiver);
+      return Reflect.get(targetNs, prop, receiver);
     },
   });
 
-  const record = (execution: HacknetExecution | undefined): void => {
-    if (execution === undefined) {
-      return;
-    }
+  const record = (execution: HacknetExecution): void => {
     stopReason = execution.stopReason;
     for (const buy of execution.bought) {
       buys.push({
@@ -251,40 +245,29 @@ export async function runHacknetScenario(
     }
   };
 
-  const production = createActionExecutor(ns, { config });
-  const executor: ActionExecutor = {
-    async execute(decision, context) {
-      const result = await production.execute(decision, context);
-      record(result.hacknet);
-      moneyTrace.push(fake.peek.money());
-      hashTrace.push(fake.peek.hashes());
-      return result;
-    },
-  };
-
+  const ledger = createLedger(RUN_ID, N.zero);
   const tickMs = options.tickMs ?? N.hacknetScenarioTickMs;
-  await runOrchestrator({
-    ns,
-    config,
-    runId: RUN_ID,
-    now: () => fake.clock.now(),
-    maxTicks: options.ticks,
-    tickDelayMs: tickMs,
-    executor,
-    // The loop's sleep is game time passing: accrue hashes, end the saving window.
-    sleep: async (ms: number) => {
-      tick += N.one;
-      await fake.clock.advance(ms);
-      hashesWasted += fake.mutate.generateHashes(ms / N.msPerSecond);
-      if (target !== undefined && saving !== undefined && tick === saving.ticks) {
-        fake.mutate.setInstalled([target.name]);
-      }
-    },
-  });
+  for (let index = N.zero; index < options.ticks; index += N.one) {
+    tick = index;
+    const now = fake.clock.now();
+    const observation = observe(fake.ns, { now, tick: index });
+    const decision = decide(observation, config, ledger);
+    const cycle = runHacknetCycle(ns, config, now, {
+      savingFor: decision.savingFor ?? null,
+      secondsUntilNextEvaluation: tickMs / 1000,
+    });
+    saveHacknetStatus(fake.ns, cycle.status);
+    record(cycle.execution);
+    moneyTrace.push(fake.peek.money());
+    hashTrace.push(fake.peek.hashes());
+    await fake.clock.advance(tickMs);
+    hashesWasted += fake.mutate.generateHashes(tickMs / 1000);
+    if (target !== undefined && saving !== undefined && index + N.one === saving.ticks) {
+      fake.mutate.setInstalled([target.name]);
+    }
+  }
 
-  const status = fake.fs.exists(STATUS_PATH)
-    ? (JSON.parse(fake.fs.read(STATUS_PATH)) as HacknetScenarioResult["status"])
-    : undefined;
+  const status = loadHacknetStatus(fake.ns);
   return {
     buys,
     stopReason,
@@ -296,7 +279,7 @@ export async function runHacknetScenario(
     hashCalls: fake.counters.hashCalls,
     writeCalls: fake.counters.writeCalls,
     printLogs,
-    status,
+    status: status === undefined ? undefined : { hacknet: status },
     hashesWasted,
   };
 }

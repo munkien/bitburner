@@ -35,6 +35,8 @@ const ENTRYPOINTS = [
   { source: "economy/workers/hack.ts", gamePath: "economy/workers/hack.ts" },
   { source: "economy/workers/grow.ts", gamePath: "economy/workers/grow.ts" },
   { source: "economy/workers/weaken.ts", gamePath: "economy/workers/weaken.ts" },
+  { source: "stocks/worker.ts", gamePath: "stocks/worker.ts" },
+  { source: "hacknet/worker.ts", gamePath: "hacknet/worker.ts" },
   { source: "contracts/worker.ts", gamePath: "contracts/worker.ts" },
   { source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" },
   { source: "gang/worker.ts", gamePath: "gang/worker.ts" },
@@ -100,5 +102,5 @@ console.log(
     : `push: wrote ${path.relative(root, outDir)} - ${outputs.length} bundles, ${totalBytes} bytes`,
 );
 console.log(
-  "push: RAM reminder - main.ts is a small bootstrap; orchestrator/worker.ts bundles the decision stack and still needs home RAM for one thread.",
+  "push: RAM reminder - main.ts is a small bootstrap; orchestrator/worker.ts bundles the decision stack and module launchers (needs home RAM for one thread); stocks/worker.ts and hacknet/worker.ts hold their own namespace APIs.",
 );

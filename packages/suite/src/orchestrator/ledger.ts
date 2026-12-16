@@ -9,10 +9,11 @@ import type {
   LedgerMilestone,
 } from "./types.ts";
 import type { LedgerIo } from "./ns.ts";
+import { STATUS_PATH } from "./signal.ts";
 
 export const LEDGER_PATH = "/data/ledger.json";
 export const LEDGER_CORRUPT_PATH = "/data/ledger.corrupt.json";
-export const STATUS_PATH = "/data/status.json";
+export { STATUS_PATH };
 export const LEDGER_VERSION = 1;
 export const DEFAULT_BITNODE = "1";
 
