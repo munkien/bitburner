@@ -631,8 +631,9 @@ function candidateHosts(observation: Observation): readonly ServerObservation[] 
 /**
  * Launch at most one HWGW batch per call. The orchestrator's tick cadence makes
  * the sequence of batches sequential; `maxBatches` bounds how many are allowed
- * to be in flight at once. Selecting the host and re-reading its live RAM here
- * honours A15 (re-derive, never assume ownership).
+ * to be in flight at once. Every rooted server, including the target itself,
+ * contributes its free RAM as a worker host. Selecting the host and re-reading
+ * its live RAM here honours A15 (re-derive, never assume ownership).
  */
 export function launchHwgwBatch(
   ns: NsPort,
@@ -704,18 +705,15 @@ export function launchHwgwBatch(
 
   const analyzer = createBatchAnalyzer(ns);
   const warnings: string[] = [];
-  // The target is not a worker host: it is the server whose money/security
-  // the batch is changing. Every other rooted host (home, rooted network
-  // servers and purchased servers) contributes its free RAM to one batch.
+  // Every rooted host contributes its free RAM to the batch, including the
+  // current target: a rooted foreign server can run workers while its money
+  // and security are being changed, exactly like home or a purchased server.
   const hosts: {
     hostname: string;
     freeRam: number;
     ram: WorkerRam;
   }[] = [];
   for (const candidate of candidateHosts(observation)) {
-    if (candidate.hostname === request.target) {
-      continue;
-    }
     const missing = ensureWorkerFiles(ns, candidate.hostname);
     if (missing.length > 0) {
       warnings.push(`batch: ${candidate.hostname} is missing ${missing.join(", ")}`);

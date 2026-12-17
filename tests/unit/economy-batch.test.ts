@@ -88,6 +88,24 @@ function runnerFor(fake: FakeNsHandle) {
   };
 }
 
+/** Total threads launched for one leg; multi-host packing may emit several processes. */
+function threadsOnLeg(procs: readonly FakeProcess[], filename: string, delay: number): number {
+  return procs
+    .filter((proc) => proc.filename === filename && proc.args[1] === delay)
+    .reduce((sum, proc) => sum + proc.threads, 0);
+}
+
+/** Assert the launched processes carry exactly one batch's threads on every leg. */
+function expectSingleBatch(
+  procs: readonly FakeProcess[],
+  plan: NonNullable<ReturnType<typeof launchHwgwBatch>["plan"]>,
+): void {
+  expect(threadsOnLeg(procs, HACK_WORKER, plan.delays.hack)).toBe(plan.threads.hack);
+  expect(threadsOnLeg(procs, WEAKEN_WORKER, plan.delays.weaken1)).toBe(plan.threads.weaken1);
+  expect(threadsOnLeg(procs, GROW_WORKER, plan.delays.grow)).toBe(plan.threads.grow);
+  expect(threadsOnLeg(procs, WEAKEN_WORKER, plan.delays.weaken2)).toBe(plan.threads.weaken2);
+}
+
 function matureSetup() {
   const fixture = loadBn1Fixture("fresh");
   const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
@@ -209,7 +227,7 @@ describe("economy HWGW batch sizing", () => {
   });
 
   it("launches only plans inside ratioTolerance across constrained home RAM, and parks when impossible", () => {
-    for (const ram of [4, 64, 128]) {
+    for (const ram of [2, 64, 128]) {
       const fixture = loadBn1Fixture("fresh");
       fixture.home.maxRam = ram;
       const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
@@ -226,8 +244,9 @@ describe("economy HWGW batch sizing", () => {
         observation,
       );
 
-      if (ram === 4) {
-        // Four threads (hack + weaken + grow + weaken) need 7 GB; 4 GB parks.
+      if (ram === 2) {
+        // Four threads (hack + weaken + grow + weaken) need 7 GB; home 2 GB
+        // plus the 4 GB target is 6 GB, so the batch parks.
         expect(outcome.launched, `home ${ram}`).toBe(0);
         expect(fake.inspect().procs).toEqual([]);
         expect((outcome.warnings ?? []).join(" ")).toMatch(/free RAM|ratioTolerance|fit/i);
@@ -293,10 +312,15 @@ describe("economy proto-batcher launcher", () => {
     // difference proves the launcher reads config rather than a literal 0.05.
     const loose = launch(1);
     expect(loose.outcome.launched).toBe(1);
-    expect(loose.outcome.plan?.threads.hack).toBe(31);
-    expect(loose.outcome.plan?.threadRatioError).toBeCloseTo(0.6129, 4);
-    expect(loose.outcome.plan?.threadRatioError).toBeGreaterThan(DEFAULTS.batching.ratioTolerance);
-    expect(loose.outcome.plan?.totalRam).toBeLessThanOrEqual(64);
+    expect(loose.outcome.plan?.threads.hack).toBeGreaterThan(
+      strict.outcome.plan?.threads.hack ?? 0,
+    );
+    expect(loose.outcome.plan?.threadRatioError ?? 0).toBeGreaterThan(
+      DEFAULTS.batching.ratioTolerance,
+    );
+    expect(loose.outcome.plan?.threadRatioError ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(1);
+    // 64 GB home plus the rooted 4 GB target.
+    expect(loose.outcome.plan?.totalRam).toBeLessThanOrEqual(68);
   });
 
   it("honors config.batching.stealLimit instead of a hardcoded half", () => {
@@ -357,7 +381,7 @@ describe("economy proto-batcher launcher", () => {
     }
   });
 
-  it("launches HWGW workers in finish order within the home RAM budget", async () => {
+  it("launches one HWGW batch across every rooted host within RAM and finish order", async () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;
     const fake = createFakeNs({ fixture, clock: createClock(0), scriptRam: { ...WORKER_RAM } });
@@ -377,33 +401,26 @@ describe("economy proto-batcher launcher", () => {
 
     expect(outcome.launched).toBe(1);
     expect(outcome.plan?.fits).toBe(true);
-    const procs = fake.inspect().procs;
-    expect(procs.map((proc) => proc.filename)).toEqual([
-      HACK_WORKER,
-      WEAKEN_WORKER,
-      GROW_WORKER,
-      WEAKEN_WORKER,
-    ]);
     const plan = outcome.plan!;
-    expect(procs.map((proc) => proc.threads)).toEqual([
-      plan.threads.hack,
-      plan.threads.weaken1,
-      plan.threads.grow,
-      plan.threads.weaken2,
-    ]);
-    expect(procs.map((proc) => proc.args)).toEqual([
-      ["n00dles", plan.delays.hack],
-      ["n00dles", plan.delays.weaken1],
-      ["n00dles", plan.delays.grow],
-      ["n00dles", plan.delays.weaken2],
-    ]);
+    const procs = fake.inspect().procs;
+    expect(procs.every((proc) => proc.args[0] === "n00dles")).toBe(true);
+    expectSingleBatch(procs, plan);
     const usedRam = procs.reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
     expect(usedRam).toBeCloseTo(plan.totalRam, 9);
-    expect(usedRam).toBeLessThanOrEqual(64);
+    expect(usedRam).toBeLessThanOrEqual(68);
+    for (const [host, maxRam] of [
+      ["home", 64],
+      ["n00dles", 4],
+    ] as const) {
+      const hostUsed = procs
+        .filter((proc) => proc.host === host)
+        .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
+      expect(hostUsed).toBeLessThanOrEqual(maxRam);
+    }
     expect(fake.inspect().logs.join("\n")).toMatch(/safetyMarginMs=5000/);
   });
 
-  it("spreads one HWGW batch across every rooted non-target host", () => {
+  it("spreads one HWGW batch across every rooted host, including the target", () => {
     const fixture = loadBn1Fixture("fresh");
     fixture.home.maxRam = 64;
     const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
@@ -425,21 +442,21 @@ describe("economy proto-batcher launcher", () => {
     expect(outcome.launched).toBe(1);
     const procs = fake.inspect().procs;
     const hosts = new Set(procs.map((proc) => proc.host));
-    // foodnstuff (16 GB) and home (64 GB) both take part; the target itself does not.
-    expect(hosts).toEqual(new Set(["foodnstuff", "home"]));
+    // The target n00dles (4 GB), foodnstuff (16 GB) and home (64 GB) all take part.
+    expect(hosts).toEqual(new Set(["foodnstuff", "home", "n00dles"]));
     expect(procs.every((proc) => proc.args[0] === "n00dles")).toBe(true);
-    for (const proc of procs) {
-      expect(proc.host).not.toBe("n00dles");
-    }
-    const foodUsed = procs
-      .filter((proc) => proc.host === "foodnstuff")
-      .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
-    const homeUsed = procs
-      .filter((proc) => proc.host === "home")
-      .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
+    const usedOn = (host: string): number =>
+      procs
+        .filter((proc) => proc.host === host)
+        .reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
+    const targetUsed = usedOn("n00dles");
+    const foodUsed = usedOn("foodnstuff");
+    const homeUsed = usedOn("home");
+    expect(targetUsed).toBeGreaterThan(0);
+    expect(targetUsed).toBeLessThanOrEqual(4);
     expect(foodUsed).toBeLessThanOrEqual(16);
     expect(homeUsed).toBeLessThanOrEqual(64);
-    expect(foodUsed + homeUsed).toBeCloseTo(outcome.plan!.totalRam, 6);
+    expect(targetUsed + foodUsed + homeUsed).toBeCloseTo(outcome.plan!.totalRam, 6);
   });
 
   it("finishes hack before weaken1 before grow before weaken2, measured from the analyzer timings", () => {
@@ -476,15 +493,29 @@ describe("economy proto-batcher launcher", () => {
           throw new Error(`unexpected worker ${filename}`);
       }
     };
-    const finishTimes = procs.map((proc) => (proc.args[1] as number) + durationOf(proc.filename));
-    const [hackFinish, weaken1Finish, growFinish, weaken2Finish] = finishTimes;
+    const plan = outcome.plan!;
+    const legFinish = (filename: string, delay: number): number => {
+      const legProcs = procs.filter(
+        (proc) => proc.filename === filename && proc.args[1] === delay,
+      );
+      expect(legProcs.length).toBeGreaterThan(0);
+      const finishes = new Set(
+        legProcs.map((proc) => (proc.args[1] as number) + durationOf(proc.filename)),
+      );
+      expect(finishes.size).toBe(1);
+      return delay + durationOf(filename);
+    };
+    const hackFinish = legFinish(HACK_WORKER, plan.delays.hack);
+    const weaken1Finish = legFinish(WEAKEN_WORKER, plan.delays.weaken1);
+    const growFinish = legFinish(GROW_WORKER, plan.delays.grow);
+    const weaken2Finish = legFinish(WEAKEN_WORKER, plan.delays.weaken2);
     const margin = makeConfig().batching.safetyMarginMs;
     expect(hackFinish).toBeLessThan(weaken1Finish);
     expect(weaken1Finish).toBeLessThan(growFinish);
     expect(growFinish).toBeLessThan(weaken2Finish);
-    expect(weaken1Finish - hackFinish!).toBeCloseTo(margin, 6);
-    expect(growFinish - weaken1Finish!).toBeCloseTo(margin, 6);
-    expect(weaken2Finish - growFinish!).toBeCloseTo(margin, 6);
+    expect(weaken1Finish - hackFinish).toBeCloseTo(margin, 6);
+    expect(growFinish - weaken1Finish).toBeCloseTo(margin, 6);
+    expect(weaken2Finish - growFinish).toBeCloseTo(margin, 6);
   });
 
   it("finishes the grow-prep grow before its weaken by the safety margin", () => {
@@ -632,12 +663,13 @@ describe("economy proto-batcher launcher", () => {
     expect(finish.grow - finish.weaken1).toBeCloseTo(1_234, 6);
     expect(finish.weaken2 - finish.grow).toBeCloseTo(1_234, 6);
     const procs = fake.inspect().procs;
-    expect(procs.map((proc) => proc.args[1])).toEqual([
+    expect([...new Set(procs.map((proc) => proc.args[1]))]).toEqual([
       plan.delays.hack,
       plan.delays.weaken1,
       plan.delays.grow,
       plan.delays.weaken2,
     ]);
+    expectSingleBatch(procs, plan);
     expect(fake.inspect().logs.join("\n")).toContain("safetyMarginMs=1234");
   });
 
@@ -669,18 +701,19 @@ describe("economy proto-batcher launcher", () => {
     expect(first.launched).toBe(1);
     expect(second.launched).toBe(0);
     expect((second.warnings ?? []).join(" ")).toMatch(/still running/i);
-    expect(fake.inspect().procs).toHaveLength(4);
+    expectSingleBatch(fake.inspect().procs, first.plan!);
   });
 
-  it("does not launch when the only host cannot fit one batch", () => {
+  it("does not launch when the rooted hosts cannot fit one batch", () => {
     const fixture = loadBn1Fixture("fresh");
+    // Home 2 GB plus the 4 GB target is 6 GB, below the 7 GB smallest proto-batch.
+    fixture.home.maxRam = 2;
     const fake = createFakeNs({ fixture, scriptRam: { ...WORKER_RAM } });
     for (const script of [HACK_WORKER, GROW_WORKER, WEAKEN_WORKER]) {
       fake.fs.seed(script, `// ${script}`);
     }
     fake.ns.nuke("n00dles");
-    // Full and quiet, so neither the grow nor the weaken prep applies; the
-    // 4 GB hosts cannot fit even the smallest proto-batch.
+    // Full and quiet, so neither the grow nor the weaken prep applies.
     fake.mutate.setServer("n00dles", { money: 1_750_000, security: 1 });
     const observation = observe(fake.ns, { now: 0, tick: 0 });
 
@@ -762,7 +795,7 @@ describe("economy proto-batcher launcher", () => {
 
     expect(first.launched).toBe(1);
     expect(second.launched).toBe(0);
-    expect(fake.inspect().procs).toHaveLength(4);
+    expectSingleBatch(fake.inspect().procs, first.plan!);
   });
 
   it("throws loudly on an unsupported batchType instead of doing nothing", () => {
