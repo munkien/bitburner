@@ -1,8 +1,9 @@
 /**
  * BitNode profiles for all fifteen valid BitNodes (A13/K7).
  *
- * BitNodes 2-12 transcribe the v3.0.1 `BitNodeMultipliers`
- * (`BitNode/BitNode.tsx:570-923`); BN1 uses the default multiplier table.
+ * BitNodes 2-11 transcribe the v3.0.1 `BitNodeMultipliers`
+ * (`BitNode/BitNode.tsx:570-923`), BN12 uses its level-scaled case
+ * (`:924-995`), and BN1 uses the default multiplier table.
  * BitNodes 13-15 come from v3.0.1 `BitNode/BitNode.tsx` cases 13-15
  * (`:996-1121`) and use the v3.0.1 BitNode names from that same file.
  *

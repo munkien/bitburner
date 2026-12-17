@@ -8,10 +8,11 @@ from `getBitNodeMultipliers()` and select a strategy.
 - **Names:** `src/BitNode/BitNode.tsx:448-564`.
 - **BN13-15 multipliers:** `src/BitNode/BitNode.tsx:996-1121` (cases 13-15),
   verified field-by-field against v3.0.1.
-- **BN2-12 multipliers:** `src/BitNode/BitNode.tsx:570-923`; BN1 uses the
-  default table in `src/BitNode/BitNodeMultipliers.ts`. BN1-12 output is
-  pinned unchanged from the pre-BN13 baseline; the known BN11
-  `CloudServerSoftcap` deviation is tracked in issue #25.
+- **BN2-11 multipliers:** `src/BitNode/BitNode.tsx:570-923`; BN12 uses its
+  level-scaled case at `:924-995`; BN1 uses the default table in
+  `src/BitNode/BitNodeMultipliers.ts`. BN1-12 output is pinned unchanged from
+  the pre-BN13 baseline; the known BN11 `CloudServerSoftcap` deviation is
+  tracked in issue #25.
 - **BN12 Source-File levels:** the implementation clamps to levels 1-4
   (`BN12_LEVELS`), though v3.0.1 Source-File 12 has no maximum level
   (`src/BitNode/BitNode.tsx:441-443`); tracked in issue #27. Within that clamp
