@@ -304,5 +304,8 @@
       12
     ],
     "autoAdvance": true
+  },
+  "fresh": {
+    "idleDelayMs": 1000
   }
 }

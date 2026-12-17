@@ -363,6 +363,7 @@ const configArb = fc.record({
     sequence: fc.constant([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
     autoAdvance: fc.boolean(),
   }),
+  fresh: fc.record({ idleDelayMs: fc.integer({ min: 0, max: 60_000 }) }),
 });
 
 describe("config-schema property tests", () => {

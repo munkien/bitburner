@@ -45,7 +45,7 @@ Options:
   --help, -h   Show this text
 
 Then in Bitburner: Options -> Remote API -> set the same host and port.
-Run main.ts in-game to consume /data/restart.request.json.
+Run main.ts in-game; on a home that fits the full stack it spawns bootstrap/supervisor.ts, which consumes /data/restart.request.json.
 `;
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);

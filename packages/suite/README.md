@@ -4,7 +4,9 @@ In-game automation suite that plays Bitburner v3.0.1 from a fresh save toward
 BitNode-1 completion. Native `.ts` modules are bundled by `tools/push.mjs`;
 typecheck only, no emit.
 
-- `src/main.ts` — slim in-game bootstrap and restart supervisor.
+- `src/main.ts` — 4 GB spawn router selecting the supervisor or fresh worker.
+- `src/bootstrap/` — script router and long-running restart supervisor.
+- `src/fresh/` — 4 GB economy-only worker for a Source-File-4-locked fresh save.
 - `src/orchestrator/` — observe → decide → act loop, worker, ledger and status.
 - `src/economy/` — hacking batching, rooting and upgrade purchasing.
 - `src/progression/` — augmentation routing, faction work and donations.

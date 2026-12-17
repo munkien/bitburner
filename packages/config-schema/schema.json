@@ -19,7 +19,8 @@
     "gang",
     "corporation",
     "bladeburner",
-    "campaign"
+    "campaign",
+    "fresh"
   ],
   "properties": {
     "preset": {
@@ -1216,6 +1217,20 @@
         "autoAdvance": {
           "type": "boolean",
           "description": "Mark the next BitNode in-progress when one completes"
+        }
+      }
+    },
+    "fresh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "idleDelayMs"
+      ],
+      "properties": {
+        "idleDelayMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Idle sleep delay in ms for the 4 GB economy-only fresh-save worker"
         }
       }
     }

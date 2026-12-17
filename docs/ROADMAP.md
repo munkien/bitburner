@@ -13,9 +13,10 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - Bladeburner (A11): division auto-join, action ranking by estimated success chance, configured stamina/HP/chaos recovery rules, city policy with population/chaos/community thresholds, contracts, operations, black ops, team size, autolevel, skill upgrades, and fake model for HP/hospitalization, team casualties and random events.
 - Progression depth: per-BitNode augmentation routing, install threshold and configurable donation/work faction reputation policy with re-evaluated state-dependent donation refusals.
 - BitNode campaign core (A13/K7): BN1-12 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
-- Slim `main.ts` bootstrap + `orchestrator/worker.ts` decision worker (3.7 GB derived bootstrap RAM), dedicated `stocks/worker.ts` and `hacknet/worker.ts` workers, orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
+- Slim `main.ts` spawn router + `bootstrap/supervisor.ts` + `orchestrator/worker.ts` decision worker (3.85 GB derived router RAM), dedicated `stocks/worker.ts` and `hacknet/worker.ts` workers, orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
 - Config schema, presets and safety tests.
 - Repository surface: root README, MIT license and the checked v3.0.1 NS/Remote API coverage matrix (`npm run coverage`).
+- Fresh BN1 bootstrap (A1): 4 GB-compatible spawn router, economy-only `fresh/worker.ts`, locked world-daemon routing with honest manual boundary, and a real-upload 4 GB install e2e.
 
 ## Next
 

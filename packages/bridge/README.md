@@ -237,10 +237,11 @@ is not introduced by the bridge. No dependency was added to the bridge except
 
 ## Restart lifecycle
 
-The bridge can push files but cannot execute anything. From the v3 bootstrap
-split, `main.ts` handles restart requests itself: it polls
-`/data/restart.request.json`, kills the old orchestrator and module workers,
-starts a fresh `orchestrator/worker.ts`, and writes `/data/restart.ack.json`.
+The bridge can push files but cannot execute anything. `main.ts` is a 4 GB
+spawn router: when home RAM can hold the full stack it spawns
+`bootstrap/supervisor.ts`, which polls `/data/restart.request.json`, kills the
+old orchestrator and module workers, starts a fresh `orchestrator/worker.ts`,
+and writes `/data/restart.ack.json`.
 
 On first setup, upload the `game-upload/` tree and run:
 
@@ -248,11 +249,18 @@ On first setup, upload the `game-upload/` tree and run:
 run main.ts
 ```
 
-From then on a saved change is pushed, the workers are replaced, and the new
-code takes effect within a second or two. Changes to `main.ts` or its bundled
-restart helpers are the exception: the already running bootstrap keeps its old
-code, so restart it manually (`kill main.ts; run main.ts`) or run the standalone
-`supervisor.ts` path when bootstrap files change.
+From then on, on a home that holds `bootstrap/supervisor.ts` plus
+`orchestrator/worker.ts`, a saved change is pushed, the workers are replaced,
+and the new code takes effect within a second or two. On a fresh 4 GB home
+(Source-File 4 locked) the router spawns the unsupervised economy-only
+`fresh/worker.ts` instead, so nothing consumes `/data/restart.request.json`
+until the save is manually upgraded to the full stack; restart
+`run main.ts` after pushing changes on that path. Changes to `main.ts` or
+`bootstrap/supervisor.ts` are an exception even on the full path because the
+already running bootstrap keeps its old code: `main.ts` exits after spawning,
+so stop the running `bootstrap/supervisor.ts` (and orchestrator/workers) and
+run `run main.ts` again, or use the standalone `supervisor.ts` path when
+bootstrap files change.
 
 `supervisor.ts` remains available as the legacy full-main restart: it kills
 `main.ts`, re-execs it, and writes the ack.

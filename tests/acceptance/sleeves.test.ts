@@ -541,7 +541,7 @@ describe("A7: main RAM boundary (anti-scenario 7)", () => {
 
   it("main.ts is slim; orchestration worker bundles the sleeves launcher without sleeve/bladeburner/gang references, and the sleeves worker has them", async () => {
     const main = await bundle("main.ts");
-    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+    expect([...main.inputs].sort()).toEqual(["bootstrap/router.ts", "main.ts"]);
     expect(SLEEVE_REFERENCE.test(main.text)).toBe(false);
 
     const orchestrator = await bundle(path.join("orchestrator", "worker.ts"));

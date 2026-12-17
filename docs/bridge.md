@@ -11,11 +11,14 @@ restart is split:
 1. **Bridge** (`packages/bridge`) listens on `ws://127.0.0.1:12525`, pushes the
    suite tree, watches `packages/suite/src` for changes, and after a push writes
    `/data/restart.request.json` containing a hash and a run id.
-2. **Bootstrap/supervisor** (`main.ts`, with helpers in `supervisor.ts`) polls that
-   file and, when the hash changes, kills the old orchestrator and module workers
-   (including `stocks/worker.ts` and `hacknet/worker.ts`), launches a fresh `orchestrator/worker.ts`, and writes
-   `/data/restart.ack.json`. `supervisor.ts` can still be run standalone for the
-   legacy full-`main.ts` restart path.
+2. **Bootstrap/supervisor** (`bootstrap/supervisor.ts`, with helpers in
+   `supervisor.ts`) polls that file and, when the hash changes, kills the old
+   orchestrator and module workers (including `stocks/worker.ts` and
+   `hacknet/worker.ts`), launches a fresh `orchestrator/worker.ts`, and writes
+   `/data/restart.ack.json`. `main.ts` is the 4 GB spawn router that selects the
+   supervisor when the home holds the full stack; on a fresh 4 GB home it
+   spawns the unsupervised economy-only `fresh/worker.ts` instead. `supervisor.ts`
+   can still be run standalone for the legacy full-`main.ts` restart path.
 
 That is why `status.json` can say "restarted" with proof rather than a hope.
 
@@ -48,18 +51,21 @@ path the game would reject.
 
 ## Run it in-game
 
-With the bridge running, upload the `game-upload/` tree once by hand (including `main.ts`, `orchestrator/worker.ts`, `stocks/worker.ts`, `hacknet/worker.ts` and the other module workers), then:
+With the bridge running, upload the `game-upload/` tree once by hand (including `main.ts`, `bootstrap/supervisor.ts`, `fresh/worker.ts`, `orchestrator/worker.ts`, `stocks/worker.ts`, `hacknet/worker.ts` and the other module workers), then:
 
 ```sh
 run main.ts
 ```
 
-From then on `main.ts` handles bridge restart requests: edit locally, save, and
-within a second or two the new code is pushed, old workers are killed, the new
-orchestrator worker starts, and the ack is written. Changes to `main.ts` or its
-bundled `supervisor.ts` helpers are an exception because the running bootstrap
-keeps its old code; restart it manually or use the standalone `supervisor.ts`
-path for bootstrap changes.
+From then on `bootstrap/supervisor.ts` handles bridge restart requests: edit
+locally, save, and within a second or two the new code is pushed, old workers
+are killed, the new orchestrator worker starts, and the ack is written. Changes
+to `main.ts` or its bundled `bootstrap/supervisor.ts` helpers are an exception
+because the running supervisor keeps its old code; stop
+`bootstrap/supervisor.ts` (and workers) and run `run main.ts` again, or use the
+standalone `supervisor.ts` path for bootstrap changes. (`main.ts` exits after
+spawn; killing it does nothing.) The fresh 4 GB economy worker is not
+supervised; restart it manually after a fresh-save push.
 
 ## Known limits
 

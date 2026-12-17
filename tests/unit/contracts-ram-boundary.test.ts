@@ -40,7 +40,7 @@ describe("RAM boundary: main.ts never reaches ns.codingcontract", () => {
   it("the slim main.ts contains no coding-contract reference; orchestration worker bundles the launcher", async () => {
     const main = await bundle("main.ts");
     expect(main.text).not.toMatch(CONTRACT_REFERENCE);
-    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+    expect([...main.inputs].sort()).toEqual(["bootstrap/router.ts", "main.ts"]);
 
     const worker = await bundle(path.join("orchestrator", "worker.ts"));
     expect(worker.inputs).toContain(path.join("contracts", "launch.ts"));

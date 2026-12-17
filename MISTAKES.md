@@ -4,6 +4,12 @@ Mistakes I have been corrected on. Read at the start of every task. Newest first
 
 Format per entry: date · what went wrong · correct behavior · where it applies.
 
+## 2026-12-17 — Used the OpenCode worktree tool from the wrong repository checkout
+
+- **Mistake:** `worktree_create` produced a detached worktree from `/home/munkien/Documents/Bitburner2` (the other Bitburner checkout) whose `AGENTS.md` pointed at the pullboard workspace, not this repository.
+- **Correct:** Verify `git rev-parse --show-toplevel` and `git log` immediately after creating a worktree; if it belongs to another checkout, remove it without touching it and create the worktree explicitly with `git -C /home/munkien/Documents/bitburner4 worktree add` from the right repository.
+- **Applies to:** All worktree/session setup for this repository.
+
 ## 2026-12-16 — Standing auto-push permission not recorded in AGENTS.md
 
 - **Mistake:** Treated the user's "when the Test agent is happy, you may push automatically" as a chat-only instruction and did not persist it in `AGENTS.md`.

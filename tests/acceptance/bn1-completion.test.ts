@@ -19,18 +19,21 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 
 describe("BN1 headless milestone acceptance", () => {
   // Scenario 2a / criterion 4a
-  it("fresh save (no Source-File 4) progresses and parks honestly", async () => {
+  it("fresh save (no Source-File 4) runs the economy-only path to the first world-daemon state and stays honest", async () => {
     const result = await runBn1Simulation(loadBn1Fixture("fresh"), { maxTicks: 3_000 });
 
-    // The run earns: batches launched and the player advanced past the start.
+    // The run earns and enters the world-daemon decision chain instead of
+    // parking in the money phase forever.
     expect(result.batchStats.batchesLaunched).toBeGreaterThan(0);
     expect(result.status.hackingLevel).toBeGreaterThan(1);
     expect(result.purchases.length).toBeGreaterThan(0);
+    expect(result.finalPhase).toBe("worlddaemon");
+    expect(result.status.nextGoal).toMatch(/hacking 3000|w0r1d_d43m0n|scan path/i);
+    expect(result.parked).toBe(false);
 
-    // It parks with an explicit singularity-locked reason rather than guessing.
-    expect(result.parked).toBe(true);
-    expect(result.parkedReason).toMatch(/singularity locked/i);
+    // The locked path says why completion is manual instead of guessing.
     expect(result.status.warnings.join(" ")).toMatch(/Source-File 4/i);
+    expect(result.status.warnings.join(" ")).toMatch(/manual|singularity locked/i);
 
     // No fabricated completion: no event, no ledger write, no game effect.
     expect(result.events).not.toContainEqual(

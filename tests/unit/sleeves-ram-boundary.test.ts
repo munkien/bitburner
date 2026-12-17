@@ -84,7 +84,7 @@ describe("RAM boundary: main.ts never reaches ns.sleeve / ns.bladeburner / ns.ga
     for (const name of MEMBER_NAMES) {
       expect(main.text, name).not.toContain(name);
     }
-    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+    expect([...main.inputs].sort()).toEqual(["bootstrap/router.ts", "main.ts"]);
 
     const worker = await bundle(path.join("orchestrator", "worker.ts"));
     expect(worker.text).not.toMatch(NAMESPACE_REFERENCE);

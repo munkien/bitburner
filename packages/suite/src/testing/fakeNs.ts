@@ -884,8 +884,17 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     const seconds = (N.hackTimeMultiplier * skillFactor) / player.multipliers["hackingSpeed"]!;
     return seconds * N.msPerSecond;
   };
+  const hasRedPill = (): boolean => installedAugs.includes("The Red Pill");
+  // v3.0.1 helpers.getServer rejects a server with serversOnNetwork.length === 0
+  // (`Invalid host: '...'`) until The Red Pill links w0r1d_d43m0n into the network.
+  const reachable = (host: string): ServerState => {
+    if (host === "w0r1d_d43m0n" && !hasRedPill()) {
+      throw new Error(`Invalid host: '${host}'`);
+    }
+    return server(host);
+  };
   const assertHackable = (host: string): ServerState => {
-    const s = server(host);
+    const s = reachable(host);
     if (!s.hasAdminRights) {
       throw new Error(`No root access on ${host}`);
     }
@@ -947,7 +956,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     if (!hasFile(HOME, program)) {
       return false;
     }
-    server(host).openPorts.add(program);
+    reachable(host).openPorts.add(program);
     return true;
   };
 
@@ -956,7 +965,16 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
   const methods = {
     // --- topology and server queries ---
-    scan: (host: string = HOME): string[] => [...server(host).neighbors],
+    // v3.0.1 initializes w0r1d_d43m0n with no network links; only installing
+    // The Red Pill connects it to the network (Prestige.ts:175-181,
+    // ServerHelpers.ts:312-315). Hide it from scan until then.
+    scan: (host: string = HOME): string[] => {
+      const neighbors = reachable(host).neighbors;
+      if (hasRedPill()) {
+        return [...neighbors];
+      }
+      return neighbors.filter((neighbor) => neighbor !== "w0r1d_d43m0n");
+    },
     // v3.0.1 NetscriptFunctions.ls: contracts + files, sorted; the filter is
     // matched as ("/" + filename).includes(substring).
     ls: (host: string = HOME, filter: string = ""): string[] => {
@@ -969,7 +987,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       return all.filter((filename) => `/${filename}`.includes(filter));
     },
     getServer: (host: string = HOME) => {
-      const s = server(host);
+      const s = reachable(host);
       return {
         hostname: s.hostname,
         hasAdminRights: s.hasAdminRights,
@@ -987,13 +1005,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         backdoorInstalled: s.backdoorInstalled,
       };
     },
-    getServerMoneyAvailable: (host: string): number => server(host).money,
-    getServerMaxMoney: (host: string): number => server(host).maxMoney,
-    getServerSecurityLevel: (host: string): number => server(host).security,
-    getServerMinSecurityLevel: (host: string): number => server(host).minSecurity,
-    getServerRequiredHackingLevel: (host: string): number => server(host).requiredHackingLevel,
-    getServerMaxRam: (host: string): number => server(host).maxRam,
-    getServerUsedRam: (host: string): number => usedRam(host),
+    getServerMoneyAvailable: (host: string): number => reachable(host).money,
+    getServerMaxMoney: (host: string): number => reachable(host).maxMoney,
+    getServerSecurityLevel: (host: string): number => reachable(host).security,
+    getServerMinSecurityLevel: (host: string): number => reachable(host).minSecurity,
+    getServerRequiredHackingLevel: (host: string): number => reachable(host).requiredHackingLevel,
+    getServerNumPortsRequired: (host: string): number => reachable(host).numOpenPortsRequired,
+    getServerGrowth: (host: string): number => reachable(host).growth,
+    hasRootAccess: (host: string): boolean => reachable(host).hasAdminRights,
+    getServerMaxRam: (host: string): number => reachable(host).maxRam,
+    getServerUsedRam: (host: string): number => {
+      reachable(host);
+      return usedRam(host);
+    },
     getHackingLevel: (): number => player.hacking,
     getPlayer: () => ({
       money: player.money,
@@ -1022,7 +1046,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
 
     // --- rooting ---
     nuke: (host: string): boolean => {
-      const s = server(host);
+      const s = reachable(host);
       if (s.hasAdminRights) {
         return true;
       }
@@ -1449,14 +1473,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       if (!VALID_BIT_NODES.includes(nextBN)) {
         throw new Error(`Invalid BitNode: ${nextBN}.`);
       }
-      if (!installedAugs.includes("The Red Pill")) {
-        return;
-      }
-      if (player.hacking < N.worldDaemonHackingFloor) {
-        return;
-      }
+      // v3.0.1 requires hacking >= wd.requiredHackingSkill and admin rights (or
+      // all Bladeburner black ops, which this fake does not model). It does
+      // not check The Red Pill directly; the suite's completion guard does.
       const daemon = server("w0r1d_d43m0n");
-      if (!daemon.hasAdminRights) {
+      if (player.hacking < daemon.requiredHackingLevel || !daemon.hasAdminRights) {
         return;
       }
       daemon.backdoorInstalled = true;

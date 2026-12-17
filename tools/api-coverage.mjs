@@ -185,7 +185,7 @@ const TOP_LEVEL_PATTERN_REASONS = [
     pattern:
       /^ns\.(run|spawn|killall|exit|scriptRunning|scriptKill|getRunningScript|getScriptName)$/,
     reason:
-      "Workers launch and restart through exec/ps/kill in main.ts and the supervisor; other script-control helpers are not used.",
+      "Workers launch and restart through spawn in main.ts, exec/ps/kill in bootstrap/supervisor.ts and getScriptRam for the RAM router; other script-control helpers are not used.",
   },
   {
     pattern: /^ns\.(getHackingMultipliers|getTotalScriptIncome|getScriptIncome|getTotalScriptExpGain|getScriptExpGain|getMoneySources)$/,

@@ -14,8 +14,8 @@ Destroying a BitNode requires **all** of the following, in order:
 
 1. **Join Daedalus.** Requirements: 30 installed augmentations, $100b, and hacking level 2500 (or all combat stats 1500).
 2. **Get The Red Pill.** Offered by Daedalus; costs no money but requires Daedalus faction reputation.
-3. **Install The Red Pill.** Installing augmentations resets money, stats (except via Source-Files) and home RAM upgrades; **scripts, Source-Files and Intelligence persist**.
-4. **Reach hacking level 3000** ("sometimes more") and **hack `w0r1d_d43m0n`** — a server that must be found and hacked manually in the UI in the normal game.
+3. **Install The Red Pill.** Installing augmentations resets money, stats (except via Source-Files), scripts and TOR/port programs; home RAM upgrades, Source-Files and Intelligence persist (`Prestige.ts` keeps `maxRam`; only a BitNode reset restores the default home RAM). The Red Pill also links `w0r1d_d43m0n` into the network.
+4. **Reach hacking level 3000** ("sometimes more") and **hack `w0r1d_d43m0n`** — a server that must be found and hacked manually in the UI in the normal game once The Red Pill has revealed it.
 5. The BitNode is destroyed; the Source-File is granted and the run's ledger records it.
 
 ## Why this matters for milestone 1
