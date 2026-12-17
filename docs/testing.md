@@ -1,6 +1,9 @@
 # Project Testing
 
-> **Derivation note.** Greenfield repository (see `overview.md`). Commands below are the intended baseline, not verified runners. The first implementation job must make each command real and update this file with the actual invocation.
+> **Derivation note.** Early greenfield sections below were written before the
+> implementation landed; use the verified command table above and
+> [`STATUS.md`](../STATUS.md) for the current state. This file keeps the testing
+> doctrine and intentional boundaries; it does not claim unimplemented runners.
 
 ## Governing Principle
 
@@ -53,19 +56,27 @@ Some requirements are deliberately **not** proven by automated test, and that is
 - **K6 (README review)** — the feature matrix must match spec rows. Review step, though it can be partially automated by diffing the coverage table against `product.md`.
 - **K5 (CPU profile)** — a 30-minute profiled sim run. Automated but slow; scheduled, not per-commit.
 
-## Intended Commands [derived — confirm at implementation]
+## Current Commands (verified against `package.json`)
 
 ```sh
-npm install          # install (K4: one command after clone + install)
-npm test             # unit + property + integration, headless, no game
-npm run test:sim     # mock-ns simulation suite (gang/corp/sleeve)
-npm run test:e2e     # headless browser + fake game round trips
-npm run test:compat  # K1 compatibility matrix
-npm run coverage     # G3 API coverage table check
-npm start            # K4: starts bridge + UI together
+npm install --legacy-peer-deps # Node 22.22.3 (.nvmrc); pinned TS 7 peer-conflict note in README
+npm run typecheck              # tsc -b --noEmit
+npm run lint                   # eslint . (includes C1 threshold-literal rule)
+npm test                       # unit + integration + sim + prop + bridge projects, headless
+npm run test:sim               # mock-ns simulation project only
+npm run test:acceptance        # module acceptance suite
+npm run coverage               # G3/K6 NS + Remote API coverage matrix check
+npm run coverage:write         # regenerate docs/API_COVERAGE.md and README summary
+node tools/push.mjs --dry-run  # upload manifest check (omit --dry-run to write game-upload)
+npm run bridge -- --port 12525 # bridge Remote API server (add --mirror ./game-upload to push)
 ```
 
-K4 requires that `npm start` after `git clone && npm install` brings up bridge *and* UI. That path deserves its own fresh-machine e2e, since it is the first thing any user (and the reader persona) hits.
+The earlier derived commands `npm run test:e2e`, `npm run test:compat` and
+`npm start` are not implemented yet: there is no headless browser UI, K1
+compatibility matrix or one-command bridge-plus-UI launcher. K4 requires that a
+future `npm start` after `git clone && npm install` brings up bridge *and* UI;
+that path deserves its own fresh-machine e2e, since it is the first thing any
+user (and the reader persona) hits.
 
 ## Verification Gaps
 

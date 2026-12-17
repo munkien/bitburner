@@ -1081,6 +1081,13 @@ function writeCoverage(root = ROOT) {
   const researchMethods = parseResearchRemoteMethods(readFileSync(path.join(root, RESEARCH_PATH), "utf8"));
   const nsScan = scanNsUsage(root);
   const remoteScan = scanRemoteUsage(root);
+  const scanErrors = [
+    ...nsScan.unknown.map((name) => `production NS usage ${name} is not represented in docs/api-manifest.json`),
+    ...remoteScan.unknown.map((name) => `production Remote API usage ${name} is not represented in docs/api-manifest.json`),
+  ];
+  if (scanErrors.length > 0) {
+    throw new Error(scanErrors.join("\n"));
+  }
   const check = validateCoverage({
     manifest,
     usedNs: nsScan.used,
