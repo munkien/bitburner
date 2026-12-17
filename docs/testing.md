@@ -1,7 +1,7 @@
 # Project Testing
 
 > **Derivation note.** Early greenfield sections below were written before the
-> implementation landed; use the verified command table above and
+> implementation landed; use the verified command table below and
 > [`STATUS.md`](../STATUS.md) for the current state. This file keeps the testing
 > doctrine and intentional boundaries; it does not claim unimplemented runners.
 
