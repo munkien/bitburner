@@ -39,7 +39,7 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 
 | Surface / namespace | Used | Not applicable | Total |
 | --- | ---: | ---: | ---: |
-| NS top-level | 39 | 70 | 109 |
+| NS top-level | 45 | 64 | 109 |
 | ns.bladeburner | 31 | 10 | 41 |
 | ns.cloud | 3 | 6 | 9 |
 | ns.codingcontract | 5 | 3 | 8 |
@@ -58,9 +58,9 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **192** | **337** | **529** |
+| **NS API total** | **198** | **331** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **195** | **345** | **540** |
+| **All entries** | **201** | **339** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces
@@ -72,16 +72,22 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 - Campaign core: BN1-12 multiplier profiles, live BitNode multiplier reads
   when Source-File 5 is available, per-BitNode strategy selection, ledger
   progress and next-BitNode routing.
-- Operations: slim `main.ts` bootstrap, `orchestrator/worker.ts`, dedicated
-  workers for stocks, Hacknet, contracts, sleeves, gang, corporation and
-  Bladeburner, bridge repo mirror/command channel and restart handling.
+- Fresh BN1 bootstrap: 4 GB-compatible `main.ts` spawn router, the
+  economy-only `fresh/worker.ts` for a Source-File-4-locked home, and
+  `bootstrap/supervisor.ts` + `orchestrator/worker.ts` for a larger home.
+- Operations: `main.ts` router, `bootstrap/supervisor.ts`,
+  `orchestrator/worker.ts`, dedicated workers for stocks, Hacknet, contracts,
+  sleeves, gang, corporation and Bladeburner, bridge repo mirror/command
+  channel and restart handling.
 
 ### Known gaps
 
 - No live BN1 run has been recorded yet; real-game validation and operational
   hardening are tracked in issue #6.
-- Fresh BN1 without Source-File 4 parks after the economy-only bootstrap; the
-  first `w0r1d_d43m0n` step is manual (issue #13).
+- Fresh BN1 without Source-File 4 runs the 4 GB economy-only fresh worker to
+  the first world-daemon state; singularity actions and the final
+  `w0r1d_d43m0n` hack/backdoor remain manual in the game UI/terminal (issue
+  #13).
 - Corporation expansion (products, research, exports, upgrades, IPO) is not
   implemented (issue #7).
 - Campaign depth (BN13-15 profiles, per-BitNode module overrides, multi-node
@@ -134,7 +140,7 @@ and port; see [docs/bridge.md](docs/bridge.md) and
 | `npm run test:acceptance` | Module acceptance scenarios. |
 | `npm run coverage` | G3/K6 NS and Remote API coverage matrix check (G4 UI/module coverage is separate). |
 | `npm run coverage:write` | Regenerate `docs/API_COVERAGE.md` and the README summary after an intentional usage change. |
-| `node tools/push.mjs` | Build `game-upload/` (13 bundled entrypoints plus `data/config.json`). |
+| `node tools/push.mjs` | Build `game-upload/` (15 bundled entrypoints plus `data/config.json`). |
 
 The v3.0.1 manifest is pinned to the SHA-256 of
 `src/ScriptEditor/NetscriptDefinitions.d.ts`; regenerate it from a checkout of
