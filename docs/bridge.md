@@ -61,9 +61,11 @@ From then on `bootstrap/supervisor.ts` handles bridge restart requests: edit
 locally, save, and within a second or two the new code is pushed, old workers
 are killed, the new orchestrator worker starts, and the ack is written. Changes
 to `main.ts` or its bundled `bootstrap/supervisor.ts` helpers are an exception
-because the running bootstrap keeps its old code; restart it manually or use
-the standalone `supervisor.ts` path for bootstrap changes. The fresh 4 GB
-economy worker is not supervised; restart it manually after a fresh-save push.
+because the running supervisor keeps its old code; stop
+`bootstrap/supervisor.ts` (and workers) and run `run main.ts` again, or use the
+standalone `supervisor.ts` path for bootstrap changes. (`main.ts` exits after
+spawn; killing it does nothing.) The fresh 4 GB economy worker is not
+supervised; restart it manually after a fresh-save push.
 
 ## Known limits
 

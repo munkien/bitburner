@@ -257,8 +257,9 @@ and the new code takes effect within a second or two. On a fresh 4 GB home
 until the save is manually upgraded to the full stack; restart
 `run main.ts` after pushing changes on that path. Changes to `main.ts` or
 `bootstrap/supervisor.ts` are an exception even on the full path because the
-already running bootstrap keeps its old code: restart it manually
-(`kill main.ts; run main.ts`) or run the standalone `supervisor.ts` path when
+already running bootstrap keeps its old code: `main.ts` exits after spawning,
+so stop the running `bootstrap/supervisor.ts` (and orchestrator/workers) and
+run `run main.ts` again, or use the standalone `supervisor.ts` path when
 bootstrap files change.
 
 `supervisor.ts` remains available as the legacy full-main restart: it kills

@@ -84,13 +84,16 @@ manual, not a hidden script failure. The worker status says which manual step
 is next:
 
 1. **`locate`** — v3.0.1 does not put `w0r1d_d43m0n` on the network until The
-   Red Pill is installed (`Prestige.ts`, `ServerHelpers.ts`). In the game UI
-   join factions, work for reputation, buy augmentations (including The Red
-   Pill) and install them manually; the singularity API that would do this from
-   a script is locked. Installing augmentations triggers prestige, which kills
-   the fresh worker and clears TOR and port programs: **rerun `run main.ts`
-   after every install**, and make sure The Red Pill is in the final installed
-   set.
+   Red Pill is installed (`Prestige.ts`, `ServerHelpers.ts`). The Red Pill
+   itself needs a Daedalus invitation (30 installed augmentations, $100b and
+   hacking 2500), Daedalus faction reputation, and a manual install. In the
+   game UI join factions, work for reputation, buy the augmentations including
+   The Red Pill and install them manually; the singularity API that would do
+   this from a script is locked. Installing augmentations triggers prestige,
+   which kills the fresh worker and clears TOR and port programs: **rerun
+   `run main.ts` after every install**, and make sure The Red Pill is in the
+   final installed set. (See `docs/research/bn1-completion-chain.md` for the
+   full BN1 gate chain.)
 2. **`climb`** — after the final install, rerun `run main.ts` and let the
    fresh worker find `w0r1d_d43m0n` and farm toward the hacking 3000 floor.
    Buy home RAM upgrades and TOR/port programs manually in the game UI as
@@ -101,8 +104,10 @@ is next:
    program is missing, the status warning lists the missing opener names.
 4. **manual final boundary** — once the daemon is rooted at the floor, the
    worker stops the final action and writes the explicit manual instruction in
-   `/data/status.json`: connect to `w0r1d_d43m0n` and run `hack` or `backdoor`
-   in the terminal. The suite never fabricates the completion.
+   `/data/status.json`. Terminal `connect` only reaches an adjacent or
+   backdoored server, so use `scan` from home to follow a path hop by hop
+   (`scan` → `connect <next hop>` …) to `w0r1d_d43m0n`, then run `hack` or
+   `backdoor` in the terminal. The suite never fabricates the completion.
 
 Stocks and Hacknet run in their own long-running workers, launched once by the
 orchestrator when enabled and home RAM covers the script:
@@ -130,9 +135,11 @@ restart.
 If the bridge writes `/data/restart.request.json`, `bootstrap/supervisor.ts`
 kills the old workers, launches a fresh `orchestrator/worker.ts`, and writes
 `/data/restart.ack.json` from its own monitor loop. If `main.ts` itself changed,
-restart the router manually (`kill main.ts; run main.ts`). The 4 GB fresh
-economy worker has no supervisor process; restart it the same way if needed
-(`kill fresh/worker.ts; run main.ts`).
+`main.ts` has already exited after spawning the supervisor, so stop the running
+supervisor (and workers) and run the router again:
+`kill bootstrap/supervisor.ts; kill orchestrator/worker.ts; run main.ts`. The
+4 GB fresh economy worker has no supervisor process; restart it with
+`kill fresh/worker.ts; run main.ts`.
 
 ## 4. Watch it
 
@@ -143,14 +150,15 @@ economy worker has no supervisor process; restart it the same way if needed
 - `cat /data/ledger.json` — survived installs and restarts.
 - `data/config.json` `fresh.idleDelayMs` sets the idle sleep delay (ms) of the fresh 4 GB worker.
 
-Stopping it: `kill main.ts`, `kill bootstrap/supervisor.ts` and
-`kill orchestrator/worker.ts` (on the fresh 4 GB path `kill fresh/worker.ts`),
-or kill the module workers too if you want them gone; the supervisor does this
-on a bridge restart. A restart resumes from the ledger and the module state
-files.
+Stopping it: `kill bootstrap/supervisor.ts` and `kill orchestrator/worker.ts`
+(on the fresh 4 GB path `kill fresh/worker.ts`), or kill the module workers too
+if you want them gone; `main.ts` is a short-lived router and exits after
+`spawn`. The supervisor does this on a bridge restart. A restart resumes from
+the ledger and the module state files.
 
 ## 5. Know the limits
 
+- **Config fallback:** the fresh worker reads `fresh.idleDelayMs` from `/data/config.json`; if it is missing or invalid the worker prints a warning and uses the documented default 1000 ms.
 - **RAM.** `main.ts` (3.85 GB derived) and `fresh/worker.ts` (3.60 GB derived)
   both fit the conservative 4 GB fresh-home boundary and `main.ts` spawns the
   fresh worker by replacing itself, so no other script is resident at the same
