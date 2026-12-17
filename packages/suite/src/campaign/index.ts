@@ -1,5 +1,6 @@
 export {
   CAMPAIGN_SEQUENCE,
+  VALID_BITNODES,
   BITNODE_NAMES,
   bitNodeProfile,
   bitNodeProfileMultipliers,

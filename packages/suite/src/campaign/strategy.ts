@@ -7,7 +7,7 @@
  * `getResetInfo()` when the API is locked (for example a fresh BN1).
  */
 import type { BitNodeMultiplierValues, BitNodeStrategy } from "./types.ts";
-import { BN12_LEVELS, bitNodeProfile, bitNodeProfileMultipliers } from "./profiles.ts";
+import { BN12_LEVELS, VALID_BITNODES, bitNodeProfile, bitNodeProfileMultipliers } from "./profiles.ts";
 
 export type { BitNodeMultiplierValues, BitNodeStrategy };
 
@@ -39,13 +39,13 @@ function sameMultipliers(
   );
 }
 
-/** Match the multiplier table against all twelve BitNode profiles. */
+/** Match the multiplier table against all fifteen valid BitNode profiles. */
 export function matchBitNodeProfile(
   raw: BitNodeMultiplierSource,
 ): { readonly node: number; readonly level: number } | undefined {
   const actual = numericMultipliers(raw);
   for (const level of BN12_LEVELS) {
-    for (let node = 1; node <= 12; node += 1) {
+    for (const node of VALID_BITNODES) {
       const expected = bitNodeProfileMultipliers(node, level);
       if (sameMultipliers(actual, expected)) {
         return { node, level: node === 12 ? level : 1 };

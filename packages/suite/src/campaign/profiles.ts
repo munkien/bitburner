@@ -3,6 +3,8 @@
  *
  * Each profile transcribes the relevant v3.0.1 `BitNodeMultipliers`
  * (`BitNode/BitNode.tsx:570-870`) and the theme's matching suite strategy.
+ * BitNodes 13-15 come from v3.0.1 `BitNode/BitNode.tsx` cases 13-15
+ * (`:996-1121`) and use the v3.0.1 BitNode names from that same file.
  *
  * @c1-allow-thresholds — these are v3.0.1 game rules, not config tunables.
  */
@@ -225,8 +227,74 @@ const OVERRIDES: Readonly<Record<number, PartialMultipliers>> = {
     GangUniqueAugs: 0.75,
     WorldDaemonDifficulty: 1.5,
   },
+  // v3.0.1 BitNode/BitNode.tsx:996-1043 (They're lunatics).
+  13: {
+    HackingLevelMultiplier: 0.25,
+    CloudServerSoftcap: 1.6,
+    ServerMaxMoney: 0.3375,
+    ServerStartingMoney: 0.75,
+    ServerStartingSecurity: 3,
+    CrimeMoney: 0.4,
+    HacknetNodeMoney: 0.4,
+    ScriptHackMoney: 0.2,
+    CodingContractMoney: 0.4,
+    HackExpGain: 0.1,
+    FactionWorkRepGain: 0.6,
+    FourSigmaMarketDataCost: 10,
+    FourSigmaMarketDataApiCost: 10,
+    CorporationValuation: 0.001,
+    CorporationSoftcap: 0.4,
+    CorporationDivisions: 0.4,
+    BladeburnerRank: 0.45,
+    BladeburnerSkillCost: 2,
+    GangSoftcap: 0.3,
+    GangUniqueAugs: 0.1,
+    WorldDaemonDifficulty: 3,
+  },
+  // v3.0.1 BitNode/BitNode.tsx:1044-1087 (IPvGO Subnet Takeover).
+  14: {
+    HackingLevelMultiplier: 0.4,
+    ServerMaxMoney: 0.7,
+    ServerStartingMoney: 0.5,
+    ServerStartingSecurity: 1.5,
+    CrimeMoney: 0.75,
+    HacknetNodeMoney: 0.25,
+    ScriptHackMoney: 0.3,
+    AugmentationMoneyCost: 1.5,
+    FactionWorkRepGain: 0.2,
+    CorporationValuation: 0.4,
+    CorporationSoftcap: 0.9,
+    CorporationDivisions: 0.8,
+    BladeburnerRank: 0.6,
+    BladeburnerSkillCost: 2,
+    GangSoftcap: 0.7,
+    GangUniqueAugs: 0.4,
+    WorldDaemonDifficulty: 5,
+  },
+  // v3.0.1 BitNode/BitNode.tsx:1089-1121 (The Secrets of the Dark Net).
+  15: {
+    HackingLevelMultiplier: 0.6,
+    ServerMaxMoney: 0.8,
+    ServerStartingMoney: 0.5,
+    ServerStartingSecurity: 1.5,
+    AugmentationMoneyCost: 3,
+    CorporationValuation: 0.2,
+    CorporationSoftcap: 0.4,
+    CorporationDivisions: 0.4,
+    DaedalusAugsRequirement: 20,
+    BladeburnerRank: 0.2,
+    BladeburnerSkillCost: 3,
+    GangUniqueAugs: 0.3,
+    WorldDaemonDifficulty: 2,
+  },
 };
 
+/** Every BitNode valid in v3.0.1 (`BitNode/Constants.ts:1`). */
+export const VALID_BITNODES: readonly number[] = Object.freeze([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+]);
+
+/** Default campaign order (config can select any unique BitNodes 1-15). */
 export const CAMPAIGN_SEQUENCE: readonly number[] = Object.freeze([
   1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
 ]);
@@ -244,6 +312,9 @@ export const BITNODE_NAMES: Readonly<Record<number, string>> = {
   10: "Digital Carbon",
   11: "The Big Crash",
   12: "The Recursion",
+  13: "They're lunatics",
+  14: "IPvGO Subnet Takeover",
+  15: "The Secrets of the Dark Net",
 };
 
 const STRATEGY: Readonly<
@@ -273,6 +344,12 @@ const STRATEGY: Readonly<
       "bladeburner",
     ],
   },
+  // BN13-15 focuses name their v3.0.1 BitNode theme. The theme-specific
+  // Stanek's Gift, IPvGO and darknet mechanics have no suite module yet, so
+  // recommendedModules stay limited to implemented modules.
+  13: { focus: "stanek", modules: ["hacking", "contracts", "hacknet"] },
+  14: { focus: "go", modules: ["stocks", "hacking", "contracts"] },
+  15: { focus: "darknet", modules: ["hacking", "contracts", "hacknet"] },
 };
 
 const BN12_SCALE = 1.02;

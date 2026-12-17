@@ -23,7 +23,10 @@ export type CampaignFocus =
   | "bladeburner"
   | "stocks"
   | "hacknet"
-  | "sleeves";
+  | "sleeves"
+  | "stanek"
+  | "go"
+  | "darknet";
 
 export interface BitNodeMultiplierValues {
   readonly HackingLevelMultiplier: number;
