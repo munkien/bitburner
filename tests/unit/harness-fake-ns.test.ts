@@ -153,6 +153,15 @@ describe("fake NS: implemented behaviour", () => {
     expect(ns.getPurchasedServers()).toEqual([]);
   });
 
+  it("auto-suffixes an occupied cloud hostname and refuses deleting home", () => {
+    const { ns, mutate } = setup();
+    mutate.setMoney(10_000_000);
+    expect(ns.purchaseServer("pserv-0", 8)).toBe("pserv-0");
+    expect(ns.purchaseServer("pserv-0", 8)).toBe("pserv-1");
+    expect(ns.getPurchasedServers()).toContain("pserv-1");
+    expect(ns.deleteServer("home")).toBe(false);
+  });
+
   it("writes only /data/*.json, defaults to append, and rm is refused and recorded", () => {
     const { ns, inspect, fs } = setup();
     // v3.0.1: no mode means append.

@@ -1112,16 +1112,28 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       const cost = ram * N.purchasedServerCostPerGb;
       const owned = [...servers.values()].filter((s) => s.purchasedByPlayer).length;
       if (
-        servers.has(hostname) ||
         owned >= N.maxPurchasedServers ||
         !Number.isInteger(Math.log2(ram)) ||
         cost > player.money
       ) {
         return "";
       }
+      // v3.0.1 safelyCreateUniqueServer auto-suffixes an occupied hostname.
+      let resolved = hostname;
+      if (servers.has(resolved)) {
+        if (resolved.slice(-2) !== "-0") {
+          resolved = `${resolved}-0`;
+        }
+        for (let i = 0; i < 200; i += 1) {
+          resolved = resolved.replace(/-[0-9]+$/, `-${i}`);
+          if (!servers.has(resolved)) {
+            break;
+          }
+        }
+      }
       player.money -= cost;
       addServer({
-        hostname,
+        hostname: resolved,
         maxMoney: N.zero,
         money: N.zero,
         growth: N.zero,
@@ -1136,15 +1148,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         hasAdminRights: true,
         purchasedByPlayer: true,
       });
-      server(HOME).neighbors.push(hostname);
-      recordPurchase("cloud.purchaseServer", hostname, cost);
-      return hostname;
+      server(HOME).neighbors.push(resolved);
+      recordPurchase("cloud.purchaseServer", resolved, cost);
+      return resolved;
     },
     getPurchasedServers: (): string[] =>
       [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
     deleteServer: (hostname: string): boolean => {
       const s = servers.get(hostname);
-      if (!s?.purchasedByPlayer || procs.some((p) => p.host === hostname)) {
+      if (
+        hostname === HOME ||
+        !s?.purchasedByPlayer ||
+        procs.some((p) => p.host === hostname)
+      ) {
         return false;
       }
       servers.delete(hostname);

@@ -634,7 +634,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         return {
           result: result(
             action.type,
-            true,
+            !(home.plan.allowed && !home.ok) && !(cloud.plan.allowed && !cloud.ok),
             `home RAM ${home.ok ? "upgraded" : "unchanged"}; cloud server ${cloud.ok ? `bought ${cloud.plan.hostname ?? ""} ${String(cloud.plan.targetRam ?? "")}GB` : "unchanged"}`,
             warnings.length > 0 ? warnings.join("; ") : undefined,
           ),
@@ -644,14 +644,14 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       }
       case "purchaseCloudServer": {
         const cloud = purchaseNextCloudServer(ns, options.config);
-        const warning =
-          cloud.plan.allowed && !cloud.ok
-            ? `cloud server purchase failed after budget allowed ${cloud.plan.hostname ?? "next"} ${String(cloud.plan.targetRam ?? "")}GB for ${cloud.plan.cost}: ${cloud.plan.reason}`
-            : undefined;
+        const refusedByGame = cloud.plan.allowed && !cloud.ok;
+        const warning = refusedByGame
+          ? `cloud server purchase failed after budget allowed ${cloud.plan.hostname ?? "next"} ${String(cloud.plan.targetRam ?? "")}GB for ${cloud.plan.cost}: ${cloud.plan.reason}`
+          : undefined;
         return {
           result: result(
             action.type,
-            true,
+            !refusedByGame,
             cloud.ok
               ? `cloud server bought ${cloud.plan.hostname ?? ""} ${String(cloud.plan.targetRam ?? "")}GB`
               : `cloud server unchanged: ${cloud.plan.reason}`,
