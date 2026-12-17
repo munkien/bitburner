@@ -75,7 +75,9 @@ home RAM limit and the pushed script RAM costs, then replaces itself with
   `orchestrator/worker.ts`. That worker reads `/data/config.json` (falls back to
   built-in balanced defaults), creates `/data/ledger.json`, and then ticks once
   per second. The decision stack — singularity and the module launchers — lives
-  in `orchestrator/worker.ts`, not in `main.ts`.
+  in `orchestrator/worker.ts`, not in `main.ts`. A small home on another BitNode
+  or a Source-File-4-unlocked save also gets the economy-only fresh worker; its
+  status warns to use manual play or a larger home for the full orchestrator.
 
 On a fresh BN1 save without Source-File 4 the world-daemon completion is
 manual, not a hidden script failure. The worker status says which manual step
@@ -96,7 +98,7 @@ is next:
    install); the worker only uses port programs already installed on home.
 3. **`root`** — `w0r1d_d43m0n` needs all five port openers and hacking 3000.
    With the programs installed, the worker opens the ports and nukes it; if a
-   program is missing, the status warning names the missing manual purchase.
+   program is missing, the status warning lists the missing opener names.
 4. **manual final boundary** — once the daemon is rooted at the floor, the
    worker stops the final action and writes the explicit manual instruction in
    `/data/status.json`: connect to `w0r1d_d43m0n` and run `hack` or `backdoor`

@@ -42,4 +42,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-17.
 
 ## Last verified gates (2026-12-17)
 
-`typecheck 0` · `lint 0` · `1706 tests passed` · `acceptance 84/84 passed` · `coverage 540 entries (201 used / 339 not-applicable)` · `node tools/push.mjs --dry-run` 15 bundles / 675711 bytes
+`typecheck 0` · `lint 0` · `1706 tests passed` · `acceptance 84/84 passed` · `coverage 540 entries (201 used / 339 not-applicable)` · `node tools/push.mjs --dry-run` 15 bundles / 676193 bytes
