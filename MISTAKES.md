@@ -4,6 +4,18 @@ Mistakes I have been corrected on. Read at the start of every task. Newest first
 
 Format per entry: date · what went wrong · correct behavior · where it applies.
 
+## 2026-12-17 — Deferred Bladeburner even with The Blade's Simulacrum installed
+
+- **Mistake:** Made the Homicide crime defer all Bladeburner actions unconditionally.
+- **Correct:** The Blade's Simulacrum allows Bladeburner actions and regular work (including committing crimes) simultaneously; only defer Bladeburner when the player does not own it.
+- **Applies to:** Player crime and Bladeburner coordination.
+
+## 2026-12-17 — Progress ticker left on the first step while work continued
+
+- **Mistake:** Started the Paseo Progress run and T01, then kept reading and designing without moving T01 to done, starting T02 or updating the ticker. The user had to ask about progress again.
+- **Correct:** Update `progress_ticket_update` and `progress_ticker` at every step transition, before continuing the work, so the panel always reflects the current step.
+- **Applies to:** All tasks in this repository.
+
 ## 2026-12-17 — Used the OpenCode worktree tool from the wrong repository checkout
 
 - **Mistake:** `worktree_create` produced a detached worktree from `/home/munkien/Documents/Bitburner2` (the other Bitburner checkout) whose `AGENTS.md` pointed at the pullboard workspace, not this repository.

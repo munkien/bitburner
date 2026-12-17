@@ -519,6 +519,22 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           events: [],
         };
       }
+      case "commitCrime": {
+        const current = context.observation.player.currentWork;
+        if (current?.type === "CRIME" && current.crimeType === action.crime) {
+          return {
+            result: result(action.type, true, `already committing ${action.crime}`),
+            ledger: context.ledger,
+            events: [],
+          };
+        }
+        const time = ns.singularity.commitCrime(action.crime);
+        return {
+          result: result(action.type, true, `committing ${action.crime} (${time} ms)`),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
       case "donateToFaction": {
         spendState.balance = liveWallet(ns, spendState.balance);
         const liveBalance = spendState.balance;

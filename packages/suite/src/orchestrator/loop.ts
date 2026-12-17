@@ -17,6 +17,7 @@ import {
 } from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
 import { mergeModuleStatus } from "../module-status.ts";
+import { buildCrimeStatus } from "../crime/signal.ts";
 import { buildCoordination } from "../sleeves/coordination.ts";
 import type {
   SleevesLaunchResult,
@@ -270,6 +271,7 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     bitnodeComplete: isBitnodeComplete(context.ledger, String(bitnode)),
     economyTarget: currentEconomyTarget(observation, context.config)?.hostname ?? null,
     bladeburnerActive: observation.player.bladeburnerActive === true,
+    crime: buildCrimeStatus(observation, context.config),
     ...(execution.gangLaunch === undefined
       ? {}
       : { gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason } }),
@@ -385,6 +387,7 @@ const DECISION_LABELS: Readonly<
   runBatches: { decision: "batch", action: "exec" },
   joinFaction: { decision: "join", action: "join" },
   workForFaction: { decision: "work", action: "work" },
+  commitCrime: { decision: "crime", action: "commit" },
   purchaseAugmentation: { decision: "purchase", action: "buy" },
   donateToFaction: { decision: "donate", action: "donate" },
   installAugmentations: { decision: "install", action: "install" },

@@ -60,6 +60,7 @@ function available(overrides: Partial<Extract<BladeburnerObservation, { kind: "a
       action("Operations", "Investigation", 0.6),
     ],
     skills: {},
+    bladesSimulacrum: false,
     ...overrides,
   };
 }

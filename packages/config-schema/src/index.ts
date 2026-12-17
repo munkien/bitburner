@@ -16,6 +16,7 @@ export type {
   CloudServersCap,
   Config,
   Contracts,
+  Crime,
   Corporation,
   CorpCityName,
   CorpIndustryName,

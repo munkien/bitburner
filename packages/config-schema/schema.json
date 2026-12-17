@@ -15,6 +15,7 @@
     "stocks",
     "hacknet",
     "contracts",
+    "crime",
     "sleeves",
     "gang",
     "corporation",
@@ -667,6 +668,31 @@
           "type": "integer",
           "minimum": 1,
           "description": "Skip a contract whose remaining tries fall below this floor"
+        }
+      }
+    },
+    "crime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "targetKills",
+        "signalMaxAgeMs"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Commit Homicide until the player kill target is reached after every reset"
+        },
+        "targetKills": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Player kill count target; Homicide is committed while below it"
+        },
+        "signalMaxAgeMs": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Maximum age of the status crime signal before Bladeburner ignores it"
         }
       }
     },

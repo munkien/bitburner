@@ -1,5 +1,6 @@
 /** One Bladeburner evaluation: observe, decide, execute, persist status. Never throws. */
 import type { Config } from "../config/types.ts";
+import { HOMICIDE_CRIME, readCrimeSignal } from "../crime/signal.ts";
 import { executeBladeburner } from "./execute.ts";
 import { bladeburnerErrorText, observeBladeburner } from "./observe.ts";
 import { bladeburnerDecisionLine, decideBladeburner } from "./strategy.ts";
@@ -67,7 +68,16 @@ export function runBladeburnerOnce(
       persist(status);
       return { status, observation: obs, decision: null, execution: null };
     }
-    const decision = decideBladeburner(obs, cfg);
+    const crime = readCrimeSignal(ns, now, config.crime.signalMaxAgeMs);
+    const deferForCrime =
+      obs.kind === "available" && crime.required && !obs.bladesSimulacrum
+        ? `crime: ${HOMICIDE_CRIME} in progress (kills ${crime.signal?.kills ?? 0}/${crime.signal?.targetKills ?? config.crime.targetKills}); deferring Bladeburner actions`
+        : undefined;
+    const decision = decideBladeburner(
+      obs,
+      cfg,
+      deferForCrime === undefined ? {} : { deferForCrime },
+    );
     const execution = executeBladeburner(decision, ns, { log });
     const chosen = decision.actions.find((a) => a.type === "startAction");
     const chosenAction: BladeburnerCurrentAction | null =

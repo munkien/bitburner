@@ -413,7 +413,8 @@ describe("fake NS: a fresh BN1 has no Source-File 4", () => {
     const sf4 = loadBn1Fixture("sf4");
     expect(fresh.sourceFile4).toBe(false);
     expect(sf4.sourceFile4).toBe(true);
-    expect(sf4.player).toEqual(fresh.player);
+    // The sf4 profile represents a mature run that already met the Homicide target.
+    expect(sf4.player).toEqual({ ...fresh.player, numPeopleKilled: 30 });
     expect(sf4.servers).toEqual(fresh.servers);
   });
 });

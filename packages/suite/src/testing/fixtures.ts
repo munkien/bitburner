@@ -61,6 +61,8 @@ export interface FixtureServer {
 export interface FixturePlayer {
   hacking: number;
   money: number;
+  /** v3.0.1 `getPlayer().numPeopleKilled`; optional for legacy fixtures (defaults to 0). */
+  numPeopleKilled?: number;
   /**
    * v3.0.1 `getPlayer()` has no programs field; owned port openers are files on
    * home and are queried with `fileExists`.
@@ -216,6 +218,7 @@ export interface FixtureSleeveWorld {
 interface KindOverlay {
   money?: number;
   sourceFile4?: boolean;
+  numPeopleKilled?: number;
   watchdog?: Partial<Config["watchdog"]>;
 }
 
@@ -242,6 +245,9 @@ export function loadBn1Fixture(kind: FixtureKind): Bn1Fixture {
   const player: FixturePlayer = base.player;
   if (overlay.money !== undefined) {
     player.money = overlay.money;
+  }
+  if (overlay.numPeopleKilled !== undefined) {
+    player.numPeopleKilled = overlay.numPeopleKilled;
   }
   return {
     kind,

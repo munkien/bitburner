@@ -151,6 +151,11 @@ export const DEFAULTS: Config = {
     scanIntervalMs: 60_000,
     minTriesRemaining: 1,
   },
+  crime: {
+    enabled: true,
+    targetKills: 30,
+    signalMaxAgeMs: 60_000,
+  },
   sleeves: {
     enabled: true,
     evalIntervalSec: 60,

@@ -1,4 +1,5 @@
 import type { Config } from "../config/types.ts";
+import { HOMICIDE_CRIME } from "../crime/signal.ts";
 import { planRooting, portBudget } from "../economy/rooting.ts";
 import { isTargetEligible, securityExcess } from "../economy/scoring.ts";
 import { capReached, evaluateNextAugmentation } from "../progression/augmentations.ts";
@@ -624,11 +625,60 @@ function worldDaemonDecision(view: View): Decision {
 }
 
 /**
+ * Keep the player on Homicide while the post-reset kill target is unmet.
+ *
+ * The crime action is appended to the normal economic/module actions so
+ * batching, rooting and capacity upgrades continue; any `workForFaction`
+ * action is removed because it would cancel the crime. Install and final
+ * BitNode-destruction ticks are left alone: prestige resets kills to zero and
+ * the next tick re-enters this branch.
+ */
+function applyHomicideRequirement(
+  observation: Observation,
+  config: Config,
+  decision: Decision,
+): Decision {
+  if (!observation.singularityAvailable || !config.crime.enabled) {
+    return decision;
+  }
+  const kills = observation.player.numPeopleKilled;
+  if (typeof kills !== "number" || !Number.isFinite(kills) || kills >= config.crime.targetKills) {
+    return decision;
+  }
+  if (
+    decision.actions.some(
+      (action) => action.type === "installAugmentations" || action.type === "hackWorldDaemon",
+    )
+  ) {
+    return decision;
+  }
+  const target = config.crime.targetKills;
+  const remaining = target - kills;
+  const crimeReason = `commit ${HOMICIDE_CRIME} until ${target} kills (current ${kills}, ${remaining} remaining): crime.targetKills=${target}`;
+  const kept = decision.actions.filter((action) => action.type !== "workForFaction");
+  const actions: Action[] = [
+    ...kept,
+    { type: "commitCrime", crime: HOMICIDE_CRIME, reason: crimeReason },
+  ];
+  const nextGoal = `commit ${remaining} more ${HOMICIDE_CRIME} crime(s) to reach ${target} kills`;
+  return Object.freeze({
+    ...decision,
+    actions: Object.freeze(actions),
+    nextGoal,
+    reason: `${decision.reason}; ${crimeReason}`,
+  });
+}
+
+/**
  * Pure phase decision. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
 function decidePhase(observation: Observation, config: Config, ledger: Ledger): Decision {
-  const phase = routePhase(observation, config, ledger);
+  const base = routePhase(observation, config, ledger);
+  const bitnode = currentBitnodeNode(observation);
+  const phase = isBitnodeComplete(ledger, String(bitnode))
+    ? base
+    : applyHomicideRequirement(observation, config, base);
   // `savingFor` is computed here only (spec § 14.1): the route attaches the
   // plan's unaffordable/Red Pill target, and any purchase action this tick wins.
   const savingFor = purchasedThisTick(phase) ?? phase.savingFor ?? null;

@@ -18,6 +18,7 @@
   "player": {
     "hacking": 1,
     "money": 1000,
+    "numPeopleKilled": 0,
     "multipliers": {
       "hacking": 1,
       "hackingMoney": 1,
@@ -783,7 +784,8 @@
   "kinds": {
     "fresh": {},
     "sf4": {
-      "sourceFile4": true
+      "sourceFile4": true,
+      "numPeopleKilled": 30
     },
     "fuzzedBalance": {
       "money": 7654321

@@ -6,6 +6,7 @@
  * and executed by `act.ts`. Nothing in this module touches the game.
  */
 
+import type { CrimeStatusRecord } from "../crime/signal.ts";
 import type { HacknetStatusRecord } from "../hacknet/types.ts";
 export type { HacknetStatusRecord };
 import type { SleevesStatusRecord } from "../sleeves/launch.ts";
@@ -67,11 +68,14 @@ export interface AugmentationObservation {
 export interface PlayerObservation {
   readonly money: number;
   readonly hackingLevel: number;
+  /** Player kills this prestige (`getPlayer().numPeopleKilled`); optional in legacy fixtures. */
+  readonly numPeopleKilled?: number;
   /** Current work; `undefined` in legacy test fixtures means unknown, not "idle". */
   readonly currentWork?: {
     readonly type: string;
     readonly factionName?: string;
     readonly factionWorkType?: string;
+    readonly crimeType?: string;
   } | null;
   /**
    * Port-opening programs actually present on home, in canonical order.
@@ -260,6 +264,8 @@ export interface Status {
   readonly corporation?: CorporationStatusRecord;
   /** The Bladeburner worker launcher's state and reason. */
   readonly bladeburner?: BladeburnerStatusRecord;
+  /** Main → Bladeburner worker homicide progress and deferral signal. */
+  readonly crime?: CrimeStatusRecord;
   /** Active BitNode profile and selected strategy (A13). */
   readonly bitnode?: BitNodeObservation;
 }
@@ -283,6 +289,11 @@ export type Action =
       readonly type: "workForFaction";
       readonly faction: string;
       readonly workType: WorkType;
+      readonly reason: string;
+    }
+  | {
+      readonly type: "commitCrime";
+      readonly crime: string;
       readonly reason: string;
     }
   | {

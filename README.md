@@ -53,22 +53,23 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.hacknet | 18 | 3 | 21 |
 | ns.heart | 0 | 1 | 1 |
 | ns.infiltration | 0 | 2 | 2 |
-| ns.singularity | 19 | 45 | 64 |
+| ns.singularity | 20 | 44 | 64 |
 | ns.sleeve | 16 | 6 | 22 |
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **198** | **331** | **529** |
+| **NS API total** | **199** | **330** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **201** | **339** | **540** |
+| **All entries** | **202** | **338** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces
 
 - Headless-tested automation modules: hacking economy, progression and
-  augmentation installation, faction reputation/donations, BN1 completion
-  chain, Hacknet, coding contracts (all 30 solvers), stock market, sleeves
-  (including BN10 Covenant), gang, corporation core and Bladeburner depth.
+  augmentation installation, faction reputation/donations, post-reset Homicide
+  kill objective (`crime.targetKills`), BN1 completion chain, Hacknet, coding
+  contracts (all 30 solvers), stock market, sleeves (including BN10 Covenant),
+  gang, corporation core and Bladeburner depth.
 - Campaign core: BN1-15 multiplier profiles (see
   [docs/campaign.md](docs/campaign.md) for the profile table), live BitNode
   multiplier reads when Source-File 5 is available, per-BitNode strategy

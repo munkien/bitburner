@@ -134,6 +134,8 @@ export interface BladeburnerObservationAvailable {
   readonly nextBlackOp: { readonly name: string; readonly rank: number } | null;
   readonly actions: readonly BladeburnerActionObservation[];
   readonly skills: Readonly<Record<string, BladeburnerSkillObservation>>;
+  /** True when The Blade's Simulacrum removes Bladeburner/regular-work exclusivity. */
+  readonly bladesSimulacrum: boolean;
 }
 
 export type BladeburnerObservation =

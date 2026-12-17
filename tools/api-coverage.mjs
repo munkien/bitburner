@@ -248,11 +248,11 @@ const SPECIFIC_NS_REASONS = {
   "ns.singularity.createProgram":
     "Not used: programs are purchased on the darkweb via purchaseProgram rather than created.",
   "ns.singularity.commitCrime":
-    "Not used: the suite does not automate player crimes (sleeves follow configured sleeve tasks).",
+    "Used by the player Homicide objective: commits Homicide until crime.targetKills is reached.",
   "ns.singularity.getCrimeChance":
-    "Not used: the suite does not automate player crimes.",
+    "Not used: Homicide is the fixed objective; success chance is not needed for the kill-count target.",
   "ns.singularity.getCrimeStats":
-    "Not used: the suite does not automate player crimes.",
+    "Not used: Homicide is the fixed objective; crime stats are not needed for the kill-count target.",
   "ns.singularity.universityCourse":
     "Not used: player schooling is not automated by the suite.",
   "ns.singularity.gymWorkout":

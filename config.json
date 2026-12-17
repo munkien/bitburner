@@ -163,6 +163,11 @@
     "scanIntervalMs": 60000,
     "minTriesRemaining": 1
   },
+  "crime": {
+    "enabled": true,
+    "targetKills": 30,
+    "signalMaxAgeMs": 60000
+  },
   "sleeves": {
     "enabled": true,
     "evalIntervalSec": 60,

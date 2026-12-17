@@ -497,6 +497,14 @@ export interface Bladeburner {
   readonly hpSafetyPercent: number;
 }
 
+export interface Crime {
+  readonly enabled: boolean;
+  /** Player kill count target; Homicide is committed until this many kills. */
+  readonly targetKills: number;
+  /** Maximum age of the orchestrator's status crime signal before Bladeburner ignores it. */
+  readonly signalMaxAgeMs: number;
+}
+
 export interface Campaign {
   /** Ordered BitNode sequence; default is BitNodes 1-12. */
   readonly sequence: readonly number[];
@@ -521,6 +529,7 @@ export interface Config {
   readonly stocks: Stocks;
   readonly hacknet: Hacknet;
   readonly contracts: Contracts;
+  readonly crime: Crime;
   readonly sleeves: Sleeves;
   readonly gang: Gang;
   readonly corporation: Corporation;

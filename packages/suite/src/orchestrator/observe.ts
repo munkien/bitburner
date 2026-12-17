@@ -292,6 +292,10 @@ export function observe(ns: NsPort, options: ObserveOptions = {}): Observation {
     player: {
       money: player.money,
       hackingLevel: ns.getHackingLevel(),
+      ...(typeof player.numPeopleKilled === "number" &&
+      Number.isFinite(player.numPeopleKilled)
+        ? { numPeopleKilled: player.numPeopleKilled }
+        : {}),
       portOpeners: observePortOpeners(ns),
       currentWork,
       ...(typeof factionRepMultiplier === "number" && Number.isFinite(factionRepMultiplier)

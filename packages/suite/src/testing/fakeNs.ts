@@ -13,6 +13,7 @@ import {
 } from "../hacknet/types.ts";
 import { CONTRACT_TYPE_NAMES } from "../contracts/types.ts";
 import { createSleeveWorld, type SleeveCounters } from "./sleeveWorld.ts";
+import { GAME_CONSTANTS as SLEEVE_GAME_CONSTANTS } from "../sleeves/types.ts";
 import { createGangWorld } from "./gangWorld.ts";
 import { createCorporationWorld } from "./corporationWorld.ts";
 import { createBladeburnerWorld } from "./bladeburnerWorld.ts";
@@ -240,6 +241,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const player = {
     money: startMoney,
     hacking: startHacking,
+    numPeopleKilled: fixture.player.numPeopleKilled ?? N.zero,
     expHacking: calculateExp(startHacking, fixture.player.multipliers["hacking"] ?? N.one),
     multipliers: { ...fixture.player.multipliers },
   };
@@ -324,6 +326,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     fixture.factions.map((f) => [f.name, { ...f, member: false }]),
   );
   let working: WorkingState | undefined;
+  let crimeWork: { crimeType: string; startedAt: number } | undefined;
   let torOwned = false;
   let bitNodeFinished = false;
   const purchases: PurchaseRecord[] = [];
@@ -930,6 +933,45 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     working = undefined;
   };
 
+  const crimeConstant = (
+    name: string,
+  ): { readonly name: string; readonly timeMs: number; readonly kills: number } => {
+    const crime = (
+      SLEEVE_GAME_CONSTANTS.crimes as readonly {
+        readonly name: string;
+        readonly timeMs: number;
+        readonly kills: number;
+      }[]
+    ).find((candidate) => candidate.name === name);
+    if (crime === undefined) {
+      throw new Error(`Invalid crime: '${name}'`);
+    }
+    return crime;
+  };
+
+  /**
+   * Credit completed player crime attempts up to the clock's current time.
+   * The fake treats every attempt as successful; only the duration and kill
+   * count from the shared crime table matter for the Homicide objective.
+   */
+  const settleCrime = (): void => {
+    if (crimeWork === undefined) {
+      return;
+    }
+    const crime = crimeConstant(crimeWork.crimeType);
+    const completions = Math.floor((clock.now() - crimeWork.startedAt) / crime.timeMs);
+    if (completions <= 0) {
+      return;
+    }
+    player.numPeopleKilled += crime.kills * completions;
+    crimeWork.startedAt += completions * crime.timeMs;
+  };
+
+  const stopCrime = (): void => {
+    settleCrime();
+    crimeWork = undefined;
+  };
+
   const launch = (
     script: string,
     host: string,
@@ -1019,16 +1061,20 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       return usedRam(host);
     },
     getHackingLevel: (): number => player.hacking,
-    getPlayer: () => ({
-      money: player.money,
-      skills: { hacking: player.hacking },
-      hacking: player.hacking,
-      exp: { hacking: player.expHacking },
-      mults: { ...player.multipliers },
-      factions: sleeveWorld.memberFactions(),
-      karma: sleeveWorld.karma(),
-      hp: bladeburnerWorld.getHp(),
-    }),
+    getPlayer: () => {
+      settleCrime();
+      return {
+        money: player.money,
+        skills: { hacking: player.hacking },
+        hacking: player.hacking,
+        numPeopleKilled: player.numPeopleKilled,
+        exp: { hacking: player.expHacking },
+        mults: { ...player.multipliers },
+        factions: sleeveWorld.memberFactions(),
+        karma: sleeveWorld.karma(),
+        hp: bladeburnerWorld.getHp(),
+      };
+    },
     /** v3.0.1 `ns.getResetInfo()` (1 GB): BitNode, reset timestamps and active SF levels. */
     getResetInfo: () => resetInfo(),
     /** v3.0.1 `ns.getFavorToDonate()`: favor required to unlock faction donations. */
@@ -1352,6 +1398,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getCurrentWork: () => {
       assertSingularityAccess("getCurrentWork");
+      settleCrime();
+      if (crimeWork !== undefined) {
+        return {
+          type: "CRIME",
+          crimeType: crimeWork.crimeType,
+        };
+      }
       if (working === undefined) {
         return null;
       }
@@ -1361,12 +1414,21 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         factionName: working.faction,
       };
     },
+    commitCrime: (crimeType: string, _focus?: boolean): number => {
+      assertSingularityAccess("commitCrime");
+      const crime = crimeConstant(crimeType);
+      settleCrime();
+      stopWork();
+      crimeWork = { crimeType: crime.name, startedAt: clock.now() };
+      return crime.timeMs;
+    },
     workForFaction: (name: string, type: string): boolean => {
       assertSingularityAccess("workForFaction");
       const f = faction(name);
       if (!f.member) {
         return false;
       }
+      stopCrime();
       stopWork();
       working = { faction: name, type, settledAt: clock.now() };
       return true;
@@ -1411,6 +1473,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       assertSingularityAccess("installAugmentations");
       settleWork();
       working = undefined;
+      settleCrime();
+      crimeWork = undefined;
       const installed = purchasedAugs.splice(N.zero);
       installedAugs.push(...installed);
       // v3.0.1 `reapplyAllAugmentations`: installed multipliers are permanent
@@ -1426,6 +1490,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
           (player.multipliers["hackingExp"] ?? N.one) * (aug.hackingExp ?? N.one);
       }
       player.money = startMoney;
+      player.numPeopleKilled = N.zero;
       player.expHacking = calculateExp(startHacking, player.multipliers["hacking"] ?? N.one);
       player.hacking = calculateSkill(player.expHacking, player.multipliers["hacking"] ?? N.one);
       procs.splice(N.zero);
@@ -1768,6 +1833,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       player.money = amount;
       refreshInvites();
     },
+    /** Set the player's prestige kill counter (test setup for the Homicide objective). */
+    setPeopleKilled: (kills: number): void => {
+      player.numPeopleKilled = kills;
+    },
     giveProgram: (program: string): void => {
       fs.seed(program, `// ${program}`);
     },
@@ -1896,11 +1965,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     hashes: (): number => hashes,
   };
 
-  const inspect = () => (
-    settleWork(),
-    {
+  const inspect = () => {
+    settleWork();
+    settleCrime();
+    return {
       money: player.money,
       hacking: player.hacking,
+      numPeopleKilled: player.numPeopleKilled,
       expHacking: player.expHacking,
       bitNodeFinished,
       procs: procs.map((p) => ({ ...p, args: [...p.args] })),
@@ -1946,8 +2017,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       gang: gangWorld.inspect(),
       corporation: corporationWorld.inspect(),
       bladeburner: bladeburnerWorld.inspect(),
-    }
-  );
+    };
+  };
 
   const cloud = {
     getServerNames: (): string[] => methods.getPurchasedServers() as string[],

@@ -281,5 +281,6 @@ export function observeBladeburner(
     nextBlackOp: nextBlackOp.value,
     actions,
     skills,
+    bladesSimulacrum: reset.value.ownedAugs?.has("The Blade's Simulacrum") === true,
   };
 }

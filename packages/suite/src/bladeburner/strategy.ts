@@ -147,9 +147,19 @@ export function chooseBladeburnerCity(
   return { city: target, reason: `city switch ${obs.city}->${target.name}: ${currentReason}` };
 }
 
+export interface BladeburnerDecisionOptions {
+  /**
+   * When set, the player must stay on the Homicide crime: starting any
+   * Bladeburner action would cancel regular work without The Blade's
+   * Simulacrum, so all Bladeburner actions are deferred.
+   */
+  readonly deferForCrime?: string;
+}
+
 export function decideBladeburner(
   obs: BladeburnerObservation,
   config: Config["bladeburner"],
+  options: BladeburnerDecisionOptions = {},
 ): BladeburnerDecision {
   if (obs.kind === "failed") {
     return { actions: [], reason: obs.reason, nextGoal: "wait for Bladeburner state" };
@@ -173,6 +183,13 @@ export function decideBladeburner(
       actions: [{ type: "joinDivision", reason: "autoJoin enabled; joining Bladeburner division" }],
       reason: "not in Bladeburner division; joining",
       nextGoal: "join Bladeburner division",
+    };
+  }
+  if (options.deferForCrime !== undefined) {
+    return {
+      actions: [],
+      reason: options.deferForCrime,
+      nextGoal: "finish Homicide crime before Bladeburner",
     };
   }
 

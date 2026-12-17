@@ -15,6 +15,8 @@ import type { ContractPort } from "../contracts/types.ts";
 
 export interface PlayerInfo {
   readonly money: number;
+  /** v3.0.1 `getPlayer().numPeopleKilled`; resets on every prestige. */
+  readonly numPeopleKilled?: number;
   readonly skills: { readonly hacking: number };
   /**
    * v3.0.1 `getPlayer().mults`: the player's current multipliers. Hacknet reads
@@ -88,6 +90,7 @@ export interface CurrentWorkView {
   readonly type: string;
   readonly factionName?: string;
   readonly factionWorkType?: string;
+  readonly crimeType?: string;
 }
 
 /** The v3.0.1 Singularity API subset (requires Source-File 4 in the real game). */
@@ -125,6 +128,8 @@ export interface SingularityPort {
   /** Join an invited faction. v3.0.1 requires membership before work or purchase. */
   joinFaction(name: string): boolean;
   workForFaction(name: string, type: string): boolean;
+  /** Commit a crime; cancels any current regular work. Returns its attempt time in ms. */
+  commitCrime(crime: string, focus?: boolean): number;
   purchaseAugmentation(faction: string, name: string): boolean;
   /** Current player work. Calling workForFaction again restarts progress, so the executor compares this first. */
   getCurrentWork(): CurrentWorkView | null;

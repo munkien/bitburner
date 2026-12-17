@@ -84,6 +84,12 @@ const contractsArb = fc.record({
   minTriesRemaining: fc.integer({ min: 1, max: 10 }),
 });
 
+const crimeArb = fc.record({
+  enabled: fc.boolean(),
+  targetKills: fc.integer({ min: 0, max: 100 }),
+  signalMaxAgeMs: finiteDouble(0, 600_000),
+});
+
 const GYMS = [
   "Crush Fitness Gym",
   "Snap Fitness Gym",
@@ -355,6 +361,7 @@ const configArb = fc.record({
   stocks: stocksArb,
   hacknet: hacknetArb,
   contracts: contractsArb,
+  crime: crimeArb,
   sleeves: sleevesArb,
   gang: gangArb,
   corporation: corporationArb,
