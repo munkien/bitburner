@@ -155,6 +155,24 @@ describe("economy purchasing", () => {
     expect(fake.ns.getPurchasedServers()).toEqual(["pserv-0"]);
   });
 
+  it("buys into a free pserv hostname after a cloud server is deleted", () => {
+    const fixture = loadBn1Fixture("sf4");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(10_000_000);
+    const config = configWith({ reserve: 0, cloudCap: 2 });
+
+    expect(purchaseNextCloudServer(fake.ns, config).ok).toBe(true);
+    expect(purchaseNextCloudServer(fake.ns, config).ok).toBe(true);
+    expect(fake.ns.getPurchasedServers()).toEqual(["pserv-0", "pserv-1"]);
+    expect(fake.ns.cloud.deleteServer("pserv-0")).toBe(true);
+
+    const third = purchaseNextCloudServer(fake.ns, config);
+    expect(third.ok).toBe(true);
+    expect(third.plan.hostname).toBe("pserv-0");
+    expect(fake.ns.getPurchasedServers()).toContain("pserv-0");
+    expect(fake.ns.getServerMaxRam("pserv-0")).toBe(16);
+  });
+
   it("refuses a cloud server that would breach the reserve", () => {
     const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });

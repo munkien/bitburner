@@ -94,6 +94,7 @@ describe("Bladeburner exclusivity and The Blade's Simulacrum", () => {
     const decision = decide(observation, config, createLedger("run", 0));
     expect(decision.actions).toEqual([
       expect.objectContaining({ type: "workForFaction", faction: "CyberSec" }),
+      expect.objectContaining({ type: "purchaseCloudServer" }),
     ]);
   });
 });

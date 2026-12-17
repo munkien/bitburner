@@ -624,11 +624,47 @@ function worldDaemonDecision(view: View): Decision {
 }
 
 /**
+ * Append cloud-server upkeep to a decision so purchases are evaluated in every
+ * phase, not only when farming. The cloud-server cap is the limit on the number
+ * of servers, so a rep or augmentation phase must not stop buying while the
+ * count is below that cap and the budget allows it. Money-phase decisions
+ * already carry `upgradeCapacity` (home RAM plus cloud). Reset ticks (install,
+ * world-daemon destruction) and idle/parked decisions are left alone.
+ */
+function withCloudPurchase(decision: Decision): Decision {
+  if (
+    decision.actions.some(
+      (action) => action.type === "upgradeCapacity" || action.type === "purchaseCloudServer",
+    )
+  ) {
+    return decision;
+  }
+  if (
+    decision.actions.some(
+      (action) => action.type === "installAugmentations" || action.type === "hackWorldDaemon",
+    )
+  ) {
+    return decision;
+  }
+  if (decision.parked || decision.actions.length === 0) {
+    return decision;
+  }
+  if (decision.actions.every((action) => action.type === "idle")) {
+    return decision;
+  }
+  const cloudAction: Action = { type: "purchaseCloudServer", reason: capacityReason };
+  return Object.freeze({
+    ...decision,
+    actions: Object.freeze([...decision.actions, cloudAction]),
+  });
+}
+
+/**
  * Pure phase decision. Same observation, config and ledger always produce the
  * same decision. This function has no access to `NS` and must not import it.
  */
 function decidePhase(observation: Observation, config: Config, ledger: Ledger): Decision {
-  const phase = routePhase(observation, config, ledger);
+  const phase = withCloudPurchase(routePhase(observation, config, ledger));
   // `savingFor` is computed here only (spec § 14.1): the route attaches the
   // plan's unaffordable/Red Pill target, and any purchase action this tick wins.
   const savingFor = purchasedThisTick(phase) ?? phase.savingFor ?? null;

@@ -41,6 +41,7 @@ export type {
 export {
   FIRST_CLOUD_SIZE,
   homeRamUpgradeCount,
+  nextCloudHostname,
   nextCloudSize,
   planCloudServerPurchase,
   planHomeRamPurchase,

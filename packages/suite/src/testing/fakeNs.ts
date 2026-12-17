@@ -1957,6 +1957,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       (methods.purchaseServer as (h: string, r: number) => string)(hostname, ram),
     getServerLimit: (): number => N.maxPurchasedServers,
     getRamLimit: (): number => N.cloudRamLimit,
+    deleteServer: (hostname: string): boolean =>
+      (methods.deleteServer as (h: string) => boolean)(hostname),
   };
 
   return {

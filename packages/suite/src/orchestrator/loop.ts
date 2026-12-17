@@ -390,6 +390,7 @@ const DECISION_LABELS: Readonly<
   installAugmentations: { decision: "install", action: "install" },
   hackWorldDaemon: { decision: "destroy", action: "hack" },
   upgradeCapacity: { decision: "upgrade", action: "buy" },
+  purchaseCloudServer: { decision: "upgrade", action: "buy" },
   idle: { decision: "idle", action: "none" },
 };
 

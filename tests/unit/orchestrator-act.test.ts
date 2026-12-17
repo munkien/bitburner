@@ -83,6 +83,32 @@ function failingWriteAfter(ns: FakeNs, successes: number): FakeNs {
 }
 
 describe("orchestrator action executor", () => {
+  it("buys a cloud server from a standalone purchaseCloudServer action", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000);
+    const config = makeConfig({
+      spending: {
+        ...makeConfig().spending,
+        reserve: 0,
+        cloudServers: { cap: 1 },
+      },
+      augmentations: { keepReserve: 0 },
+    });
+    const executor = createActionExecutor(fake.ns, { config });
+
+    const result = await executor.execute(
+      decision([{ type: "purchaseCloudServer", reason: "cloud cap room" }], "rep"),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 9_000 },
+    );
+
+    expect(result.results[0]).toMatchObject({
+      action: "purchaseCloudServer",
+      ok: true,
+      detail: expect.stringContaining("bought pserv-0 8GB"),
+    });
+    expect(fake.ns.getPurchasedServers()).toEqual(["pserv-0"]);
+  });
+
   it("writes the ledger before installing augmentations", async () => {
     const { fixture, fake } = setup();
     const executor = createActionExecutor(fake.ns, { config: fixture.config });

@@ -225,16 +225,26 @@ export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
   return { plan, ok, balance: ns.getPlayer().money };
 }
 
+/** First unused cloud-server hostname, so deleted/renamed servers do not stall buying. */
+export function nextCloudHostname(existing: readonly string[]): string {
+  const taken = new Set(existing);
+  let index = 0;
+  while (taken.has(`pserv-${index}`)) {
+    index += 1;
+  }
+  return `pserv-${index}`;
+}
+
 /**
  * Buy the next cloud server. The current count is re-derived from the game
- * (`getPurchasedServers`), never from a remembered counter.
+ * (`getServerNames`), never from a remembered counter.
  */
 export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOutcome {
   const balance = ns.getPlayer().money;
   const purchased = ns.cloud.getServerNames();
   const ram = nextCloudSize(purchased.length);
   const cost = ns.cloud.getServerCost(ram);
-  const hostname = `pserv-${purchased.length}`;
+  const hostname = nextCloudHostname(purchased);
   const plan = planCloudServerPurchase({
     balance,
     purchasedCount: purchased.length,
@@ -250,5 +260,14 @@ export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOut
     return { plan, ok: false, balance };
   }
   const bought = ns.cloud.purchaseServer(hostname, ram);
+  if (bought === "") {
+    ns.print(
+      `[purchase] cloudServer failed hostname=${hostname} ram=${ram} cost=${cost} balance=${balance}`,
+    );
+  } else {
+    ns.print(
+      `[purchase] cloudServer bought hostname=${bought} ram=${ram} cost=${cost} count=${purchased.length + 1}/${config.spending.cloudServers.cap}`,
+    );
+  }
   return { plan, ok: bought !== "", balance: ns.getPlayer().money };
 }

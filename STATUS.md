@@ -18,7 +18,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-17.
 
 ## What works today
 
-- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers.
+- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers (cloud purchases run in every non-reset phase up to the `spending.cloudServers.cap` count limit, reusing free `pserv-N` hostnames after deletions).
 - **Progression:** factions, reputation work and configurable donation, augmentation purchases with a minimum-install threshold, per-BitNode augmentation routing, prestige reset and durable ledger. State-dependent donation refusals retry after relevant favor/money/membership changes or the configured cooldown; permanent game-rule refusals stay disabled per BitNode.
 - **BitNode campaign core:** BN1-15 multiplier profiles, live `getBitNodeMultipliers()` reads when Source-File 5 is available, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.

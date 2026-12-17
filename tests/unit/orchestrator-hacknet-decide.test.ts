@@ -193,7 +193,10 @@ describe("Decision.savingFor", () => {
     });
     const decision = decide(observation, config(), ledger);
 
-    expect(decision.actions.map((action) => action.type)).toEqual(["joinFaction"]);
+    expect(decision.actions.map((action) => action.type)).toEqual([
+      "joinFaction",
+      "purchaseCloudServer",
+    ]);
     expect(decision.savingFor).toEqual({ name: GEN1, price: GEN1_PRICE });
   });
 
