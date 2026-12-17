@@ -31,7 +31,7 @@ node tools/push.mjs --dry-run  # just show the manifest
 
 It bundles the pushed entrypoints (`main.ts`, `bootstrap/supervisor.ts`,
 `fresh/worker.ts`, `orchestrator/worker.ts`, `stocks/worker.ts`,
-`hacknet/worker.ts` and the other module workers), copies your `config.json` to
+`hacknet/worker.ts`, `backdoor/worker.ts` and the other module workers), copies your `config.json` to
 `data/config.json`, and this file as `RUN.md`. It refuses to build if any runtime
 import is not a relative path.
 
@@ -43,7 +43,7 @@ In the game: **Files** (or terminal `ls`) → **Upload** → select the contents
 You should end up with `main.ts` at the root of home, `bootstrap/supervisor.ts`,
 `fresh/worker.ts`, `orchestrator/worker.ts`, the module scripts
 (`stocks/worker.ts`, `hacknet/worker.ts`, `contracts/worker.ts`,
-`sleeves/worker.ts`, `gang/worker.ts`, `corporation/worker.ts`,
+`backdoor/worker.ts`, `sleeves/worker.ts`, `gang/worker.ts`, `corporation/worker.ts`,
 `bladeburner/worker.ts`), their module folders, and `data/config.json`.
 
 ## 3. Run it
@@ -123,8 +123,18 @@ orchestrator when enabled and home RAM covers the script:
   status slice). It re-reads the config every 1 s evaluation and leaves one
   evaluation interval of hash production below capacity. While main is saving
   for an augmentation it pauses buys, while overflow hash selling still runs.
+- `backdoor/worker.ts` owns `ns.singularity.connect` and
+  `ns.singularity.installBackdoor` and writes `/data/backdoor.json`. Every
+  `backdoor.scanIntervalMs` it scans the network, plans every rooted server
+  whose hacking requirement is met and that is not yet backdoored, then connects
+  from home along the shortest adjacent path and installs the backdoor.
+  Home, purchased servers, `darkweb` and `w0r1d_d43m0n` are excluded; the
+  launcher requires Source-File 4/BitNode 4 and enough free home RAM for the
+  worker thread. Backdooring company servers lowers their faction reputation
+  requirement and backdooring faction servers triggers invitations through the
+  normal game checks.
 
-Both workers read the main signal (`savingFor`, `bitnodeComplete`, plus
+Both status-slice workers read the main signal (`savingFor`, `bitnodeComplete`, plus
 `economyTarget` and `bladeburnerActive` for Hacknet — ignored once older than
 `hacknet.signalMaxAgeMs`) from `/data/status.json`, never write that file, and
 re-check live money before every spend. The orchestrator merges their status
@@ -148,6 +158,7 @@ supervisor (and workers) and run the router again:
 - On the full-stack path, `installAugmentations` and `destroyW0r1dD43m0n` pass `main.ts` as the reset callback, so the suite relaunches automatically after an augmentation install or BitNode completion and resumes the post-reset Homicide objective.
 - `cat /data/stocks.json` — durable stock state and latest stock status.
 - `cat /data/hacknet.json` — latest Hacknet status.
+- `cat /data/backdoor.json` — latest backdoor scan/install cycle summary.
 - `tail orchestrator/worker.ts` — the decision log lines; `tail bootstrap/supervisor.ts` for supervisor/restart lines; `tail fresh/worker.ts` for the 4 GB economy path.
 - `cat /data/ledger.json` — survived installs and restarts.
 - `data/config.json` `fresh.idleDelayMs` sets the idle sleep delay (ms) of the fresh 4 GB worker.
@@ -168,10 +179,12 @@ the ledger and the module state files.
   RAM can also hold `orchestrator/worker.ts`. Without Source-File 4 the
   orchestrator worker pays the locked singularity RAM multiplier (derived
   1514.75 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
-  save stays on the economy-only fresh worker. Stocks and Hacknet run in their
-  own workers and need home RAM for one thread each (the boundary test reports
-  50.35 GB derived for `stocks/worker.ts` and 15.20 GB for `hacknet/worker.ts`).
-  If a worker reports insufficient RAM, buy home RAM or wait.
+  save stays on the economy-only fresh worker. Stocks, Hacknet and automated
+  backdoors run in their own workers and need home RAM for one thread each (the
+  boundary test reports 50.35 GB derived for `stocks/worker.ts`, 15.20 GB for
+  `hacknet/worker.ts`, and 71.95 GB for `backdoor/worker.ts` from its pinned
+  singularity connect/installBackdoor references). If a worker reports
+  insufficient RAM, buy home RAM or wait.
 - **First-run divergence is expected.** Real server values, RAM costs and API
   shapes will differ from the fixtures somewhere. When they do, the suite parks
   the phase and writes a warning to `status.json` rather than guessing.

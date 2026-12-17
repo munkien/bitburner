@@ -121,7 +121,8 @@ describe("G3/K6 API coverage matrix", () => {
     expect(result.counts.total.used + result.counts.total.notApplicable).toBe(540);
     expect(result.counts.total.used).toBeGreaterThan(0);
     expect(result.counts.remote.used).toBe(3);
-    expect(result.counts.ns.used).toBe(201);
+    expect(result.counts.ns.used).toBe(203);
+    expect(result.counts.total.used).toBe(206);
     expect(result.tableMarkdown).toContain("`ns.hack`");
     expect(result.tableMarkdown).toContain("`deleteFile`");
     expect(result.tableMarkdown).toMatch(/not-applicable \| Never issued: C2 forbids deleting game files\./);

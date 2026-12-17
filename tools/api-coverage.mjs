@@ -116,7 +116,7 @@ const NAMESPACE_REASONS = {
   corporation:
     "Not needed by the core corporation strategy; products, research, exports, upgrades and IPO are tracked separately in issue #7.",
   singularity:
-    "Not needed by the progression/completion paths; the marked subset covers faction work, augmentation purchases/installs, home RAM, TOR/programs and world-daemon completion.",
+    "Not needed beyond the marked subset: faction work, augmentation purchases/installs, home RAM, TOR/programs, world-daemon completion and automated backdoor connect/install.",
 };
 
 const TOP_LEVEL_REASONS = {

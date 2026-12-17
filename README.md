@@ -53,14 +53,14 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.hacknet | 18 | 3 | 21 |
 | ns.heart | 0 | 1 | 1 |
 | ns.infiltration | 0 | 2 | 2 |
-| ns.singularity | 21 | 43 | 64 |
+| ns.singularity | 23 | 41 | 64 |
 | ns.sleeve | 16 | 6 | 22 |
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **201** | **328** | **529** |
+| **NS API total** | **203** | **326** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **204** | **336** | **540** |
+| **All entries** | **206** | **334** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces
@@ -79,8 +79,8 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
   `bootstrap/supervisor.ts` + `orchestrator/worker.ts` for a larger home.
 - Operations: `main.ts` router, `bootstrap/supervisor.ts`,
   `orchestrator/worker.ts`, dedicated workers for stocks, Hacknet, contracts,
-  sleeves, gang, corporation and Bladeburner, bridge repo mirror/command
-  channel and restart handling.
+  automated backdoor installation, sleeves, gang, corporation and Bladeburner,
+  bridge repo mirror/command channel and restart handling.
 
 ### Known gaps
 
