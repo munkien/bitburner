@@ -329,6 +329,8 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   let crimeWork: { crimeType: string; startedAt: number } | undefined;
   let torOwned = false;
   let bitNodeFinished = false;
+  /** v3.0.1 `Player.getCurrentServer()`: the terminal's connected server. */
+  let currentServer = HOME;
   const purchases: PurchaseRecord[] = [];
 
   const assertSingularityAccess = (method: string): void => {
@@ -484,10 +486,18 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     },
     getResetInfo: () => sleeveWorld.getResetInfo(),
   });
-  const resetInfo = () => ({
-    ...sleeveWorld.getResetInfo(),
-    ownedAugs: new Map<string, number>(installedAugs.map((name) => [name, N.one])),
-  });
+  const resetInfo = () => {
+    const base = sleeveWorld.getResetInfo();
+    const ownedSF = new Map(base.ownedSF);
+    if (fixture.sourceFile4 === true) {
+      ownedSF.set(4, N.one);
+    }
+    return {
+      ...base,
+      ownedSF,
+      ownedAugs: new Map<string, number>(installedAugs.map((name) => [name, N.one])),
+    };
+  };
   const currentBitNodeLevel = (): number => {
     const reset = resetInfo();
     return (reset.ownedSF.get(reset.currentNode) ?? N.zero) + N.one;
@@ -1317,6 +1327,51 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       assertSingularityAccess("getOwnedAugmentations");
       return purchased ? [...installedAugs, ...purchasedAugs] : [...installedAugs];
     },
+    // v3.0.1 `singularity.connect`: adjacent server, backdoored server or an
+    // owned server (home/purchased) can be connected to directly.
+    connect: (host: string): boolean => {
+      assertSingularityAccess("connect");
+      let target: ServerState;
+      try {
+        target = reachable(host);
+      } catch {
+        return false;
+      }
+      const current = server(currentServer);
+      const adjacent = current.neighbors.includes(target.hostname);
+      if (
+        !adjacent &&
+        !target.backdoorInstalled &&
+        !target.purchasedByPlayer &&
+        target.hostname !== HOME
+      ) {
+        return false;
+      }
+      currentServer = target.hostname;
+      return true;
+    },
+    // v3.0.1 `singularity.installBackdoor`: root + hacking level required, the
+    // delay is a quarter of the hacking time, and success sets the server flag.
+    installBackdoor: async (): Promise<void> => {
+      assertSingularityAccess("installBackdoor");
+      const target = reachable(currentServer);
+      if (target.purchasedByPlayer || target.hostname === HOME) {
+        throw new Error(`Cannot backdoor ${target.hostname} server because it is your server`);
+      }
+      if (!target.hasAdminRights) {
+        throw new Error(
+          `Cannot backdoor ${target.hostname} server because you do not have root access`,
+        );
+      }
+      if (target.requiredHackingLevel > player.hacking) {
+        throw new Error(
+          `Cannot hack ${target.hostname} server because your hacking skill is not high enough`,
+        );
+      }
+      await delay(hackTime(target.hostname) / N.four);
+      target.backdoorInstalled = true;
+      refreshInvites();
+    },
     // v3.0.1 PlayerObjectServerMethods.getUpgradeHomeRamCost:
     // maxRam * 32000 * 1.58^log2(maxRam), HomeComputerRamCost multiplier 1 in BN1.
     getUpgradeHomeRamCost: (): number => {
@@ -1544,7 +1599,9 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         }
         s.hasAdminRights = false;
         s.openPorts.clear();
+        s.backdoorInstalled = false;
       }
+      currentServer = HOME;
       server(HOME).neighbors = [...fixture.home.neighbors];
       torOwned = false;
       for (const program of Object.keys(N.programPrices)) {
@@ -2044,6 +2101,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         openPorts: [...s.openPorts].sort((a, b) => a.localeCompare(b)),
       })),
       factions: [...factionState.values()].map((f) => ({ ...f })),
+      currentServer,
       torOwned,
       sleeves: sleeveWorld.inspect(),
       gang: gangWorld.inspect(),

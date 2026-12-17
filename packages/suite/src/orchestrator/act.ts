@@ -18,6 +18,7 @@ import { purchaseHomeRam, purchaseNextCloudServer } from "../economy/purchasing.
 import { ensureHacknetWorker, type HacknetLaunchResult } from "../hacknet/launch.ts";
 import { ensureStocksWorker, type StocksLaunchResult } from "../stocks/launch.ts";
 import { ensureContractsWorker, type ContractsLaunchResult } from "../contracts/launch.ts";
+import { ensureBackdoorWorker, type BackdoorLaunchResult } from "../backdoor/launch.ts";
 import { ensureSleevesWorker, type SleevesLaunchResult } from "../sleeves/launch.ts";
 import { ensureGangWorker, type GangLaunchResult } from "../gang/launch.ts";
 import { ensureCorporationWorker, type CorporationLaunchResult } from "../corporation/launch.ts";
@@ -118,6 +119,8 @@ export interface ExecutionResult {
   readonly hacknetLaunch?: HacknetLaunchResult;
   /** The contracts worker launch check this tick (absent on a game-reset tick). */
   readonly contractsLaunch?: ContractsLaunchResult;
+  /** The backdoor worker launch check this tick (absent on a game-reset tick). */
+  readonly backdoorLaunch?: BackdoorLaunchResult;
   /** The sleeves worker launch check this tick (absent on a game-reset tick). */
   readonly sleevesLaunch?: SleevesLaunchResult;
   /** The gang worker launch check this tick (absent on a game-reset tick). */
@@ -750,6 +753,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
       const bladeburnerLaunch = resetThisTick
         ? undefined
         : ensureBladeburnerWorker(ns, options.config);
+      const backdoorLaunch = resetThisTick ? undefined : ensureBackdoorWorker(ns, options.config);
       return {
         ledger,
         results,
@@ -762,6 +766,7 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         ...(gangLaunch === undefined ? {} : { gangLaunch }),
         ...(corporationLaunch === undefined ? {} : { corporationLaunch }),
         ...(bladeburnerLaunch === undefined ? {} : { bladeburnerLaunch }),
+        ...(backdoorLaunch === undefined ? {} : { backdoorLaunch }),
       };
     },
   };

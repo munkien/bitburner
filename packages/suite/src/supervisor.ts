@@ -26,6 +26,7 @@ export const WORKER_SCRIPTS = [
   "stocks/worker.ts",
   "hacknet/worker.ts",
   "contracts/worker.ts",
+  "backdoor/worker.ts",
   "sleeves/worker.ts",
   "gang/worker.ts",
   "corporation/worker.ts",

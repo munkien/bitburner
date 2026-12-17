@@ -207,7 +207,20 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(hacknetRam.entries).toBeGreaterThan(0);
   }, 30_000);
 
-  it("push --dry-run bundles main, the bootstrap supervisor, fresh worker, orchestrator and stocks/hacknet workers", () => {
+  it("dedicated backdoor worker carries singularity connect/installBackdoor and no orchestrator worker", async () => {
+    const worker = await bundle(path.join("backdoor", "worker.ts"));
+    const chains = nsChains(worker.text);
+    expect(chains).toContain("singularity.connect");
+    expect(chains).toContain("singularity.installBackdoor");
+    expect(chains.some((chain) => chain.startsWith("stock"))).toBe(false);
+    expect(chains.some((chain) => chain.startsWith("hacknet"))).toBe(false);
+    expect(worker.inputs).toContain(path.join("backdoor", "run.ts"));
+    expect(worker.inputs).toContain(path.join("backdoor", "plan.ts"));
+    expect(worker.inputs).not.toContain(path.join("orchestrator", "worker.ts"));
+    expect(derivedRam(worker.text).raw).toBeCloseTo(71.95, 2);
+  }, 30_000);
+
+  it("push --dry-run bundles main, the bootstrap supervisor, fresh worker, orchestrator and module workers", () => {
     const output = execFileSync(
       process.execPath,
       [path.join(root, "tools/push.mjs"), "--dry-run"],
@@ -219,5 +232,6 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(output).toContain("orchestrator/worker.ts");
     expect(output).toContain("stocks/worker.ts");
     expect(output).toContain("hacknet/worker.ts");
+    expect(output).toContain("backdoor/worker.ts");
   }, 60_000);
 });

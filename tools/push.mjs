@@ -40,6 +40,7 @@ const ENTRYPOINTS = [
   { source: "stocks/worker.ts", gamePath: "stocks/worker.ts" },
   { source: "hacknet/worker.ts", gamePath: "hacknet/worker.ts" },
   { source: "contracts/worker.ts", gamePath: "contracts/worker.ts" },
+  { source: "backdoor/worker.ts", gamePath: "backdoor/worker.ts" },
   { source: "sleeves/worker.ts", gamePath: "sleeves/worker.ts" },
   { source: "gang/worker.ts", gamePath: "gang/worker.ts" },
   { source: "corporation/worker.ts", gamePath: "corporation/worker.ts" },
