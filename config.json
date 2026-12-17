@@ -163,6 +163,10 @@
     "scanIntervalMs": 60000,
     "minTriesRemaining": 1
   },
+  "backdoor": {
+    "enabled": true,
+    "scanIntervalMs": 60000
+  },
   "crime": {
     "enabled": true,
     "targetKills": 30,

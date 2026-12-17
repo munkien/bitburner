@@ -361,6 +361,10 @@ const configArb = fc.record({
   stocks: stocksArb,
   hacknet: hacknetArb,
   contracts: contractsArb,
+  backdoor: fc.record({
+    enabled: fc.boolean(),
+    scanIntervalMs: fc.integer({ min: 10000, max: 600000 }),
+  }),
   crime: crimeArb,
   sleeves: sleevesArb,
   gang: gangArb,

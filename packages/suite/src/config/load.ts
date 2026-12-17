@@ -124,6 +124,7 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
       hashSpend: candidate.hacknet?.hashSpend ?? DEFAULTS.hacknet.hashSpend,
     },
     contracts: { ...DEFAULTS.contracts, ...(candidate.contracts ?? {}) },
+    backdoor: { ...DEFAULTS.backdoor, ...(candidate.backdoor ?? {}) },
     crime: { ...DEFAULTS.crime, ...(candidate.crime ?? {}) },
     sleeves: mergeSleeves(candidate.sleeves),
     gang: { ...DEFAULTS.gang, ...(candidate.gang ?? {}) },

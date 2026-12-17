@@ -145,6 +145,10 @@ export const DEFAULTS: Config = {
     scanIntervalMs: 60_000,
     minTriesRemaining: 1,
   },
+  backdoor: {
+    enabled: true,
+    scanIntervalMs: 60_000,
+  },
   crime: {
     enabled: true,
     targetKills: 30,

@@ -5,6 +5,7 @@ export { DEFAULTS } from "./defaults";
 export type {
   AugmentationCaps,
   AugmentationPriority,
+  Backdoor,
   Batching,
   Bladeburner,
   Campaign,

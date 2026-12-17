@@ -223,6 +223,12 @@ export interface Contracts {
   readonly minTriesRemaining: number;
 }
 
+export interface Backdoor {
+  readonly enabled: boolean;
+  /** Delay between backdoor scan cycles in the worker loop. */
+  readonly scanIntervalMs: number;
+}
+
 /** The three ranked sleeve phases (spec § 5.1 `sleeves.phases.order`). */
 export type SleevePhaseName = "faction" | "bladeburner" | "crime";
 
@@ -529,6 +535,7 @@ export interface Config {
   readonly stocks: Stocks;
   readonly hacknet: Hacknet;
   readonly contracts: Contracts;
+  readonly backdoor: Backdoor;
   readonly crime: Crime;
   readonly sleeves: Sleeves;
   readonly gang: Gang;

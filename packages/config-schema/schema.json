@@ -15,6 +15,7 @@
     "stocks",
     "hacknet",
     "contracts",
+    "backdoor",
     "crime",
     "sleeves",
     "gang",
@@ -668,6 +669,25 @@
           "type": "integer",
           "minimum": 1,
           "description": "Skip a contract whose remaining tries fall below this floor"
+        }
+      }
+    },
+    "backdoor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "scanIntervalMs"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Install backdoors on every reachable rooted server whose hacking level is met"
+        },
+        "scanIntervalMs": {
+          "type": "integer",
+          "minimum": 10000,
+          "description": "Delay between backdoor scan cycles in the worker loop"
         }
       }
     },
