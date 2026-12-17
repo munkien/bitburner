@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { FRESH_DEFAULTS } from "../../packages/suite/src/fresh/data";
 import {
   discoverHosts,
   freshActionForStep,
   freshWorldDaemonState,
   installedOpeners,
+  readFreshIdleDelay,
   rootAvailableServers,
   selectFreshTarget,
 } from "../../packages/suite/src/fresh/worker";
+import { DEFAULTS } from "../../packages/suite/src/config/defaults";
 import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 import type { FreshNs } from "../../packages/suite/src/fresh/worker";
@@ -71,5 +74,26 @@ describe("fresh economy worker logic (cheap getters only)", () => {
       "hack",
       "weaken",
     ]);
+  });
+
+  it("keeps the fresh fallback defaults in sync with the config schema", () => {
+    expect(FRESH_DEFAULTS).toEqual(DEFAULTS.fresh);
+  });
+
+  it("reads fresh.idleDelayMs from config and warns before using the documented fallback", () => {
+    const printed: string[] = [];
+    const valid = {
+      read: () => JSON.stringify({ fresh: { idleDelayMs: 250 } }),
+      print: (...args: unknown[]) => printed.push(args.map(String).join(" ")),
+    };
+    expect(readFreshIdleDelay(valid)).toBe(250);
+    expect(printed).toEqual([]);
+
+    const missing = {
+      read: () => "",
+      print: (...args: unknown[]) => printed.push(args.map(String).join(" ")),
+    };
+    expect(readFreshIdleDelay(missing)).toBe(1_000);
+    expect(printed.join(" ")).toMatch(/config warning.*fresh\.idleDelayMs.*default 1000 ms/);
   });
 });

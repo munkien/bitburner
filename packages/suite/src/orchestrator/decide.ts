@@ -674,11 +674,11 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
       "singularity locked: no Source-File 4; economy-only path; faction work, augmentations, TOR/programs and the final world-daemon destruction require manual play";
     if (daemonDecision.actions.some((action) => action.type === "hackWorldDaemon")) {
       const manualWarning =
-        "w0r1d_d43m0n is rooted and hacking level meets the floor; singularity is locked, so connect to it and run hack or backdoor in the terminal";
+        "w0r1d_d43m0n is rooted and hacking level meets the floor; singularity is locked, so use scan from home and connect hop by hop to w0r1d_d43m0n, then run hack or backdoor in the terminal";
       return idle(
         view,
         "worlddaemon",
-        `manual action: connect to ${WORLD_DAEMON} and hack or backdoor it from the terminal`,
+        `manual action: use scan to find a path from home to ${WORLD_DAEMON}, connect hop by hop, then run hack or backdoor`,
         `${lockWarning}; ${manualWarning}`,
         [lockWarning, manualWarning],
         true,

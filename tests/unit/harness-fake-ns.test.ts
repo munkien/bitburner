@@ -292,12 +292,24 @@ describe("fake NS: singularity destruction refusals leave the game boundary unto
     return inspect().servers.find((server) => server.hostname === "w0r1d_d43m0n");
   }
 
-  it("is a void no-op without The Red Pill installed", () => {
+  it("matches v3.0.1 by allowing destruction at the level/admin gate without checking The Red Pill directly", () => {
     const { ns, mutate, inspect } = setup();
     mutate.setHacking(3_000);
     mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
 
-    // v3.0.1 returns nothing: an unmet gate logs and returns before enterBitNode.
+    // The game's destroyW0r1dD43m0n checks hacking/admin (or Bladeburner black
+    // ops), not The Red Pill; the suite's own completion guard refuses earlier.
+    expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
+
+    expect(inspect().bitNodeFinished).toBe(true);
+    expect(daemonState(inspect)?.backdoorInstalled).toBe(true);
+  });
+
+  it("is a void no-op when hacking meets the floor but admin rights are missing", () => {
+    const { ns, mutate, inspect } = setup();
+    mutate.setHacking(3_000);
+    mutate.setServer("w0r1d_d43m0n", { hasAdminRights: false });
+
     expect(ns.singularity.destroyW0r1dD43m0n(2)).toBeUndefined();
 
     expect(inspect().bitNodeFinished).toBe(false);

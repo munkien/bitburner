@@ -1014,7 +1014,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     getServerGrowth: (host: string): number => reachable(host).growth,
     hasRootAccess: (host: string): boolean => reachable(host).hasAdminRights,
     getServerMaxRam: (host: string): number => reachable(host).maxRam,
-    getServerUsedRam: (host: string): number => usedRam(host),
+    getServerUsedRam: (host: string): number => {
+      reachable(host);
+      return usedRam(host);
+    },
     getHackingLevel: (): number => player.hacking,
     getPlayer: () => ({
       money: player.money,
@@ -1470,14 +1473,11 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       if (!VALID_BIT_NODES.includes(nextBN)) {
         throw new Error(`Invalid BitNode: ${nextBN}.`);
       }
-      if (!installedAugs.includes("The Red Pill")) {
-        return;
-      }
-      if (player.hacking < N.worldDaemonHackingFloor) {
-        return;
-      }
+      // v3.0.1 requires hacking >= wd.requiredHackingSkill and admin rights (or
+      // all Bladeburner black ops, which this fake does not model). It does
+      // not check The Red Pill directly; the suite's completion guard does.
       const daemon = server("w0r1d_d43m0n");
-      if (!daemon.hasAdminRights) {
+      if (player.hacking < daemon.requiredHackingLevel || !daemon.hasAdminRights) {
         return;
       }
       daemon.backdoorInstalled = true;

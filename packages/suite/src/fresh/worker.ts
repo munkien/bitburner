@@ -17,6 +17,7 @@
  * a BitNode completion.
  */
 import gates from "../completion/data/gates.ts";
+import { FRESH_DEFAULTS } from "./data.ts";
 import {
   STATUS_PATH,
   loadLedger,
@@ -227,7 +228,7 @@ function freshRunId(now: number): string {
 }
 
 /** Idle cadence comes from `/data/config.json` so C1 holds for the fresh path. */
-function readFreshIdleDelay(ns: Pick<FreshNs, "read">): number {
+export function readFreshIdleDelay(ns: Pick<FreshNs, "read" | "print">): number {
   try {
     const parsed = JSON.parse(ns.read(CONFIG_PATH)) as {
       fresh?: { idleDelayMs?: unknown };
@@ -237,9 +238,12 @@ function readFreshIdleDelay(ns: Pick<FreshNs, "read">): number {
       return value;
     }
   } catch {
-    // The upload normally ships data/config.json; a missing file falls back to sleep(0).
+    // Fall through to the explicit warning + documented default below.
   }
-  return 0;
+  ns.print(
+    `[fresh] config warning: ${CONFIG_PATH} is missing or has no valid fresh.idleDelayMs; using default ${FRESH_DEFAULTS.idleDelayMs} ms`,
+  );
+  return FRESH_DEFAULTS.idleDelayMs;
 }
 
 function ensureNodeInProgress(ledger: Ledger, at: number): Ledger {
@@ -271,7 +275,7 @@ export interface FreshCycleView {
 const SOURCE_FILE_WARNING =
   "economy-only 4 GB bootstrap: scripted singularity/augmentation routing is not loaded; on a fresh Source-File 4-locked BitNode 1, faction work, augmentations and TOR/program purchases require manual play in the game UI/terminal";
 const MANUAL_FINAL_WARNING =
-  "the final w0r1d_d43m0n action is manual in the game terminal on a Source-File 4-locked save";
+  "the final w0r1d_d43m0n action is manual in the game terminal on a Source-File 4-locked save: use scan to follow a path from home, connect hop by hop, then run hack or backdoor";
 const RED_PILL_WARNING =
   "w0r1d_d43m0n is not discoverable until The Red Pill is installed; install it manually in the game UI (prestige kills scripts and clears TOR/programs; rerun main.ts afterwards)";
 const FULL_SUITE_WARNING =
@@ -290,7 +294,7 @@ function describeFreshCycle(
     warnings.push(RED_PILL_WARNING);
   } else if (manualBoundary) {
     warnings.push(
-      `w0r1d_d43m0n is rooted and hacking level ${hackingLevel} meets ${daemon.required}; singularity is locked, so connect to it and run hack or backdoor in the terminal`,
+      `w0r1d_d43m0n is rooted and hacking level ${hackingLevel} meets ${daemon.required}; scripted singularity is not loaded in this bootstrap, so use scan from home and connect hop by hop to w0r1d_d43m0n, then run hack or backdoor in the terminal`,
     );
   } else if (daemon.kind === "root") {
     const requiredPorts = ns.getServerNumPortsRequired(gates.worldDaemonHost);
@@ -299,12 +303,12 @@ function describeFreshCycle(
     );
     const installed = installedOpeners(ns).map((opener) => opener.program);
     warnings.push(
-      `w0r1d_d43m0n needs ${requiredPorts} port(s) and is not rooted; missing openers: ${missing.length > 0 ? missing.join(", ") : "none"}; installed openers: ${installed.length > 0 ? installed.join(", ") : "none"}; buy missing TOR/port programs manually because singularity is locked`,
+      `w0r1d_d43m0n needs ${requiredPorts} port(s) and is not rooted; missing openers: ${missing.length > 0 ? missing.join(", ") : "none"}; installed openers: ${installed.length > 0 ? installed.join(", ") : "none"}; buy missing TOR/port programs manually because scripted singularity purchases are not loaded in this bootstrap`,
     );
   }
   let nextGoal: string;
   if (manualBoundary) {
-    nextGoal = `manual action: connect to ${gates.worldDaemonHost} and hack or backdoor it from the terminal`;
+    nextGoal = `manual action: use scan to find a path from home to ${gates.worldDaemonHost}, connect hop by hop, then run hack or backdoor`;
   } else if (daemon.kind === "climb") {
     nextGoal = `reach hacking ${daemon.required} to hack ${gates.worldDaemonHost}`;
   } else if (daemon.kind === "root") {
@@ -393,7 +397,9 @@ export async function main(ns: FreshNs): Promise<void> {
   const ledger = ensureNodeInProgress(withRunId(loaded.ledger, runId), startedAt);
   persistLedger(ns, ledger);
   const idleDelay = readFreshIdleDelay(ns);
-  ns.tprint("[fresh] economy-only worker started (4 GB conservative home boundary, singularity locked)");
+  ns.tprint(
+    "[fresh] economy-only worker started (4 GB conservative home boundary; scripted singularity not loaded)",
+  );
   let step = 0;
   for (;;) {
     try {
