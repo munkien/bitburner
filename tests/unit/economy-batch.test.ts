@@ -312,15 +312,11 @@ describe("economy proto-batcher launcher", () => {
     // difference proves the launcher reads config rather than a literal 0.05.
     const loose = launch(1);
     expect(loose.outcome.launched).toBe(1);
-    expect(loose.outcome.plan?.threads.hack).toBeGreaterThan(
-      strict.outcome.plan?.threads.hack ?? 0,
-    );
-    expect(loose.outcome.plan?.threadRatioError ?? 0).toBeGreaterThan(
-      DEFAULTS.batching.ratioTolerance,
-    );
-    expect(loose.outcome.plan?.threadRatioError ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(1);
-    // 64 GB home plus the rooted 4 GB target.
-    expect(loose.outcome.plan?.totalRam).toBeLessThanOrEqual(68);
+    expect(loose.outcome.plan?.threads.hack).toBe(33);
+    expect(loose.outcome.plan?.threadRatioError).toBeCloseTo(0.515152, 4);
+    expect(loose.outcome.plan?.threadRatioError).toBeGreaterThan(DEFAULTS.batching.ratioTolerance);
+    // 64 GB home plus the rooted 4 GB target; the plan uses 66.5 GB.
+    expect(loose.outcome.plan?.totalRam).toBeCloseTo(66.5, 6);
   });
 
   it("honors config.batching.stealLimit instead of a hardcoded half", () => {
@@ -404,6 +400,7 @@ describe("economy proto-batcher launcher", () => {
     const plan = outcome.plan!;
     const procs = fake.inspect().procs;
     expect(procs.every((proc) => proc.args[0] === "n00dles")).toBe(true);
+    expect(procs.some((proc) => proc.host === "n00dles")).toBe(true);
     expectSingleBatch(procs, plan);
     const usedRam = procs.reduce((sum, proc) => sum + 1.75 * proc.threads, 0);
     expect(usedRam).toBeCloseTo(plan.totalRam, 9);
