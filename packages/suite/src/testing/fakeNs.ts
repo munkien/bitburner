@@ -137,7 +137,7 @@ interface ServerState {
   neighbors: string[];
   hasAdminRights: boolean;
   purchasedByPlayer: boolean;
-  /** v3.0.1 `ServerObject.backdoorInstalled`; set only by the BitNode finish. */
+  /** v3.0.1 `ServerObject.backdoorInstalled`; set by installBackdoor or BitNode finish, cleared on prestige. */
   backdoorInstalled: boolean;
   files: Map<string, string>;
   /** v3.0.1 `BaseServer.contracts`, keyed by filename. */
@@ -334,7 +334,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const purchases: PurchaseRecord[] = [];
 
   const assertSingularityAccess = (method: string): void => {
-    if (fixture.sourceFile4 !== true) {
+    if (fixture.sourceFile4 !== true && resetInfo().currentNode !== N.four) {
       throw new SingularityAccessError(method);
     }
   };

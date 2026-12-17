@@ -3,8 +3,8 @@
  *
  * Runs as its own game script so the long `await installBackdoor()` delays
  * never block the orchestrator's decision loop. Each cycle re-reads
- * `/data/config.json` (hot disable exits the worker), runs one backdoor cycle
- * and overwrites `/data/backdoor.json`.
+ * `/data/config.json`, checks for a mid-cycle disable between targets, and
+ * exits without waiting another interval when the module is disabled.
  */
 import { loadConfigFile } from "../config/load.ts";
 import { runBackdoorCycle } from "./run.ts";
@@ -20,6 +20,11 @@ export interface BackdoorWorkerOptions {
 export interface BackdoorWorkerRun {
   readonly cycles: number;
   readonly lastCycle?: BackdoorCycleSummary;
+}
+
+/** Read only the hot enabled flag; warnings are printed once at the loop top. */
+function backdoorEnabled(ns: BackdoorWorkerNs): boolean {
+  return loadConfigFile(ns).config.backdoor.enabled;
 }
 
 /** Run the worker loop; resolves when the module is disabled or maxCycles is reached. */
@@ -39,7 +44,9 @@ export async function runBackdoorWorker(
       ns.print("backdoor: disabled by config; worker exiting");
       return { cycles, ...(lastCycle === undefined ? {} : { lastCycle }) };
     }
-    lastCycle = await runBackdoorCycle(ns, now());
+    lastCycle = await runBackdoorCycle(ns, now(), {
+      isEnabled: () => backdoorEnabled(ns),
+    });
     try {
       writeBackdoorStatus(ns, lastCycle);
     } catch (error) {
@@ -49,6 +56,10 @@ export async function runBackdoorWorker(
     }
     cycles += 1;
     if (options.maxCycles !== undefined && cycles >= options.maxCycles) {
+      return { cycles, lastCycle };
+    }
+    if (!backdoorEnabled(ns)) {
+      ns.print("backdoor: disabled by config; worker exiting");
       return { cycles, lastCycle };
     }
     await ns.sleep(config.backdoor.scanIntervalMs);

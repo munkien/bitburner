@@ -123,24 +123,27 @@ orchestrator when enabled and home RAM covers the script:
   status slice). It re-reads the config every 1 s evaluation and leaves one
   evaluation interval of hash production below capacity. While main is saving
   for an augmentation it pauses buys, while overflow hash selling still runs.
-- `backdoor/worker.ts` owns `ns.singularity.connect` and
-  `ns.singularity.installBackdoor` and writes `/data/backdoor.json`. Every
-  `backdoor.scanIntervalMs` it scans the network, plans every rooted server
-  whose hacking requirement is met and that is not yet backdoored, then connects
-  from home along the shortest adjacent path and installs the backdoor.
-  Home, purchased servers, `darkweb` and `w0r1d_d43m0n` are excluded; the
-  launcher requires Source-File 4/BitNode 4 and enough free home RAM for the
-  worker thread. Backdooring company servers lowers their faction reputation
-  requirement and backdooring faction servers triggers invitations through the
-  normal game checks.
 
 Both status-slice workers read the main signal (`savingFor`, `bitnodeComplete`, plus
 `economyTarget` and `bladeburnerActive` for Hacknet — ignored once older than
 `hacknet.signalMaxAgeMs`) from `/data/status.json`, never write that file, and
 re-check live money before every spend. The orchestrator merges their status
-slices into `/data/status.json` without overwriting the module files, and the
-supervisor kills all module workers (including Stocks and Hacknet) on a bridge
-restart.
+slices into `/data/status.json` without overwriting the module files.
+
+`backdoor/worker.ts` is another long-running worker, launched by the
+orchestrator when enabled and home RAM covers one thread (71.95 GB derived).
+It owns `ns.singularity.connect` and `ns.singularity.installBackdoor` and
+writes `/data/backdoor.json` (not merged into `/data/status.json`). Every
+`backdoor.scanIntervalMs` it scans the network, plans every rooted server whose
+hacking requirement is met and that is not yet backdoored, then connects from
+home along the shortest adjacent path and installs the backdoor. A cycle with
+no eligible targets makes no terminal or singularity calls, so it does not
+steal the player's terminal in steady state. Home, purchased servers, `darkweb`
+and `w0r1d_d43m0n` are excluded; the launcher requires Source-File 4/BitNode 4.
+Backdooring company servers lowers their faction reputation requirement and
+backdooring faction servers triggers invitations through the normal game
+checks. The supervisor kills all module workers (including Stocks, Hacknet and
+backdoors) on a bridge restart.
 
 If the bridge writes `/data/restart.request.json`, `bootstrap/supervisor.ts`
 kills the old workers, launches a fresh `orchestrator/worker.ts`, and writes

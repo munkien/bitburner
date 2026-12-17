@@ -64,6 +64,11 @@ export interface BackdoorCycleNs {
   print(...args: unknown[]): void;
 }
 
+export interface BackdoorCycleOptions {
+  /** Called before each target; returning false stops the cycle (hot disable). */
+  readonly isEnabled?: () => boolean;
+}
+
 export interface BackdoorWorkerNs extends BackdoorCycleNs {
   fileExists(path: string, host?: string): boolean;
   read(path: string): string;

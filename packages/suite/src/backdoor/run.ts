@@ -6,10 +6,14 @@
  * `installBackdoor`. Every installed/failed action logs the rule and values
  * that justified it (C3). Errors are values: one target failure does not stop
  * the cycle, and the next cycle retries it.
+ *
+ * A cycle with no targets makes no singularity/terminal calls, so a steady
+ * state does not steal the player's terminal or reset its working directory.
  */
 import { discoverNetwork, planBackdoorTargets } from "./plan.ts";
 import type {
   BackdoorCycleNs,
+  BackdoorCycleOptions,
   BackdoorCycleSummary,
   BackdoorServerInfo,
   BackdoorTarget,
@@ -23,12 +27,8 @@ async function installOnTarget(
   ns: BackdoorCycleNs,
   target: BackdoorTarget,
   hackingLevel: number,
-  warnings: string[],
+  warn: (line: string) => void,
 ): Promise<boolean> {
-  const warn = (line: string): void => {
-    warnings.push(line);
-    ns.print(line);
-  };
   try {
     if (!ns.singularity.connect("home")) {
       warn(
@@ -67,13 +67,18 @@ async function installOnTarget(
 export async function runBackdoorCycle(
   ns: BackdoorCycleNs,
   now: number,
+  options: BackdoorCycleOptions = {},
 ): Promise<BackdoorCycleSummary> {
   const warnings: string[] = [];
+  const warn = (line: string): void => {
+    warnings.push(line);
+    ns.print(line);
+  };
   const discovery = discoverNetwork((host) => {
     try {
       return ns.scan(host);
     } catch (error) {
-      warnings.push(`WARN backdoor: scan ${host} failed: ${messageOf(error)}`);
+      warn(`WARN backdoor: scan ${host} failed: ${messageOf(error)}`);
       return [];
     }
   });
@@ -82,17 +87,14 @@ export async function runBackdoorCycle(
     try {
       servers.set(host, ns.getServer(host));
     } catch (error) {
-      warnings.push(`WARN backdoor: getServer ${host} failed: ${messageOf(error)}`);
+      warn(`WARN backdoor: getServer ${host} failed: ${messageOf(error)}`);
     }
   }
   let hackingLevel: number;
   try {
     hackingLevel = ns.getHackingLevel();
   } catch (error) {
-    warnings.push(`WARN backdoor: getHackingLevel failed: ${messageOf(error)}`);
-    for (const warning of warnings) {
-      ns.print(warning);
-    }
+    warn(`WARN backdoor: getHackingLevel failed: ${messageOf(error)}`);
     return {
       at: now,
       scanned: discovery.hosts.length,
@@ -107,18 +109,27 @@ export async function runBackdoorCycle(
   const targets = planBackdoorTargets(discovery, servers, hackingLevel);
   const installed: string[] = [];
   const failed: string[] = [];
+  let attempted = false;
   for (const target of targets) {
-    const ok = await installOnTarget(ns, target, hackingLevel, warnings);
+    if (options.isEnabled !== undefined && !options.isEnabled()) {
+      break;
+    }
+    attempted = true;
+    const ok = await installOnTarget(ns, target, hackingLevel, warn);
     if (ok) {
       installed.push(target.hostname);
     } else {
       failed.push(target.hostname);
     }
   }
-  try {
-    ns.singularity.connect("home");
-  } catch (error) {
-    warnings.push(`WARN backdoor: return to home failed: ${messageOf(error)}`);
+  if (attempted) {
+    try {
+      if (!ns.singularity.connect("home")) {
+        warn("WARN backdoor: return-home refused");
+      }
+    } catch (error) {
+      warn(`WARN backdoor: return-home failed: ${messageOf(error)}`);
+    }
   }
   const remaining = targets
     .map((target) => target.hostname)

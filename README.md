@@ -144,7 +144,7 @@ and port; see [docs/bridge.md](docs/bridge.md) and
 | `npm run test:acceptance` | Module acceptance scenarios. |
 | `npm run coverage` | G3/K6 NS and Remote API coverage matrix check (G4 UI/module coverage is separate). |
 | `npm run coverage:write` | Regenerate `docs/API_COVERAGE.md` and the README summary after an intentional usage change. |
-| `node tools/push.mjs` | Build `game-upload/` (15 bundled entrypoints plus `data/config.json`). |
+| `node tools/push.mjs` | Build `game-upload/` (16 bundled entrypoints plus `data/config.json`). |
 
 The v3.0.1 manifest is pinned to the SHA-256 of
 `src/ScriptEditor/NetscriptDefinitions.d.ts`; regenerate it from a checkout of

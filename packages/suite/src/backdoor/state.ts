@@ -17,7 +17,7 @@ export const BACKDOOR_PATH = "/data/backdoor.json";
 
 export function backdoorStatus(summary: BackdoorCycleSummary): BackdoorStatusRecord {
   return {
-    state: summary.eligible > 0 ? "running" : "idle",
+    state: summary.remaining.length > 0 || summary.failed.length > 0 ? "running" : "idle",
     scanned: summary.scanned,
     eligible: summary.eligible,
     installed: [...summary.installed],

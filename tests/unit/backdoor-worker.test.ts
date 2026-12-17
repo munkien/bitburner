@@ -28,7 +28,7 @@ import { createActionExecutor } from "../../packages/suite/src/orchestrator/act"
 import { createLedger } from "../../packages/suite/src/orchestrator/ledger";
 import type { Decision } from "../../packages/suite/src/orchestrator/types";
 import { createFakeNs, type FakeNsHandle } from "../../packages/suite/src/testing/fakeNs";
-import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { loadBn1Fixture, withSleeveWorld } from "../../packages/suite/src/testing/fixtures";
 import { GEN1, WORLD_DAEMON, makeObservation } from "./orchestrator-fixtures";
 
 const WORKER_RAM = 71.95;
@@ -98,7 +98,7 @@ describe("backdoor planning", () => {
 
   it("selects rooted, in-level, not-yet-backdoored foreign servers and sorts by skill", () => {
     const graph: Record<string, string[]> = {
-      home: ["a", "b", "c", "d", "e", "f", "home", "g", "darkweb"],
+      home: ["a", "b", "c", "d", "e", "f", "home", "g", "darkweb", "w0r1d_d43m0n"],
       a: ["home"],
       b: ["home"],
       c: ["home"],
@@ -107,6 +107,7 @@ describe("backdoor planning", () => {
       f: ["home"],
       g: ["home"],
       darkweb: ["home"],
+      w0r1d_d43m0n: ["home"],
     };
     const discovery = discoverNetwork((host) => graph[host] ?? []);
     const servers = new Map<string, BackdoorServerInfo>([
@@ -119,6 +120,7 @@ describe("backdoor planning", () => {
       ["f", server("f", { requiredHackingSkill: 50 })],
       ["g", server("g", { requiredHackingSkill: 20 })],
       ["darkweb", server("darkweb", { requiredHackingSkill: 1 })],
+      ["w0r1d_d43m0n", server("w0r1d_d43m0n", { requiredHackingSkill: 1 })],
     ]);
     const targets = planBackdoorTargets(discovery, servers, 100);
     expect(targets.map((target) => target.hostname)).toEqual(["a", "g", "f"]);
@@ -138,9 +140,21 @@ describe("fake NS backdoor primitives (v3.0.1 semantics)", () => {
     expect(fake.ns.singularity.connect("joesguns")).toBe(true);
     expect(fake.inspect().currentServer).toBe("joesguns");
     expect(fake.ns.singularity.connect("CSEC")).toBe(true);
-    const pending = fake.ns.singularity.installBackdoor();
-    await fake.clock.advance(fake.ns.getHackTime("CSEC") / 4 + 1);
+    let settled = false;
+    const pending = fake.ns.singularity.installBackdoor().then(() => {
+      settled = true;
+    });
+    await flush();
+    expect(settled).toBe(false);
+    const delay = fake.ns.getHackTime("CSEC") / 4;
+    await fake.clock.advance(delay - 1);
+    expect(settled).toBe(false);
+    expect(
+      fake.inspect().servers.find((entry) => entry.hostname === "CSEC")?.backdoorInstalled,
+    ).toBe(false);
+    await fake.clock.advance(1);
     await pending;
+    expect(settled).toBe(true);
     expect(
       fake.inspect().servers.find((entry) => entry.hostname === "CSEC")?.backdoorInstalled,
     ).toBe(true);
@@ -155,6 +169,15 @@ describe("fake NS backdoor primitives (v3.0.1 semantics)", () => {
     await expect(fresh.ns.singularity.installBackdoor()).rejects.toThrow(/Source-File 4/);
     const sf4 = setup("sf4").fake;
     await expect(sf4.ns.singularity.installBackdoor()).rejects.toThrow(/your server/);
+
+    const bn4Fixture = withSleeveWorld(loadBn1Fixture("fresh"), {
+      bitNode: 4,
+      sourceFile10: 0,
+      sleeves: [],
+    });
+    const bn4 = createFakeNs({ fixture: bn4Fixture, scriptRam: {} });
+    expect(bn4.ns.singularity.connect("home")).toBe(true);
+    await expect(bn4.ns.singularity.installBackdoor()).rejects.toThrow(/your server/);
   });
 
   it("clears installed backdoors on augmentation prestige", async () => {
@@ -252,12 +275,55 @@ describe("backdoor worker cycle", () => {
     expect(summary.failed).toEqual(["foodnstuff"]);
     expect(summary.remaining).toEqual(["foodnstuff"]);
     expect(summary.warnings.join(" ")).toMatch(/reason=game refused/);
+    expect(fake.inspect().printLogs.some((line) => line.includes("reason=game refused"))).toBe(true);
     expect(
       fake.inspect().servers.find((entry) => entry.hostname === "n00dles")?.backdoorInstalled,
     ).toBe(true);
     expect(
       fake.inspect().servers.find((entry) => entry.hostname === "foodnstuff")?.backdoorInstalled,
     ).toBe(false);
+
+    const retry = runBackdoorCycle(ns, 8);
+    await flush();
+    await fake.clock.advance(10_000_000);
+    const second = await retry;
+    expect(second.installed).toEqual(["foodnstuff"]);
+    expect(second.failed).toEqual([]);
+    expect(second.remaining).toEqual([]);
+    expect(
+      fake.inspect().servers.find((entry) => entry.hostname === "foodnstuff")?.backdoorInstalled,
+    ).toBe(true);
+  });
+
+  it("makes no terminal or singularity calls when there are no eligible targets", async () => {
+    const { fake } = setup("sf4");
+    const summary = await runCycle(fake, 9);
+    expect(summary.eligible).toBe(0);
+    expect(summary.installed).toEqual([]);
+    expect(fake.calls.filter((call) => call.method.startsWith("singularity."))).toEqual([]);
+    expect(fake.inspect().currentServer).toBe("home");
+  });
+
+  it("prints and persists discovery warnings instead of dropping them", async () => {
+    const { fake } = setup("sf4");
+    const raw = fake.ns as unknown as BackdoorCycleNs;
+    const ns: BackdoorCycleNs = {
+      scan: (host) => raw.scan(host),
+      getServer: (host) => {
+        if (host === "omega-net") {
+          throw new Error("server vanished");
+        }
+        return raw.getServer(host);
+      },
+      getHackingLevel: () => raw.getHackingLevel(),
+      print: (...args) => raw.print(...args),
+      singularity: raw.singularity,
+    };
+    const summary = await runBackdoorCycle(ns, 11);
+    expect(summary.warnings.join(" ")).toMatch(/getServer omega-net failed: server vanished/);
+    expect(fake.inspect().printLogs).toContainEqual(
+      expect.stringContaining("WARN backdoor: getServer omega-net failed: server vanished"),
+    );
   });
 });
 
@@ -297,6 +363,53 @@ describe("backdoor worker loop and status file", () => {
     expect(fake.inspect().printLogs).toContain("backdoor: disabled by config; worker exiting");
   });
 
+  it("stops between targets and exits without sleeping when disabled mid-cycle", async () => {
+    const { fake, config } = setup("sf4");
+    const tuned = { ...config, backdoor: { enabled: true, scanIntervalMs: 30_000 } };
+    fake.fs.seed(CONFIG_PATH, JSON.stringify(tuned));
+    fake.mutate.setHacking(10);
+    for (const host of ["n00dles", "foodnstuff"]) {
+      fake.mutate.setServer(host, { hasAdminRights: true });
+    }
+    const sleeps: number[] = [];
+    const base = workerNs(fake, sleeps);
+    const ns = new Proxy(base, {
+      get(target, prop, receiver) {
+        if (prop === "singularity") {
+          return {
+            connect: (host: string) => fake.ns.singularity.connect(host),
+            installBackdoor: async () => {
+              await fake.ns.singularity.installBackdoor();
+              fake.fs.seed(
+                CONFIG_PATH,
+                JSON.stringify({
+                  ...config,
+                  backdoor: { enabled: false, scanIntervalMs: 30_000 },
+                }),
+              );
+            },
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as BackdoorWorkerNs;
+    const pending = runBackdoorWorker(ns, {
+      maxCycles: 5,
+      now: () => fake.clock.now(),
+    });
+    await flush();
+    await fake.clock.advance(10_000_000);
+    const run = await pending;
+    expect(run.cycles).toBe(1);
+    expect(sleeps).toEqual([]);
+    expect(fake.inspect().printLogs).toContain("backdoor: disabled by config; worker exiting");
+    const backdoored = fake
+      .inspect()
+      .servers.filter((entry) => entry.backdoorInstalled)
+      .map((entry) => entry.hostname);
+    expect(backdoored).toEqual(["foodnstuff"]);
+  });
+
   it("maps a cycle summary to a compact status record", () => {
     expect(
       backdoorStatus({
@@ -309,7 +422,7 @@ describe("backdoor worker loop and status file", () => {
         warnings: [],
       }),
     ).toEqual({
-      state: "running",
+      state: "idle",
       scanned: 2,
       eligible: 1,
       installed: ["a"],
@@ -317,6 +430,17 @@ describe("backdoor worker loop and status file", () => {
       remaining: [],
       lastCycleAt: 5,
     });
+    expect(
+      backdoorStatus({
+        at: 6,
+        scanned: 2,
+        eligible: 1,
+        installed: [],
+        failed: ["a"],
+        remaining: ["a"],
+        warnings: [],
+      }).state,
+    ).toBe("running");
   });
 });
 
@@ -406,6 +530,20 @@ describe("backdoor worker launch", () => {
     expect(methods).not.toContain("ps");
     expect(methods).not.toContain("getScriptRam");
     expect(methods).not.toContain("exec");
+  });
+
+  it("launches again when a hot config change re-enables the module", () => {
+    const { fake, config } = setup("sf4", 128);
+    fake.fs.seed(
+      CONFIG_PATH,
+      JSON.stringify({ ...config, backdoor: { ...config.backdoor, enabled: false } }),
+    );
+    expect(ensureBackdoorWorker(fake.ns, config).state).toBe("disabled");
+    fake.fs.seed(
+      CONFIG_PATH,
+      JSON.stringify({ ...config, backdoor: { ...config.backdoor, enabled: true } }),
+    );
+    expect(ensureBackdoorWorker(fake.ns, config)).toMatchObject({ state: "launched" });
   });
 
   it("act.ts launches the worker on ordinary ticks and not on reset ticks", async () => {

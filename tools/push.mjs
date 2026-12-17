@@ -105,5 +105,5 @@ console.log(
     : `push: wrote ${path.relative(root, outDir)} - ${outputs.length} bundles, ${totalBytes} bytes`,
 );
 console.log(
-  "push: RAM reminder - main.ts is a small bootstrap; orchestrator/worker.ts bundles the decision stack and module launchers (needs home RAM for one thread); stocks/worker.ts and hacknet/worker.ts hold their own namespace APIs.",
+  "push: RAM reminder - main.ts is a small bootstrap; orchestrator/worker.ts bundles the decision stack and module launchers (needs home RAM for one thread); stocks/worker.ts, hacknet/worker.ts and backdoor/worker.ts hold their own namespace APIs (backdoor needs about 72 GB for one thread).",
 );
