@@ -55,8 +55,10 @@ run main.ts
 ```
 
 `main.ts` is a 4 GB-compatible spawn router (~3.85 GB derived static RAM); it
-starts on the fresh 4 GB home without any manual RAM upgrade. It reads the home
-RAM limit and the pushed script RAM costs, then replaces itself with
+starts on the conservative 4 GB fresh-home boundary without any manual RAM
+upgrade. (v3.0.1 initializes the real home computer at 8 GB; the repository's
+BN1 fixture and gates use 4 GB, so 4 GB is the stricter floor.) It reads the
+home RAM limit and the pushed script RAM costs, then replaces itself with
 `ns.spawn`:
 
 - **Fresh 4 GB home (Source-File 4 locked):** it spawns `fresh/worker.ts`
@@ -65,8 +67,9 @@ RAM limit and the pushed script RAM costs, then replaces itself with
   weaken, keeps `/data/ledger.json`, and writes `/data/status.json` in the
   `worlddaemon` phase. Without Source-File 4 every `ns.singularity` call is
   locked, so the worker never calls singularity and never claims a BitNode
-  completion. It reports the world-daemon state (`climb` to hacking 3000, then
-  `root`, then the manual final boundary) and keeps the status warnings honest.
+  completion. It reports the honest world-daemon state: `locate` until The Red
+  Pill reveals `w0r1d_d43m0n`, then `climb` to hacking 3000, `root`, and the
+  manual final boundary.
 - **Home large enough for the full stack:** it spawns
   `bootstrap/supervisor.ts` (~3.70 GB), which starts and supervises
   `orchestrator/worker.ts`. That worker reads `/data/config.json` (falls back to
@@ -74,16 +77,30 @@ RAM limit and the pushed script RAM costs, then replaces itself with
   per second. The decision stack — singularity and the module launchers — lives
   in `orchestrator/worker.ts`, not in `main.ts`.
 
-On a fresh BN1 save without Source-File 4 the final world-daemon step is a
-manual terminal action, not a hidden script failure: once the game reports
-`phase: "worlddaemon"` with a `climb`/`root`/`manual action` goal, `w0r1d_d43m0n`
-must be rooted and hacked/backdoored by the player. In the game UI buy the home
-RAM upgrades, TOR router and port programs you need (the singularity API that
-would do this from a script is locked), install augmentations and gain the
-hacking floor manually, then connect to `w0r1d_d43m0n` and run `hack` or
-`backdoor` in the terminal. When the worker reaches a rooted daemon at hacking
-3000 it stops that final action and writes the explicit manual instruction in
-`/data/status.json`; the suite never fabricates the completion.
+On a fresh BN1 save without Source-File 4 the world-daemon completion is
+manual, not a hidden script failure. The worker status says which manual step
+is next:
+
+1. **`locate`** — v3.0.1 does not put `w0r1d_d43m0n` on the network until The
+   Red Pill is installed (`Prestige.ts`, `ServerHelpers.ts`). In the game UI
+   join factions, work for reputation, buy augmentations (including The Red
+   Pill) and install them manually; the singularity API that would do this from
+   a script is locked. Installing augmentations triggers prestige, which kills
+   the fresh worker and clears TOR and port programs: **rerun `run main.ts`
+   after every install**, and make sure The Red Pill is in the final installed
+   set.
+2. **`climb`** — after the final install, rerun `run main.ts` and let the
+   fresh worker find `w0r1d_d43m0n` and farm toward the hacking 3000 floor.
+   Buy home RAM upgrades and TOR/port programs manually in the game UI as
+   needed (prestige clears them, so rebuy TOR/port programs after the final
+   install); the worker only uses port programs already installed on home.
+3. **`root`** — `w0r1d_d43m0n` needs all five port openers and hacking 3000.
+   With the programs installed, the worker opens the ports and nukes it; if a
+   program is missing, the status warning names the missing manual purchase.
+4. **manual final boundary** — once the daemon is rooted at the floor, the
+   worker stops the final action and writes the explicit manual instruction in
+   `/data/status.json`: connect to `w0r1d_d43m0n` and run `hack` or `backdoor`
+   in the terminal. The suite never fabricates the completion.
 
 Stocks and Hacknet run in their own long-running workers, launched once by the
 orchestrator when enabled and home RAM covers the script:
@@ -122,6 +139,7 @@ economy worker has no supervisor process; restart it the same way if needed
 - `cat /data/hacknet.json` — latest Hacknet status.
 - `tail orchestrator/worker.ts` — the decision log lines; `tail bootstrap/supervisor.ts` for supervisor/restart lines; `tail fresh/worker.ts` for the 4 GB economy path.
 - `cat /data/ledger.json` — survived installs and restarts.
+- `data/config.json` `fresh.idleDelayMs` sets the idle sleep delay (ms) of the fresh 4 GB worker.
 
 Stopping it: `kill main.ts`, `kill bootstrap/supervisor.ts` and
 `kill orchestrator/worker.ts` (on the fresh 4 GB path `kill fresh/worker.ts`),
@@ -132,16 +150,16 @@ files.
 ## 5. Know the limits
 
 - **RAM.** `main.ts` (3.85 GB derived) and `fresh/worker.ts` (3.60 GB derived)
-  both fit the fresh 4 GB home and `main.ts` spawns the fresh worker by
-  replacing itself, so no other script is resident at the same time.
-  `bootstrap/supervisor.ts` (3.70 GB derived) is only spawned when home RAM can
-  also hold `orchestrator/worker.ts`. Without Source-File 4 the orchestrator
-  worker pays the locked singularity RAM multiplier (derived 1418.70 GB,
-  capped at the game's 1024 GB per-thread cap), so a fresh locked save stays on
-  the economy-only fresh worker. Stocks and Hacknet run in their own workers
-  and need home RAM for one thread each (the boundary test reports 50.35 GB
-  derived for `stocks/worker.ts` and 15.20 GB for `hacknet/worker.ts`). If a
-  worker reports insufficient RAM, buy home RAM or wait.
+  both fit the conservative 4 GB fresh-home boundary and `main.ts` spawns the
+  fresh worker by replacing itself, so no other script is resident at the same
+  time. `bootstrap/supervisor.ts` (3.70 GB derived) is only spawned when home
+  RAM can also hold `orchestrator/worker.ts`. Without Source-File 4 the
+  orchestrator worker pays the locked singularity RAM multiplier (derived
+  1418.70 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
+  save stays on the economy-only fresh worker. Stocks and Hacknet run in their
+  own workers and need home RAM for one thread each (the boundary test reports
+  50.35 GB derived for `stocks/worker.ts` and 15.20 GB for `hacknet/worker.ts`).
+  If a worker reports insufficient RAM, buy home RAM or wait.
 - **First-run divergence is expected.** Real server values, RAM costs and API
   shapes will differ from the fixtures somewhere. When they do, the suite parks
   the phase and writes a warning to `status.json` rather than guessing.

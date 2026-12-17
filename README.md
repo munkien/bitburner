@@ -85,7 +85,8 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 - No live BN1 run has been recorded yet; real-game validation and operational
   hardening are tracked in issue #6.
 - Fresh BN1 without Source-File 4 runs the 4 GB economy-only fresh worker to
-  the first world-daemon state; singularity actions and the final
+  the first world-daemon state (`locate` until The Red Pill reveals the daemon,
+  then `climb`/`root`/manual boundary); singularity actions and the final
   `w0r1d_d43m0n` hack/backdoor remain manual in the game UI/terminal (issue
   #13).
 - Corporation expansion (products, research, exports, upgrades, IPO) is not
