@@ -2,6 +2,23 @@
 
 This is the milestone-1 operator guide. The suite is proven against the mock
 harness; the first real run is where it gets interesting, and that is expected.
+For the repository overview, MIT license, feature matrix/API-coverage summary
+and full gate list, start at the root [`README.md`](../README.md).
+
+## 0. Prepare the repository (development install)
+
+Requirements: Node.js `22.22.3` (pinned in `.nvmrc` and `package.json`) and npm.
+
+```sh
+npm install --legacy-peer-deps   # peer conflict in the pinned TS 7 toolchain, see README
+npm run typecheck && npm run lint && npm test && npm run test:acceptance && npm run coverage
+```
+
+`npm run coverage` checks the G3/G4 API-coverage matrix in
+[`docs/API_COVERAGE.md`](API_COVERAGE.md). Regenerate the table and the README
+summary after an intentional API usage change with `npm run coverage:write`.
+The upload step below needs `tools/push.mjs`, which bundles the in-game
+entrypoints and copies the config.
 
 ## 1. Build the upload folder
 

@@ -33,7 +33,16 @@ The spec's gates are the metrics; these are how they roll up.
 
 ## Current Status
 
-Se `STATUS.md` for den løbende, verificerede status og `docs/ROADMAP.md` for næste skridt. Kort fortalt: BN1-motoren, Hacknet, contracts, stocks og sleeves er implementeret og testet headless; gang, corporation, fuld Bladeburner, BitNode-kampagnen og den rigtige UI mangler.
+See [`STATUS.md`](../STATUS.md) for the verified live snapshot and
+[`docs/ROADMAP.md`](./ROADMAP.md) for next steps. The root [`README.md`](../README.md)
+carries the repository map, quick start, gates and the generated API-coverage
+feature matrix (`docs/API_COVERAGE.md`). In short: the headless Mock-NS modules
+for the hacking economy, progression, BN1 completion chain, Hacknet, contracts,
+stocks, sleeves, gang, corporation core and Bladeburner are implemented and
+tested; the bridge transport/mirror/restart path and campaign core are built;
+the official `README`/MIT license/API-coverage matrix are in place. Still open:
+live BN1 validation, corporation expansion, BN13-15/campaign depth, runtime
+control, bridge polling/snapshots/local API and the real React UI.
 
 ## Scope Boundary
 

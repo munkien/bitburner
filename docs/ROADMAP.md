@@ -15,6 +15,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - BitNode campaign core (A13/K7): BN1-12 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - Slim `main.ts` bootstrap + `orchestrator/worker.ts` decision worker (3.7 GB derived bootstrap RAM), dedicated `stocks/worker.ts` and `hacknet/worker.ts` workers, orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
 - Config schema, presets and safety tests.
+- Repository surface: root README, MIT license and the checked v3.0.1 NS/Remote API coverage matrix (`npm run coverage`).
 
 ## Next
 
