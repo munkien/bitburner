@@ -15,7 +15,7 @@ const manifest = JSON.parse(
   readFileSync(new URL("../../docs/api-manifest.json", import.meta.url), "utf8"),
 ) as CoverageManifest;
 
-describe("G3/G4/K6 API coverage matrix", () => {
+describe("G3/K6 API coverage matrix", () => {
   it("parses documented NS and Remote entries from pinned v3.0.1 sources", () => {
     const entries = parseNsDefinitions(`
       export interface Base { baseCall(): void; }
@@ -60,29 +60,50 @@ describe("G3/G4/K6 API coverage matrix", () => {
     expect([...research].sort()).toEqual([...METHODS].sort());
   });
 
-  it("scans direct, alias and typed-port NS usage with no comment false positives", () => {
+  it("scans direct, alias, destructured, typed-port and property-rooted NS usage", () => {
     const source = `
-      export function run(ns: any, stock: StockPort, h: HacknetPort): void {
+      export function run(ns: any, stock: StockPort, h: HacknetPort, context: { ns: any }): void {
         // ns.spawn(1) in a comment is not usage
         const s = ns.stock;
         s.getPrice("A");
         stock.getConstants();
         h.purchaseNode();
         ns.getPlayer().mults;
+        const g = ns;
+        g.getResetInfo();
+        const { singularity } = ns;
+        singularity.destroyW0r1dD43m0n(2);
+        const { stock: st } = ns;
+        st.getSymbols();
+        const { formulas: f } = ns;
+        f.hacking.hackChance(1, 2);
+        const { getPlayer: gp } = ns;
+        gp();
+        context.ns.singularity.getCurrentWork();
       }
     `;
     const known = new Set([
       "ns.stock.getPrice",
       "ns.stock.getConstants",
+      "ns.stock.getSymbols",
       "ns.hacknet.purchaseNode",
       "ns.getPlayer",
+      "ns.getResetInfo",
+      "ns.singularity.destroyW0r1dD43m0n",
+      "ns.singularity.getCurrentWork",
+      "ns.formulas.hacking.hackChance",
     ]);
     expect(scanNsUsageFromSource(source, "fixture.ts", known)).toEqual({
       used: [
+        "ns.formulas.hacking.hackChance",
         "ns.getPlayer",
+        "ns.getResetInfo",
         "ns.hacknet.purchaseNode",
+        "ns.singularity.destroyW0r1dD43m0n",
+        "ns.singularity.getCurrentWork",
         "ns.stock.getConstants",
         "ns.stock.getPrice",
+        "ns.stock.getSymbols",
       ],
       unknown: [],
     });
@@ -100,6 +121,7 @@ describe("G3/G4/K6 API coverage matrix", () => {
     expect(result.counts.total.used + result.counts.total.notApplicable).toBe(540);
     expect(result.counts.total.used).toBeGreaterThan(0);
     expect(result.counts.remote.used).toBe(3);
+    expect(result.counts.ns.used).toBe(192);
     expect(result.tableMarkdown).toContain("`ns.hack`");
     expect(result.tableMarkdown).toContain("`deleteFile`");
     expect(result.tableMarkdown).toMatch(/not-applicable \| Never issued: C2 forbids deleting game files\./);

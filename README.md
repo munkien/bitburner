@@ -16,7 +16,7 @@ validation run has not been recorded yet; see [STATUS.md](STATUS.md) and
 | --- | --- |
 | `packages/suite/src/` | In-game automation modules: orchestrator, hacking economy, progression, Hacknet, contracts, stocks, sleeves, gang, corporation, Bladeburner, campaign completion and the mock-NS harness. |
 | `packages/bridge/` | Node.js Remote API WebSocket server, repo mirror, command-file channel, save decoding and restart helpers. |
-| `packages/config-schema/` | `config.json` JSON Schema, defaults, presets and validator shared by the suite and UI. |
+| `packages/config-schema/` | `config.json` JSON Schema, defaults, presets and validator consumed by the suite; the standalone mock prototype UI does not import it yet. |
 | `packages/ui/prototype/` | Mock-data React design prototype only; it is not connected to the bridge. |
 | `docs/` | Install guide, architecture, product requirements, testing rules, research notes, specs and the generated API coverage matrix. |
 | `tools/` | `push.mjs` upload bundler and the API coverage checker/generator. |
@@ -24,8 +24,10 @@ validation run has not been recorded yet; see [STATUS.md](STATUS.md) and
 
 ## Feature matrix and API coverage
 
-The feature matrix is the honest API-coverage table required by G3/G4/K6: every
-documented v3.0.1 NS API leaf and every Remote API method is marked **used** or
+The feature matrix is the honest API-coverage table required by G3 and K6:
+every documented v3.0.1 NS API member (top-level functions/properties and
+namespace members; enum keys under `ns.enums` are represented by the single
+`ns.enums` property) and every Remote API method is marked **used** or
 **not-applicable** with a reason. The summary below and the full per-entry table
 in [docs/API_COVERAGE.md](docs/API_COVERAGE.md) are generated from
 `docs/api-manifest.json` and production-code scans; `npm run coverage` fails if
@@ -51,14 +53,14 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.hacknet | 18 | 3 | 21 |
 | ns.heart | 0 | 1 | 1 |
 | ns.infiltration | 0 | 2 | 2 |
-| ns.singularity | 18 | 46 | 64 |
+| ns.singularity | 19 | 45 | 64 |
 | ns.sleeve | 16 | 6 | 22 |
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **191** | **338** | **529** |
+| **NS API total** | **192** | **337** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **194** | **346** | **540** |
+| **All entries** | **195** | **345** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces
@@ -86,8 +88,9 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
   reset simulation) is not implemented (issues #2-#4).
 - Runtime module controls and the real bridge-backed React UI are not
   implemented; `packages/ui/prototype` is mock-data only (issues #9, #11, #12).
-- `npm start` does not yet launch a complete bridge-plus-UI stack; run the
-  bridge with `npm run bridge -- --port 12525`.
+- No one-command `npm start` bridge-plus-UI launcher exists yet (K4); run the
+  bridge with `npm run bridge -- --port 12525` (add `--mirror ./game-upload`
+  to push rebuilt changes).
 
 ## Quick start
 
@@ -115,9 +118,11 @@ node tools/push.mjs --dry-run  # manifest only
 
 Upload the contents of `game-upload/` into Bitburner's home according to
 [docs/install.md](docs/install.md), then run `main.ts`. To mirror changes from
-the host automatically, start the bridge with `npm run bridge -- --port 12525`
-and enable Options → Remote API in Bitburner on the same hostname and port; see
-[docs/bridge.md](docs/bridge.md) and [packages/bridge/README.md](packages/bridge/README.md).
+the host, start the bridge with `--mirror ./game-upload` (it rebuilds that
+upload directory and pushes changed files; without `--mirror` the bridge is
+server-only) and enable Options → Remote API in Bitburner on the same hostname
+and port; see [docs/bridge.md](docs/bridge.md) and
+[packages/bridge/README.md](packages/bridge/README.md).
 
 ## Gates
 
@@ -127,7 +132,7 @@ and enable Options → Remote API in Bitburner on the same hostname and port; se
 | `npm run lint` | ESLint over the repository, including the C1 threshold-literal rule. |
 | `npm test` | Unit, integration, simulation, property and bridge projects (headless). |
 | `npm run test:acceptance` | Module acceptance scenarios. |
-| `npm run coverage` | G3/G4/K6 API coverage matrix check. |
+| `npm run coverage` | G3/K6 NS and Remote API coverage matrix check (G4 UI/module coverage is separate). |
 | `npm run coverage:write` | Regenerate `docs/API_COVERAGE.md` and the README summary after an intentional usage change. |
 | `node tools/push.mjs` | Build `game-upload/` (13 bundled entrypoints plus `data/config.json`). |
 

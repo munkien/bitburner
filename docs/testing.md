@@ -61,7 +61,7 @@ npm test             # unit + property + integration, headless, no game
 npm run test:sim     # mock-ns simulation suite (gang/corp/sleeve)
 npm run test:e2e     # headless browser + fake game round trips
 npm run test:compat  # K1 compatibility matrix
-npm run coverage     # G3/G4 coverage table check
+npm run coverage     # G3 API coverage table check
 npm start            # K4: starts bridge + UI together
 ```
 

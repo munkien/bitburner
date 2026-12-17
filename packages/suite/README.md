@@ -7,8 +7,7 @@ typecheck only, no emit.
 - `src/main.ts` — slim in-game bootstrap and restart supervisor.
 - `src/orchestrator/` — observe → decide → act loop, worker, ledger and status.
 - `src/economy/` — hacking batching, rooting and upgrade purchasing.
-- `src/progression/` — augmentation routing, faction work, donations and
-  city/chaos-aware progression helpers.
+- `src/progression/` — augmentation routing, faction work and donations.
 - `src/completion/` — Daedalus gate and world-daemon completion.
 - `src/campaign/` — per-BitNode multiplier profiles and strategy selection.
 - `src/hacknet/`, `src/contracts/`, `src/stocks/`, `src/sleeves/`,

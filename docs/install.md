@@ -14,7 +14,7 @@ npm install --legacy-peer-deps   # peer conflict in the pinned TS 7 toolchain, s
 npm run typecheck && npm run lint && npm test && npm run test:acceptance && npm run coverage
 ```
 
-`npm run coverage` checks the G3/G4 API-coverage matrix in
+`npm run coverage` checks the G3 API-coverage matrix in
 [`docs/API_COVERAGE.md`](API_COVERAGE.md). Regenerate the table and the README
 summary after an intentional API usage change with `npm run coverage:write`.
 The upload step below needs `tools/push.mjs`, which bundles the in-game

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * G3/G4/K6 API coverage matrix for Bitburner v3.0.1.
+ * G3/K6 API coverage matrix for Bitburner v3.0.1.
  *
  * The committed `docs/api-manifest.json` is the complete documented surface:
  * - every leaf NS API entry parsed from v3.0.1 NetscriptDefinitions.d.ts
@@ -600,30 +600,43 @@ function manifestNsSet(manifest) {
   return { names, namespaces };
 }
 
-function collectAliases(source, ast) {
+function collectPortAliases(source) {
   const aliases = new Map();
-  walkAst(ast, (node) => {
-    if (node.type === "VariableDeclarator" && node.id?.type === "Identifier" && node.init) {
-      const chain = memberChain(node.init);
-      if (chain && chain.length === 2 && chain[0] === "ns" && NS_NAMESPACES.has(chain[1])) {
-        aliases.set(node.id.name, chain[1]);
-      }
-    }
-  });
   const typedSource = stripCommentsForTypes(source);
   for (const [portType, namespace] of Object.entries(PORT_TYPES)) {
     const re = new RegExp(`\\b([A-Za-z_$][\\w$]*)\\s*:\\s*${portType}\\b`, "g");
     for (const match of typedSource.matchAll(re)) {
-      aliases.set(match[1], namespace);
+      aliases.set(match[1], ["ns", namespace]);
     }
   }
   return aliases;
 }
 
+function collectKnownPrefixes(names) {
+  const prefixes = new Set(["ns"]);
+  for (const name of names) {
+    const parts = name.split(".");
+    for (let index = 1; index < parts.length; index += 1) {
+      prefixes.add(parts.slice(0, index).join("."));
+    }
+  }
+  return prefixes;
+}
+
+function propertyKeyName(property) {
+  if (property.computed) {
+    return property.key?.type === "Literal" && typeof property.key.value === "string"
+      ? property.key.value
+      : null;
+  }
+  return property.key?.type === "Identifier" ? property.key.name : null;
+}
+
 export function scanNsUsageFromSource(source, filename = "source.ts", manifestNames = null) {
   const ast = parseStripped(source, filename);
-  const aliases = collectAliases(source, ast);
+  const aliases = collectPortAliases(source);
   const known = manifestNames;
+  const knownPrefixes = known === null ? null : collectKnownPrefixes(known);
   const used = new Set();
   const unknown = new Set();
   const record = (candidate) => {
@@ -632,8 +645,13 @@ export function scanNsUsageFromSource(source, filename = "source.ts", manifestNa
         used.add(candidate);
         return;
       }
-      // Longest documented prefix covers properties such as `ns.args.length`
-      // or `ns.enums.CityName` without creating a phantom entry.
+      if (knownPrefixes?.has(candidate)) {
+        // A namespace/container path such as `ns.stock` or `ns.formulas.hacking`
+        // is not a leaf matrix entry; its members are recorded individually.
+        return;
+      }
+      // Longest documented leaf prefix covers values such as `ns.args.length`
+      // or `ns.enums.CityName` without creating phantom entries.
       let prefix = candidate;
       while (prefix.includes(".")) {
         prefix = prefix.slice(0, prefix.lastIndexOf("."));
@@ -646,20 +664,47 @@ export function scanNsUsageFromSource(source, filename = "source.ts", manifestNa
     }
     unknown.add(candidate);
   };
+  const resolveChain = (node) => {
+    const raw = memberChain(node);
+    if (!raw || raw.length === 0) return null;
+    const prefix = aliases.get(raw[0]);
+    const expanded = prefix ? [...prefix, ...raw.slice(1)] : raw;
+    const nsIndex = expanded.indexOf("ns");
+    return nsIndex >= 0 ? expanded.slice(nsIndex) : null;
+  };
   walkAst(ast, (node) => {
-    if (node.type !== "MemberExpression") return;
-    const chain = memberChain(node);
-    if (!chain || chain.length < 2) return;
-    if (chain[0] === "ns") {
-      const rest = chain.slice(1);
-      if (rest.length === 1 && NS_NAMESPACES.has(rest[0])) return;
-      record(`ns.${rest.join(".")}`);
+    if (node.type === "VariableDeclarator") {
+      if (!node.init) return;
+      const initChain = resolveChain(node.init);
+      if (!initChain) return;
+      if (node.id?.type === "Identifier") {
+        aliases.set(node.id.name, initChain);
+        return;
+      }
+      if (node.id?.type === "ObjectPattern") {
+        for (const property of node.id.properties) {
+          if (property.type !== "Property") continue;
+          const key = propertyKeyName(property);
+          if (key === null) continue;
+          const localName =
+            property.value?.type === "Identifier"
+              ? property.value.name
+              : property.value?.type === "AssignmentPattern" &&
+                  property.value.left?.type === "Identifier"
+                ? property.value.left.name
+                : null;
+          const memberPrefix = [...initChain, key];
+          record(memberPrefix.join("."));
+          if (localName !== null) aliases.set(localName, memberPrefix);
+        }
+      }
       return;
     }
-    const namespace = aliases.get(chain[0]);
-    if (namespace !== undefined) {
-      record(`ns.${namespace}.${chain[1]}`);
-    }
+    if (node.type !== "MemberExpression") return;
+    const chain = resolveChain(node);
+    if (!chain || chain.length < 2) return;
+    if (chain.length === 2 && NS_NAMESPACES.has(chain[1])) return;
+    record(chain.join("."));
   });
   return { used: [...used].sort(compareNames), unknown: [...unknown].sort(compareNames) };
 }
