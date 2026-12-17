@@ -1,6 +1,6 @@
 # STATUS
 
-Live snapshot of the Bitburner build. Last verified: 2026-12-16.
+Live snapshot of the Bitburner build. Last verified: 2026-12-17.
 
 ## Where the truth lives
 
@@ -24,6 +24,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
 - **Always-on modules:** Hacknet (goal-aware server hash spending from the main status signal: Bladeburner Rank then SP while `/data/bladeburner.json` reports a running in-division session, otherwise `Increase Maximum Money` then `Reduce Minimum Security` on the current rooted economy target; the leading entry in each branch has default `maxLevel: 1` so the second is reachable under strict priority; `Sell for Money` stays overflow-only unless explicitly listed as a cash goal; override defaults wholesale with `hacknet.hashSpend`), coding contracts (30 solvers), stocks, sleeves, gang (members, tasks, territory warfare, ascension, equipment), corporation core (division, Office/Warehouse APIs, staff, materials, investment rounds, profitable operations), and Bladeburner (division join, city policy and population/chaos/community thresholds evaluated after HP safety/recovery, Diplomacy chaos recovery, HP safety guard and Hyperbolic Regeneration Chamber recovery, action ranking by success chance, stamina recovery/resume, contracts/operations/black-ops, team size, skills, and The Blade's Simulacrum coexistence).
 - **Operations:** slim `main.ts` bootstrap (3.7 GB derived static RAM) supervising `orchestrator/worker.ts` and handling bridge restart requests, orchestrator (observe → decide → act) plus dedicated workers for stocks (`/data/stocks.json`) and Hacknet (`/data/hacknet.json`), other module workers, watchdog, run recorder, bridge core, repo mirror and command-file transport. The orchestrator merges the workers' status slices into `/data/status.json`; Stocks/Hacknet re-read config each 1 s poll, gate stock actions to market updates and read `savingFor`/live money before spending, while Hacknet also reads fresh `economyTarget`/`bladeburnerActive` fields (stale beyond `hacknet.signalMaxAgeMs` ignored).
+- **Repository surface:** root [`README.md`](./README.md), MIT [`LICENSE`](./LICENSE) and the generated v3.0.1 NS/Remote API coverage matrix (`docs/api-manifest.json`, `docs/API_COVERAGE.md`) with the README feature-matrix summary enforced by `npm run coverage` and a unit test; install/testing/process docs link the actual gates.
 - **UI:** mock-data prototype only (`packages/ui/prototype`).
 
 ## Known gaps
@@ -38,6 +39,6 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-16.
 - **Bridge:** polling, snapshots, UI integration and bridge-side restart-ack verification are incomplete; `main.ts` now handles restart requests and worker reloads automatically.
 - **UI:** real bridge-backed UI (U1–U11) is not started.
 
-## Last verified gates (2026-12-16)
+## Last verified gates (2026-12-17)
 
-`typecheck 0` · `lint 0` · `1688 tests passed` · `acceptance 82/82 passed` · `node tools/push.mjs` rebuilt `game-upload/`
+`typecheck 0` · `lint 0` · `1692 tests passed` · `acceptance 82/82 passed` · `coverage 540 entries (195 used / 345 not-applicable)` · `node tools/push.mjs --dry-run` 13 bundles / 656452 bytes

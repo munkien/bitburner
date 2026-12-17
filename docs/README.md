@@ -1,5 +1,7 @@
 # Documentation
 
+- [`../README.md`](../README.md) — public repository overview, feature matrix and gates.
+- [`API_COVERAGE.md`](./API_COVERAGE.md) — generated v3.0.1 NS/Remote API coverage matrix.
 - [`product.md`](./product.md) — authoritative requirements and product scope.
 - [`overview.md`](./overview.md) — purpose, personas and product surfaces.
 - [`architecture.md`](./architecture.md) — system architecture and module boundaries.
