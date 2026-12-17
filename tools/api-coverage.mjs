@@ -107,7 +107,7 @@ const NAMESPACE_REASONS = {
   codingcontract:
     "Not needed by the contracts worker; it solves contracts from type/data and submits answers with attempt.",
   cloud:
-    "Not needed by the cloud-purchase path, which lists purchased servers, prices a new server and purchases it.",
+    "Not needed by the cloud-purchase path, which lists purchased servers, prices a new server, reads the game limit and purchases it.",
   gang: "Not needed by the gang module; it joins an existing gang and manages members, tasks, equipment, ascension and territory warfare.",
   sleeve:
     "Not needed by the sleeves strategy; it uses the marked task setters, purchasable augmentation, cost and purchase APIs.",
@@ -216,8 +216,6 @@ const SPECIFIC_NS_REASONS = {
     "Not needed: the cloud purchase plan buys new servers rather than upgrading existing ones.",
   "ns.cloud.getServerUpgradeCost":
     "Not needed: the cloud purchase plan does not upgrade existing servers.",
-  "ns.cloud.getServerLimit":
-    "Not needed: the purchase plan calls cloud.getServerNames and compares against the configured cap without querying the cloud server limit.",
   "ns.cloud.getRamLimit":
     "Not needed: RAM budgets are handled by the purchase logic without querying the cloud RAM limit.",
   "ns.cloud.renameServer": "Not needed: cloud servers retain their generated names.",

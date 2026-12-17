@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { effectiveReserve } from "../../packages/suite/src/orchestrator/budget";
 import {
+  effectiveCloudServerCap,
   homeRamUpgradeCount,
   planCloudServerPurchase,
   planHomeRamPurchase,
@@ -171,6 +172,40 @@ describe("economy purchasing", () => {
     expect(third.plan.hostname).toBe("pserv-0");
     expect(fake.ns.getPurchasedServers()).toContain("pserv-0");
     expect(fake.ns.getServerMaxRam("pserv-0")).toBe(16);
+  });
+
+  it("caps cloud purchases at the live game limit when it is below the configured cap", () => {
+    const fixture = loadBn1Fixture("sf4");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    fake.mutate.setMoney(10_000_000);
+    const config = configWith({ reserve: 0, cloudCap: 25 });
+    expect(effectiveCloudServerCap(config, 2)).toBe(2);
+    expect(effectiveCloudServerCap(config)).toBe(25);
+
+    fake.mutate.setMoney(1_000_000_000_000);
+    fake.mutate.setSleeveWorld({ bitNode: 10 });
+    expect(fake.ns.cloud.getServerLimit()).toBe(15);
+    for (let index = 0; index < 15; index += 1) {
+      expect(purchaseNextCloudServer(fake.ns, config).ok).toBe(true);
+    }
+    const sixteenth = purchaseNextCloudServer(fake.ns, config);
+    expect(sixteenth.ok).toBe(false);
+    expect(sixteenth.plan.reason).toMatch(/cap 15/);
+    expect(fake.ns.getPurchasedServers()).toHaveLength(15);
+    const logs = fake.inspect().logs.join("\n");
+    expect(logs).toContain("gameLimit=15");
+    expect(logs).toContain("count=15/15");
+
+    const zero = planCloudServerPurchase({
+      balance: 1_000_000,
+      purchasedCount: 0,
+      cost: 440_000,
+      ram: 8,
+      serverLimit: 0,
+      config,
+    });
+    expect(zero.allowed).toBe(false);
+    expect(zero.reason).toMatch(/cap 0/);
   });
 
   it("refuses a cloud server that would breach the reserve", () => {

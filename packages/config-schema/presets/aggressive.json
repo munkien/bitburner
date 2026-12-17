@@ -4,7 +4,7 @@
       "cap": 8
     },
     "cloudServers": {
-      "cap": 5
+      "cap": 25
     },
     "augmentations": {
       "cap": 8

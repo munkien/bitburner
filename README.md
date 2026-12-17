@@ -41,7 +41,7 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | --- | ---: | ---: | ---: |
 | NS top-level | 45 | 64 | 109 |
 | ns.bladeburner | 31 | 10 | 41 |
-| ns.cloud | 3 | 6 | 9 |
+| ns.cloud | 4 | 5 | 9 |
 | ns.codingcontract | 5 | 3 | 8 |
 | ns.corporation | 21 | 42 | 63 |
 | ns.dnet | 0 | 22 | 22 |
@@ -58,9 +58,9 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **198** | **331** | **529** |
+| **NS API total** | **199** | **330** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **201** | **339** | **540** |
+| **All entries** | **202** | **338** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces

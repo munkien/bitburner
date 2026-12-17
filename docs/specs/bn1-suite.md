@@ -120,7 +120,7 @@ main.ts
 
 ## 7. Phases and Completion Chain
 
-1. `money` — root servers in cost order, run HWGW batches, buy home RAM and cloud servers within caps. Every non-reset phase also attempts cloud-server purchases up to `spending.cloudServers.cap`, the count limit.
+1. `money` — root servers in cost order, run HWGW batches, buy home RAM and cloud servers within caps. Every non-idle, non-reset phase also attempts cloud-server purchases up to `min(spending.cloudServers.cap, ns.cloud.getServerLimit())`; the configured default is the game's base limit and the live game limit always applies.
 2. `rep` — when money target or augmentation gate is reached, work for the target faction or donate when its policy, reputation bar, cost ratio and budget allow; track rep against the next purchase.
 3. `augments` — buy from the priority list once the reserve is met; install when `augmentations.minInstallCount` pending purchases accumulate or when `spending.augmentations.cap` is reached (holding a single pending augmentation while the next is unaffordable); ledger written first; expect the reset.
 4. `redpill` — Daedalus invite (30 augs, $100b, hacking 2500), rep grind, buy and install The Red Pill.

@@ -5,6 +5,7 @@ import {
   ForbiddenDeletionError,
   ForbiddenWriteError,
 } from "../../packages/suite/src/testing/fileSystem";
+import { DEFAULTS } from "../../packages/config-schema/src/defaults";
 import { loadBn1Fixture, type FixtureKind } from "../../packages/suite/src/testing/fixtures";
 
 const KINDS: FixtureKind[] = ["fresh", "sf4", "fuzzedBalance", "crashLoop"];
@@ -208,6 +209,12 @@ describe("BN1 fixtures", () => {
       fresh.config.watchdog.maxCrashes,
     );
     expect(loadBn1Fixture("crashLoop").servers).toEqual(fresh.servers);
+  });
+
+  it("keeps the fixture cloud-server cap aligned with the config default", () => {
+    expect(loadBn1Fixture("fresh").config.spending.cloudServers.cap).toBe(
+      DEFAULTS.spending.cloudServers.cap,
+    );
   });
 
   it("rejects an unknown kind", () => {

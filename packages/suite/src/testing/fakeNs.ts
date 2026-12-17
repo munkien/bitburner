@@ -489,6 +489,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     const reset = resetInfo();
     return (reset.ownedSF.get(reset.currentNode) ?? N.zero) + N.one;
   };
+  /** v3.0.1 `getCloudServerLimit()`: round(ServerConstants.CloudServerLimit * CloudServerLimit mult). */
+  const cloudServerLimit = (): number => {
+    const reset = resetInfo();
+    const multiplier = bitNodeProfileMultipliers(
+      reset.currentNode,
+      currentBitNodeLevel(),
+    ).CloudServerLimit;
+    return Math.round(N.maxPurchasedServers * multiplier);
+  };
   /** v3.0.1 `getFavorToDonate()`: BaseFavorToDonate * FavorToDonateToFaction. */
   const favorToDonate = (): number => {
     const reset = resetInfo();
@@ -1112,7 +1121,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       const cost = ram * N.purchasedServerCostPerGb;
       const owned = [...servers.values()].filter((s) => s.purchasedByPlayer).length;
       if (
-        owned >= N.maxPurchasedServers ||
+        owned >= cloudServerLimit() ||
         !Number.isInteger(Math.log2(ram)) ||
         cost > player.money
       ) {
@@ -1971,7 +1980,7 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       (methods.getPurchasedServerCost as (r: number) => number)(ram),
     purchaseServer: (hostname: string, ram: number): string =>
       (methods.purchaseServer as (h: string, r: number) => string)(hostname, ram),
-    getServerLimit: (): number => N.maxPurchasedServers,
+    getServerLimit: (): number => cloudServerLimit(),
     getRamLimit: (): number => N.cloudRamLimit,
     deleteServer: (hostname: string): boolean =>
       (methods.deleteServer as (h: string) => boolean)(hostname),
