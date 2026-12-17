@@ -60,30 +60,70 @@ describe("main.ts bootstrap router", () => {
     ).toBe(FRESH_WORKER_SCRIPT);
   });
 
-  it("routes through the game RAM reads and spawns the selected script", async () => {
-    const spawned: { script: string; threads: number | undefined }[] = [];
+  it("reports missing scripts instead of spawning a known-missing fresh worker", async () => {
+    const plan = chooseBootstrap({
+      homeMaxRam: 4,
+      supervisorRam: 3.7,
+      workerRam: 1_418.7,
+      supervisorPresent: false,
+      workerPresent: false,
+      freshPresent: false,
+    });
+    expect(plan.target).toBe("");
+    expect(plan.reason).toMatch(/missing bootstrap scripts/i);
+
+    const spawned: string[] = [];
     const printed: string[] = [];
     const ns: RouterNs = {
       getServerMaxRam: () => 4,
-      getScriptRam: (script) =>
-        script === ORCHESTRATOR_SUPERVISOR_SCRIPT
-          ? 3.7
-          : script === "orchestrator/worker.ts"
-            ? 1_418.7
-            : 3.8,
-      fileExists: () => true,
-      spawn: (script, threads) => {
-        spawned.push({ script, threads: typeof threads === "number" ? threads : undefined });
+      getScriptRam: () => 3.7,
+      fileExists: () => false,
+      spawn: (script) => {
+        spawned.push(script);
       },
       tprint: (...args) => {
         printed.push(args.map(String).join(" "));
       },
     };
-
-    expect(routeBootstrap(ns).target).toBe(FRESH_WORKER_SCRIPT);
     await main(ns);
-    expect(spawned).toEqual([{ script: FRESH_WORKER_SCRIPT, threads: 1 }]);
-    expect(printed.join(" ")).toContain(FRESH_WORKER_SCRIPT);
+    expect(spawned).toEqual([]);
+    expect(printed.join(" ")).toMatch(/missing bootstrap scripts/i);
+  });
+
+  it("routes through the game RAM reads and spawns the selected script", async () => {
+    function routerNs(homeMaxRam: number) {
+      const spawned: { script: string; threads: number | undefined }[] = [];
+      const printed: string[] = [];
+      const ns: RouterNs = {
+        getServerMaxRam: () => homeMaxRam,
+        getScriptRam: (script) =>
+          script === ORCHESTRATOR_SUPERVISOR_SCRIPT
+            ? 3.7
+            : script === "orchestrator/worker.ts"
+              ? 1_418.7
+              : 3.8,
+        fileExists: () => true,
+        spawn: (script, threads) => {
+          spawned.push({ script, threads: typeof threads === "number" ? threads : undefined });
+        },
+        tprint: (...args) => {
+          printed.push(args.map(String).join(" "));
+        },
+      };
+      return { ns, spawned, printed };
+    }
+
+    const fresh = routerNs(4);
+    expect(routeBootstrap(fresh.ns).target).toBe(FRESH_WORKER_SCRIPT);
+    await main(fresh.ns);
+    expect(fresh.spawned).toEqual([{ script: FRESH_WORKER_SCRIPT, threads: 1 }]);
+    expect(fresh.printed.join(" ")).toContain(FRESH_WORKER_SCRIPT);
+
+    const full = routerNs(2_048);
+    expect(routeBootstrap(full.ns).target).toBe(ORCHESTRATOR_SUPERVISOR_SCRIPT);
+    await main(full.ns);
+    expect(full.spawned).toEqual([{ script: ORCHESTRATOR_SUPERVISOR_SCRIPT, threads: 1 }]);
+    expect(full.printed.join(" ")).toContain(ORCHESTRATOR_SUPERVISOR_SCRIPT);
   });
 
   it("treats missing or unreadable script RAM as not fitting the full stack", () => {

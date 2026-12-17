@@ -507,6 +507,11 @@ export interface Campaign {
   readonly autoAdvance: boolean;
 }
 
+export interface Fresh {
+  /** Idle sleep delay in ms for the 4 GB economy-only fresh-save worker. */
+  readonly idleDelayMs: number;
+}
+
 export interface Config {
   readonly preset: PresetName;
   readonly spending: Spending;
@@ -524,4 +529,5 @@ export interface Config {
   readonly corporation: Corporation;
   readonly bladeburner: Bladeburner;
   readonly campaign: Campaign;
+  readonly fresh: Fresh;
 }

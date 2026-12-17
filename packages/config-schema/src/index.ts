@@ -20,6 +20,7 @@ export type {
   CorpCityName,
   CorpIndustryName,
   FactionPriorities,
+  Fresh,
   FactionRepMode,
   FactionRepPolicyOverride,
   FactionReputationPolicy,

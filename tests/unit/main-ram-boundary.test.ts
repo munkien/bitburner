@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
+import { derivedStaticRamGb } from "./static-ram";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const suiteSrc = path.join(root, "packages/suite/src");
@@ -54,24 +55,8 @@ function nsChains(text: string): string[] {
 }
 
 /** Identifier references outside strings/comments, mapped to v3.0.1 static RAM. */
-function derivedStaticRamGb(text: string): { raw: number; capped: number; entries: number } {
-  const stripped = text
-    .replace(
-      /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
-      " ",
-    )
-    .replace(/\.\.\./g, " ");
-  const ids = new Set(stripped.match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []);
-  let raw = 1.6; // RamCostConstants.Base
-  let entries = 0;
-  for (const id of ids) {
-    const cost = RAM_COSTS[id];
-    if (cost !== undefined && cost > 0) {
-      raw += cost;
-      entries += 1;
-    }
-  }
-  return { raw, capped: Math.min(1024, raw), entries };
+function derivedRam(text: string) {
+  return derivedStaticRamGb(text, RAM_COSTS);
 }
 
 describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
@@ -97,7 +82,7 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(main.text).not.toMatch(/\bns\.stock\b/);
     expect(main.text).not.toMatch(/\bns\.hacknet\b/);
 
-    const ram = derivedStaticRamGb(main.text);
+    const ram = derivedRam(main.text);
     // Base 1.6 + spawn 2.0 + getScriptRam 0.1 + fileExists 0.1 +
     // getServerMaxRam 0.05 = 3.85 GB, fitting a 4 GB fresh home.
     expect(ram.raw).toBeLessThanOrEqual(4);
@@ -116,7 +101,7 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
       "write",
     ]);
     expect(["singularity", "stock", "hacknet"].some((ns) => supervisor.text.includes(`ns.${ns}`))).toBe(false);
-    expect(derivedStaticRamGb(supervisor.text).raw).toBeLessThanOrEqual(4);
+    expect(derivedRam(supervisor.text).raw).toBeLessThanOrEqual(4);
   }, 30_000);
 
   it("fresh/worker.ts is the 4 GB economy-only worker with no singularity, cloud, exec or stock/hacknet API", async () => {
@@ -142,7 +127,7 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(fresh.inputs).not.toContain(path.join("orchestrator", "observe.ts"));
     expect(fresh.inputs).not.toContain(path.join("orchestrator", "act.ts"));
     expect(fresh.inputs).not.toContain(path.join("orchestrator", "worker.ts"));
-    const ram = derivedStaticRamGb(fresh.text);
+    const ram = derivedRam(fresh.text);
     console.log(
       `[ram] fresh/worker.ts raw=${ram.raw.toFixed(2)}GB capped=${ram.capped.toFixed(2)}GB entries=${ram.entries}`,
     );
@@ -177,8 +162,8 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(worker.inputs).toContain(path.join("hacknet", "launch.ts"));
     expect(worker.inputs).toContain(path.join("progression", "augmentations.ts"));
 
-    const mainRam = derivedStaticRamGb((await bundle("main.ts")).text);
-    const workerRam = derivedStaticRamGb(worker.text);
+    const mainRam = derivedRam((await bundle("main.ts")).text);
+    const workerRam = derivedRam(worker.text);
     console.log(
       `[ram] main.ts raw=${mainRam.raw.toFixed(2)}GB capped=${mainRam.capped.toFixed(2)}GB entries=${mainRam.entries}; orchestrator/worker.ts raw=${workerRam.raw.toFixed(2)}GB capped=${workerRam.capped.toFixed(2)}GB entries=${workerRam.entries}`,
     );
@@ -211,8 +196,8 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(hacknet.inputs).not.toContain(path.join("orchestrator", "worker.ts"));
     expect(hacknet.inputs).not.toContain(path.join("main.ts"));
 
-    const stocksRam = derivedStaticRamGb(stocks.text);
-    const hacknetRam = derivedStaticRamGb(hacknet.text);
+    const stocksRam = derivedRam(stocks.text);
+    const hacknetRam = derivedRam(hacknet.text);
     console.log(
       `[ram] stocks/worker.ts raw=${stocksRam.raw.toFixed(2)}GB capped=${stocksRam.capped.toFixed(2)}GB entries=${stocksRam.entries}; hacknet/worker.ts raw=${hacknetRam.raw.toFixed(2)}GB capped=${hacknetRam.capped.toFixed(2)}GB entries=${hacknetRam.entries}`,
     );

@@ -684,9 +684,17 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
         true,
       );
     }
-    const warnings = daemonDecision.warnings.includes(lockWarning)
-      ? daemonDecision.warnings
-      : [...daemonDecision.warnings, lockWarning];
+    const daemonState = evaluateWorldDaemon(
+      observation,
+      isBitnodeComplete(ledger, String(bitnode)),
+    );
+    const extra: string[] = [];
+    if (daemonState.kind === "locate") {
+      extra.push(
+        "w0r1d_d43m0n is not discoverable until The Red Pill is installed; install it manually in the game UI (prestige kills scripts and clears TOR/programs; rerun main.ts afterwards)",
+      );
+    }
+    const warnings = [...new Set([...daemonDecision.warnings, lockWarning, ...extra])];
     return Object.freeze({
       ...daemonDecision,
       reason: `${daemonDecision.reason}; ${lockWarning}`,

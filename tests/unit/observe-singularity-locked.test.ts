@@ -165,7 +165,8 @@ describe("v3.0.1 singularity namespace", () => {
     expect(decision.parked).toBe(false);
     expect(decision.reason).toMatch(/singularity locked/i);
     expect(decision.reason).toMatch(/Source-File 4/i);
-    expect(decision.nextGoal).toMatch(/hacking 3000/i);
+    expect(decision.nextGoal).toMatch(/locate w0r1d_d43m0n|install The Red Pill/i);
+    expect(decision.warnings.join(" ")).toMatch(/Red Pill/i);
   });
 
   it("surfaces an unrelated singularity error instead of misreporting a lock", async () => {

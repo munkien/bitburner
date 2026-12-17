@@ -137,6 +137,7 @@ export function mergeConfig(raw: unknown): { config: Config; warnings: string[] 
       ...(candidate.campaign ?? {}),
       sequence: candidate.campaign?.sequence ?? DEFAULTS.campaign.sequence,
     },
+    fresh: { ...DEFAULTS.fresh, ...(candidate.fresh ?? {}) },
   };
   const merged: Config =
     config.spending.reserve < 0

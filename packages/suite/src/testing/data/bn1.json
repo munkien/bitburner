@@ -749,6 +749,11 @@
       "reason": "initForeignServers builds a randomized network from the layer metadata. This is one representative, symmetric sample."
     },
     {
+      "field": "w0r1d_d43m0n network visibility",
+      "pinned": "linked through aevum-ecorp once The Red Pill is installed; hidden from scan before that",
+      "reason": "v3.0.1 servers.ts gives w0r1d_d43m0n no networkLayer, and Prestige.ts links it to Daedalus only after The Red Pill is installed (ServerHelpers.ts:312-315 gates foreign visibility). The fake scan hides the daemon until installedAugs contains The Red Pill; the representative fixture path uses aevum-ecorp."
+    },
+    {
       "field": "CSEC security",
       "pinned": "security 1, baseSecurity 1, minSecurity 1",
       "sourceRange": "hackDifficulty 0",

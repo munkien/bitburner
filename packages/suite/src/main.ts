@@ -8,8 +8,13 @@
  *
  * - when the home computer can hold `bootstrap/supervisor.ts` plus
  *   `orchestrator/worker.ts`, spawn the supervisor for the full decision stack;
- * - otherwise (the 4 GB fresh BitNode 1 default) spawn `fresh/worker.ts`, a
- *   self-contained economy-only worker that fits the 4 GB home.
+ * - otherwise spawn `fresh/worker.ts`, a self-contained economy-only worker
+ *   that fits the conservative 4 GB BN1 fresh-home boundary (the BN1 fixture
+ *   models 4 GB; v3.0.1 initializes the real home computer at 8 GB, so 4 GB is
+ *   a stricter floor).
+ *
+ * If none of the pushed scripts exist it reports the missing files and exits
+ * instead of spawning a known-missing script.
  *
  * Run on `home` after pushing the tree: `run main.ts`
  */
@@ -60,6 +65,10 @@ export function routeBootstrap(ns: RouterNs): { readonly target: string; readonl
 
 export async function main(ns: RouterNs): Promise<void> {
   const plan = routeBootstrap(ns);
+  if (plan.target.length === 0) {
+    ns.tprint(`[suite] bootstrap: ${plan.reason}`);
+    return;
+  }
   ns.tprint(`[suite] bootstrap: spawning ${plan.target} (${plan.reason})`);
   ns.spawn(plan.target, 1);
 }

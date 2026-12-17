@@ -360,6 +360,13 @@ describe("fake NS: a fresh BN1 has no Source-File 4", () => {
     return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
   }
 
+  it("hides w0r1d_d43m0n from scan until The Red Pill is installed", () => {
+    const { ns, mutate } = freshSetup();
+    expect(ns.scan("aevum-ecorp")).not.toContain("w0r1d_d43m0n");
+    mutate.setInstalled(["The Red Pill"]);
+    expect(ns.scan("aevum-ecorp")).toContain("w0r1d_d43m0n");
+  });
+
   it("throws the singularity-access error instead of returning a falsy default", () => {
     const { ns } = freshSetup();
     expect(() => ns.singularity.checkFactionInvitations()).toThrow(/Source-File 4/);

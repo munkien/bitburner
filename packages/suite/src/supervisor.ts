@@ -5,8 +5,9 @@
  * game has to perform the restart. This script is that something: it is tiny,
  * changes rarely, and survives the restart of the suite it manages.
  *
- * Legacy standalone path: `main.ts` now handles bridge restart requests
- * itself. Run `supervisor.ts` only for a full bootstrap restart or compatibility:
+ * Legacy standalone path: `bootstrap/supervisor.ts` handles bridge restart
+ * requests when `main.ts` selects the full stack. Run `supervisor.ts` only for
+ * a full bootstrap restart or compatibility:
  *   run supervisor.ts
  */
 import type { NsPort } from "./orchestrator/ns.ts";
@@ -21,6 +22,7 @@ export const ENTRYPOINT = "main.ts";
  */
 export const WORKER_SCRIPTS = [
   "orchestrator/worker.ts",
+  "fresh/worker.ts",
   "stocks/worker.ts",
   "hacknet/worker.ts",
   "contracts/worker.ts",

@@ -954,9 +954,23 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
   const workerThreads = (opts?: WorkOptions): number => opts?.threads ?? N.one;
   const extra = (opts?: WorkOptions): number => opts?.additionalMsec ?? N.zero;
 
+  const hasRedPill = (): boolean => installedAugs.includes("The Red Pill");
+
   const methods = {
     // --- topology and server queries ---
-    scan: (host: string = HOME): string[] => [...server(host).neighbors],
+    // v3.0.1 initializes w0r1d_d43m0n with no network links; only installing
+    // The Red Pill connects it to the network (Prestige.ts:175-181,
+    // ServerHelpers.ts:312-315). Hide it from scan until then.
+    scan: (host: string = HOME): string[] => {
+      const neighbors = server(host).neighbors;
+      if (hasRedPill()) {
+        return [...neighbors];
+      }
+      if (host === "w0r1d_d43m0n") {
+        return [];
+      }
+      return neighbors.filter((neighbor) => neighbor !== "w0r1d_d43m0n");
+    },
     // v3.0.1 NetscriptFunctions.ls: contracts + files, sorted; the filter is
     // matched as ("/" + filename).includes(substring).
     ls: (host: string = HOME, filter: string = ""): string[] => {

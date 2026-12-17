@@ -10,9 +10,11 @@
  *
  * It discovers and roots what its installed port programs allow, farms a rooted
  * target with sequential hack/grow/weaken actions, and reports the first
- * world-daemon state honestly. On a locked save the final `w0r1d_d43m0n`
- * hack/backdoor is a manual terminal action: this worker never calls
- * singularity and never records a BitNode completion.
+ * world-daemon state honestly. `w0r1d_d43m0n` is not on the scanned network
+ * until The Red Pill is installed, so a true fresh save starts in the `locate`
+ * state; later states are `climb` to hacking 3000, `root`, and the manual final
+ * hack/backdoor boundary. This worker never calls singularity and never records
+ * a BitNode completion.
  */
 import gates from "../completion/data/gates.ts";
 import {
@@ -24,8 +26,7 @@ import {
 import type { Ledger, Phase, Status } from "../orchestrator/types.ts";
 
 const HOME = "home";
-/** Wait between idle/sleep cycles (ms); game time is real time inside NS. */
-const IDLE_DELAY_MS = 1_000;
+const CONFIG_PATH = "/data/config.json";
 
 export interface FreshPlayerInfo {
   readonly money: number;
@@ -120,13 +121,17 @@ export function rootAvailableServers(
     if (ns.getServerRequiredHackingLevel(host) > hackingLevel) {
       continue;
     }
-    for (const opener of installedOpeners(ns)) {
+    const openers = installedOpeners(ns);
+    for (const opener of openers) {
       if (ns.fileExists(opener.program)) {
         opener.open(ns, host);
       }
     }
     if (ns.nuke(host)) {
       rooted.push(host);
+      ns.print(
+        `[fresh] root target=${host} rule=installed-port-openers openers=${openers.length} reason=nuke after opening available port programs`,
+      );
     }
   }
   return rooted;
@@ -221,6 +226,22 @@ function freshRunId(now: number): string {
   return `fresh-${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** Idle cadence comes from `/data/config.json` so C1 holds for the fresh path. */
+function readFreshIdleDelay(ns: Pick<FreshNs, "read">): number {
+  try {
+    const parsed = JSON.parse(ns.read(CONFIG_PATH)) as {
+      fresh?: { idleDelayMs?: unknown };
+    };
+    const value = parsed.fresh?.idleDelayMs;
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+      return value;
+    }
+  } catch {
+    // The upload normally ships data/config.json; a missing file falls back to sleep(0).
+  }
+  return 0;
+}
+
 function ensureNodeInProgress(ledger: Ledger, at: number): Ledger {
   if (ledger.bitnodes["1"] !== undefined) {
     return ledger;
@@ -247,9 +268,11 @@ export interface FreshCycleView {
 }
 
 const SOURCE_FILE_WARNING =
-  "singularity unavailable (Source-File 4): economy only; no augmentation routing, no Red Pill";
+  "singularity unavailable (Source-File 4): economy-only path; faction work, augmentations and TOR/program purchases require manual play in the game UI/terminal";
 const MANUAL_FINAL_WARNING =
-  "source-file 4 locked: the final w0r1d_d43m0n action and TOR/port-program purchases are manual in the game UI/terminal";
+  "source-file 4 locked: the final w0r1d_d43m0n action is manual in the game terminal";
+const RED_PILL_WARNING =
+  "w0r1d_d43m0n is not discoverable until The Red Pill is installed; install it manually in the game UI (prestige kills scripts and clears TOR/programs; rerun main.ts afterwards)";
 
 function describeFreshCycle(
   ns: FreshNs,
@@ -260,7 +283,9 @@ function describeFreshCycle(
 ): FreshCycleView {
   const warnings: string[] = [SOURCE_FILE_WARNING, MANUAL_FINAL_WARNING];
   const manualBoundary = daemon.kind === "hack";
-  if (manualBoundary) {
+  if (daemon.kind === "locate") {
+    warnings.push(RED_PILL_WARNING);
+  } else if (manualBoundary) {
     warnings.push(
       `w0r1d_d43m0n is rooted and hacking level ${hackingLevel} meets ${daemon.required}; singularity is locked, so connect to it and run hack or backdoor in the terminal`,
     );
@@ -279,7 +304,7 @@ function describeFreshCycle(
   } else if (daemon.kind === "root") {
     nextGoal = `root ${gates.worldDaemonHost}`;
   } else {
-    nextGoal = `locate ${gates.worldDaemonHost} via scan path`;
+    nextGoal = `manual action: install The Red Pill to reveal ${gates.worldDaemonHost}, then rerun main.ts`;
   }
   return {
     hackingLevel,
@@ -361,7 +386,8 @@ export async function main(ns: FreshNs): Promise<void> {
   const loaded = loadLedger(ns, { now: startedAt, runId });
   const ledger = ensureNodeInProgress(withRunId(loaded.ledger, runId), startedAt);
   persistLedger(ns, ledger);
-  ns.tprint("[fresh] economy-only worker started (4 GB home budget, singularity locked)");
+  const idleDelay = readFreshIdleDelay(ns);
+  ns.tprint("[fresh] economy-only worker started (4 GB conservative home boundary, singularity locked)");
   let step = 0;
   for (;;) {
     try {
@@ -369,10 +395,13 @@ export async function main(ns: FreshNs): Promise<void> {
       const status = freshStatus(view, runId, Date.now(), loaded.warnings);
       writeFreshStatus(ns, status);
       if (view.manualBoundary || view.target === undefined) {
-        await ns.sleep(IDLE_DELAY_MS);
+        await ns.sleep(idleDelay);
         continue;
       }
       const action = freshActionForStep(step);
+      ns.print(
+        `[fresh] action=${action} target=${view.target} rule=sequential-economy-cycle step=${step} reason=${view.nextGoal}`,
+      );
       step += 1;
       await performAction(ns, action, view.target);
     } catch (error) {
@@ -407,7 +436,7 @@ export async function main(ns: FreshNs): Promise<void> {
       } catch {
         // Keep the loop alive even if the status write fails.
       }
-      await ns.sleep(IDLE_DELAY_MS);
+      await ns.sleep(idleDelay);
     }
   }
 }

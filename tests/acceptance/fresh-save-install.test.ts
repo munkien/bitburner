@@ -21,29 +21,12 @@ import { main as routerMain, type RouterNs } from "../../packages/suite/src/main
 import { main as freshWorkerMain, type FreshNs } from "../../packages/suite/src/fresh/worker";
 import { createFakeNs, type FakeProcess } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
+import { derivedStaticRamGb } from "../unit/static-ram";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const RAM_COSTS = JSON.parse(
   readFileSync(new URL("../fixtures/ram-costs.json", import.meta.url), "utf8"),
 ) as Record<string, number>;
-
-function derivedStaticRamGb(text: string): number {
-  const stripped = text
-    .replace(
-      /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g,
-      " ",
-    )
-    .replace(/\.\.\./g, " ");
-  const ids = new Set(stripped.match(/[A-Za-z_$][A-Za-z0-9_$]*/g) ?? []);
-  let raw = 1.6;
-  for (const id of ids) {
-    const cost = RAM_COSTS[id];
-    if (cost !== undefined && cost > 0) {
-      raw += cost;
-    }
-  }
-  return Math.min(1024, raw);
-}
 
 function walk(dir: string, base = dir): string[] {
   const out: string[] = [];
@@ -74,7 +57,7 @@ beforeAll(() => {
     const text = readFileSync(path.join(uploadDir, relative), "utf8");
     uploadFiles[`/${relative}`] = text;
     if (relative.endsWith(".ts")) {
-      scriptRam[relative] = derivedStaticRamGb(text);
+      scriptRam[relative] = derivedStaticRamGb(text, RAM_COSTS).capped;
     }
   }
 });
@@ -196,17 +179,20 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
     expect(fake.ns.getServerUsedRam("home")).toBeLessThanOrEqual(4);
     expect(started.map((proc) => proc.filename)).toEqual(["main.ts", "fresh/worker.ts"]);
 
-    // First observation enters the first world-daemon state (climb to 3000)
-    // and explains why the final step is manual on a Source-File-4-locked save.
+    // First observation enters the first world-daemon state (locate: in
+    // v3.0.1 the daemon is not on the scanned network until The Red Pill is
+    // installed) and explains the manual action on a Source-File-4-locked save.
     const status = await readStatus(fake);
     expect(status.phase).toBe("worlddaemon");
-    expect(status.nextGoal).toMatch(/reach hacking 3000/i);
+    expect(status.nextGoal).toMatch(/install The Red Pill|locate|manual action/i);
     expect(status.warnings.join(" ")).toMatch(/Source-File 4/i);
+    expect(status.warnings.join(" ")).toMatch(/The Red Pill/i);
     expect(status.warnings.join(" ")).toMatch(/manual/i);
     expect(status.bitnodeComplete).toBe(false);
 
     // Drive the sequential economy actions through the fake clock: weaken,
-    // grow and then hack a rooted target.
+    // grow and then hack a rooted target. Every action is logged with its
+    // rule/target/reason (C3).
     for (let step = 0; step < 6; step += 1) {
       await fake.clock.advance(250_000);
       await flushMicrotasks();
@@ -219,6 +205,15 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
     expect(after.money).toBeGreaterThan(1_000);
     expect(after.hackingLevel).toBeGreaterThan(1);
     expect(fake.calls.some((call) => call.method.startsWith("singularity."))).toBe(false);
+    const printLogs = fake.inspect().printLogs;
+    expect(printLogs.some((line) => /\[fresh\] root target=\S+ rule=installed-port-openers/.test(line))).toBe(true);
+    expect(
+      printLogs.some((line) =>
+        /\[fresh\] action=(grow|hack|weaken) target=\S+ rule=sequential-economy-cycle step=\d+ reason=/.test(
+          line,
+        ),
+      ),
+    ).toBe(true);
 
     // No fabricated completion: durable ledger stays in progress and the game
     // boundary is untouched.
@@ -236,13 +231,22 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
     expect(running.length).toBeGreaterThan(0);
   });
 
-  it("reaches the manual final boundary honestly when the fresh save's daemon is rooted at the floor", async () => {
+  it("reaches the manual final boundary honestly after The Red Pill reveals the daemon and programs root it at the floor", async () => {
     const { fake } = freshInstall();
-    // Manual player progress on the same fresh save: hacking reached the
-    // world-daemon floor and the daemon was rooted (possible only after the
-    // manual TOR/program purchases noted by the worker status).
+    // Manual game-UI progress on the same fresh save: The Red Pill is
+    // installed (which links the daemon into the network), hacking reached the
+    // world-daemon floor, and the five port programs are installed on home.
+    fake.mutate.setInstalled(["The Red Pill"]);
     fake.mutate.setHacking(3_000);
-    fake.mutate.setServer("w0r1d_d43m0n", { hasAdminRights: true });
+    for (const program of [
+      "BruteSSH.exe",
+      "FTPCrack.exe",
+      "relaySMTP.exe",
+      "HTTPWorm.exe",
+      "SQLInject.exe",
+    ]) {
+      fake.mutate.giveProgram(program);
+    }
     expect(fake.ns.run("main.ts", 1)).toBeGreaterThan(0);
     await flushMicrotasks();
 
@@ -253,6 +257,12 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
     expect(status.nextGoal).toMatch(/hack or backdoor/i);
     expect(status.warnings.join(" ")).toMatch(/Singularity|singularity|Source-File 4/i);
     expect(status.bitnodeComplete).toBe(false);
+    expect(fake.calls.some((call) => call.method === "brutessh")).toBe(true);
+    expect(fake.calls.some((call) => call.method === "sqlinject")).toBe(true);
+    expect(
+      fake.inspect().servers.find((server) => server.hostname === "w0r1d_d43m0n")
+        ?.hasAdminRights,
+    ).toBe(true);
     expect(fake.calls.some((call) => call.method.startsWith("singularity."))).toBe(false);
     expect(fake.inspect().bitNodeFinished).toBe(false);
     expect(fake.calls.some((call) => call.method === "hack")).toBe(false);
