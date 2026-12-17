@@ -134,7 +134,7 @@ describe("run recorder", () => {
 
 describe("orchestrator recorder wiring", () => {
   it("records one entry per tick and writes a summary for a short run", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const recorder = createRecorder(fake.ns, {
       runId: "run-rec",
@@ -187,7 +187,7 @@ describe("orchestrator recorder wiring", () => {
   });
 
   it("writes no run files when no recorder is supplied", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
 
     await runOrchestrator({
@@ -205,7 +205,7 @@ describe("orchestrator recorder wiring", () => {
   });
 
   it("does not let a throwing recorder abort a tick", async () => {
-    const fixture = loadBn1Fixture("fresh");
+    const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
     const broken: Recorder = {
       record() {

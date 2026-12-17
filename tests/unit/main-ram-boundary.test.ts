@@ -1,7 +1,9 @@
 /**
- * Issue #5 / #16: `main.ts` is a slim bootstrap, `orchestrator/worker.ts`
- * carries the decision stack and module launchers, and Stocks/Hacknet live in
- * their own workers with their namespace APIs and derived static RAM.
+ * Issue #5 / #16 / #13: `main.ts` is a 4 GB-safe spawn router,
+ * `bootstrap/supervisor.ts` is the long-running supervisor,
+ * `orchestrator/worker.ts` carries the decision stack and module launchers,
+ * `fresh/worker.ts` is the 4 GB economy-only worker for a Source-File 4-locked
+ * fresh save, and Stocks/Hacknet live in their own workers.
  *
  * Static RAM is derived from the bundled JavaScript's identifier references
  * using the pinned v3.0.1 `RamCostGenerator` costs in
@@ -73,18 +75,18 @@ function derivedStaticRamGb(text: string): { raw: number; capped: number; entrie
 }
 
 describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
-  it("main.ts is only the bootstrap and references no singularity, stock or hacknet API", async () => {
+  it("main.ts is only the 4 GB spawn router and references no singularity, stock or hacknet API", async () => {
     const main = await bundle("main.ts");
-    expect([...main.inputs].sort()).toEqual(["main.ts", "supervisor.ts"]);
+    expect([...main.inputs].sort()).toEqual([
+      "bootstrap/router.ts",
+      "main.ts",
+    ]);
     expect(nsChains(main.text)).toEqual([
-      "exec",
       "fileExists",
-      "kill",
-      "ps",
-      "read",
-      "sleep",
+      "getScriptRam",
+      "getServerMaxRam",
+      "spawn",
       "tprint",
-      "write",
     ]);
 
     const chains = nsChains(main.text);
@@ -96,9 +98,67 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(main.text).not.toMatch(/\bns\.hacknet\b/);
 
     const ram = derivedStaticRamGb(main.text);
-    // Base 1.6 + exec 1.3 + ps 0.2 + kill 0.5 + fileExists 0.1 = 3.7 GB,
-    // still fitting a 4 GB home including the restart supervisor helpers.
+    // Base 1.6 + spawn 2.0 + getScriptRam 0.1 + fileExists 0.1 +
+    // getServerMaxRam 0.05 = 3.85 GB, fitting a 4 GB fresh home.
     expect(ram.raw).toBeLessThanOrEqual(4);
+  }, 30_000);
+
+  it("bootstrap/supervisor.ts carries the restart supervisor within 4 GB", async () => {
+    const supervisor = await bundle("bootstrap/supervisor.ts");
+    expect(nsChains(supervisor.text)).toEqual([
+      "exec",
+      "fileExists",
+      "kill",
+      "ps",
+      "read",
+      "sleep",
+      "tprint",
+      "write",
+    ]);
+    expect(["singularity", "stock", "hacknet"].some((ns) => supervisor.text.includes(`ns.${ns}`))).toBe(false);
+    expect(derivedStaticRamGb(supervisor.text).raw).toBeLessThanOrEqual(4);
+  }, 30_000);
+
+  it("fresh/worker.ts is the 4 GB economy-only worker with no singularity, cloud, exec or stock/hacknet API", async () => {
+    const fresh = await bundle("fresh/worker.ts");
+    const chains = nsChains(fresh.text);
+    for (const forbidden of [
+      "singularity",
+      "stock",
+      "hacknet",
+      "cloud",
+      "exec",
+      "run",
+      "spawn",
+      "getServer",
+    ]) {
+      expect(
+        chains.some(
+          (chain) => chain === forbidden || chain.startsWith(`${forbidden}.`),
+        ),
+        `fresh worker must not reference ${forbidden}`,
+      ).toBe(false);
+    }
+    expect(fresh.inputs).not.toContain(path.join("orchestrator", "observe.ts"));
+    expect(fresh.inputs).not.toContain(path.join("orchestrator", "act.ts"));
+    expect(fresh.inputs).not.toContain(path.join("orchestrator", "worker.ts"));
+    const ram = derivedStaticRamGb(fresh.text);
+    console.log(
+      `[ram] fresh/worker.ts raw=${ram.raw.toFixed(2)}GB capped=${ram.capped.toFixed(2)}GB entries=${ram.entries}`,
+    );
+    expect(ram.raw).toBeLessThanOrEqual(4);
+    // Non-vacuity: it really is a small but non-trivial economy worker.
+    expect(chains).toEqual(
+      expect.arrayContaining([
+        "scan",
+        "nuke",
+        "hack",
+        "grow",
+        "weaken",
+        "getHackingLevel",
+        "getServerMaxMoney",
+      ]),
+    );
   }, 30_000);
 
   it("orchestrator/worker.ts carries singularity and launchers but no stock or hacknet API", async () => {
@@ -162,13 +222,15 @@ describe("main.ts static RAM boundary (v3.0.1 RamCostGenerator)", () => {
     expect(hacknetRam.entries).toBeGreaterThan(0);
   }, 30_000);
 
-  it("push --dry-run bundles main, the orchestrator worker and the stocks/hacknet workers", () => {
+  it("push --dry-run bundles main, the bootstrap supervisor, fresh worker, orchestrator and stocks/hacknet workers", () => {
     const output = execFileSync(
       process.execPath,
       [path.join(root, "tools/push.mjs"), "--dry-run"],
       { cwd: root, encoding: "utf8" },
     );
     expect(output).toContain("main.ts");
+    expect(output).toContain("bootstrap/supervisor.ts");
+    expect(output).toContain("fresh/worker.ts");
     expect(output).toContain("orchestrator/worker.ts");
     expect(output).toContain("stocks/worker.ts");
     expect(output).toContain("hacknet/worker.ts");

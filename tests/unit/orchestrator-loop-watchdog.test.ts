@@ -15,7 +15,7 @@ import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 import { INSTALLED_30 } from "./orchestrator-fixtures";
 
 function setup() {
-  const fixture = loadBn1Fixture("fresh");
+  const fixture = loadBn1Fixture("sf4");
   const fake = createFakeNs({ fixture, scriptRam: {} });
   return { fixture, fake };
 }
@@ -285,8 +285,8 @@ describe("orchestrator loop", () => {
     const onDisk = JSON.parse(fake.fs.read(STATUS_PATH)) as Record<string, unknown>;
     expect(onDisk.runState).toBe("failed");
     expect(String(onDisk.warnings)).toMatch(/crash budget/i);
-    // fixture loaded only to prove the fresh fake can run the same ns surface
-    expect(fixture.kind).toBe("fresh");
+    // fixture loaded only to prove the sf4 fake can run the same ns surface
+    expect(fixture.kind).toBe("sf4");
   });
 
   it("runs ticks to maxTicks and leaves a running status", async () => {

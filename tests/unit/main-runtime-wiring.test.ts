@@ -6,7 +6,7 @@ import {
   main as bootstrapMain,
   orchestratorWorkerRunning,
   type BootstrapNs,
-} from "../../packages/suite/src/main";
+} from "../../packages/suite/src/bootstrap/supervisor";
 import { runtimeOptions } from "../../packages/suite/src/orchestrator/worker";
 import { createFakeNs } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";

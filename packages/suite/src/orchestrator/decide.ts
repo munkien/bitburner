@@ -664,25 +664,33 @@ function routePhase(observation: Observation, config: Config, ledger: Ledger): D
   }
 
   if (!observation.singularityAvailable) {
-    // A real BN1 save has no Source-File 4. The suite keeps earning through the
-    // hacking economy, but cannot join factions, buy/install augmentations or
-    // destroy the BitNode, so it must say that instead of advancing a phase.
-    const farming = farmingDecision(
-      view,
-      "money",
-      "grow money and hacking until Source-File 4 unlocks the singularity API",
-    );
-    const warning =
-      "singularity locked: no Source-File 4; cannot join factions, buy or install augmentations, or destroy w0r1d_d43m0n; parking in the money phase";
-    const warnings = farming.warnings.includes(warning)
-      ? farming.warnings
-      : [...farming.warnings, warning];
+    // A real fresh BN1 save has no Source-File 4. The economy-only path still
+    // enters the world-daemon decision chain (locate/climb/root/hack) instead
+    // of parking in the money phase forever. Singularity actions remain locked,
+    // so at the final hack state the suite stops with an explicit manual
+    // terminal instruction and never claims a completion the game refused.
+    const daemonDecision = worldDaemonDecision(view);
+    const lockWarning =
+      "singularity locked: no Source-File 4; economy-only path; faction work, augmentations, TOR/programs and the final world-daemon destruction require manual play";
+    if (daemonDecision.actions.some((action) => action.type === "hackWorldDaemon")) {
+      const manualWarning =
+        "w0r1d_d43m0n is rooted and hacking level meets the floor; singularity is locked, so connect to it and run hack or backdoor in the terminal";
+      return idle(
+        view,
+        "worlddaemon",
+        `manual action: connect to ${WORLD_DAEMON} and hack or backdoor it from the terminal`,
+        `${lockWarning}; ${manualWarning}`,
+        [lockWarning, manualWarning],
+        true,
+      );
+    }
+    const warnings = daemonDecision.warnings.includes(lockWarning)
+      ? daemonDecision.warnings
+      : [...daemonDecision.warnings, lockWarning];
     return Object.freeze({
-      ...farming,
-      phase: "money",
-      reason: warning,
+      ...daemonDecision,
+      reason: `${daemonDecision.reason}; ${lockWarning}`,
       warnings,
-      parked: true,
     });
   }
 

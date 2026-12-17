@@ -1,0 +1,413 @@
+/**
+ * Fresh-save economy-only bootstrap for a Source-File 4-locked BitNode 1.
+ *
+ * The 4 GB default home cannot hold `orchestrator/worker.ts`: without
+ * Source-File 4 every singularity API is charged at the locked 16x RAM
+ * multiplier, pushing the full decision stack past 1 TB. This worker therefore
+ * references only cheap NS members (cheap server getters, direct hacking
+ * actions, and no singularity, cloud, stock or hacknet API) and stays within
+ * the 4 GB home budget.
+ *
+ * It discovers and roots what its installed port programs allow, farms a rooted
+ * target with sequential hack/grow/weaken actions, and reports the first
+ * world-daemon state honestly. On a locked save the final `w0r1d_d43m0n`
+ * hack/backdoor is a manual terminal action: this worker never calls
+ * singularity and never records a BitNode completion.
+ */
+import gates from "../completion/data/gates.ts";
+import {
+  STATUS_PATH,
+  loadLedger,
+  persistLedger,
+  withRunId,
+} from "../orchestrator/ledger.ts";
+import type { Ledger, Phase, Status } from "../orchestrator/types.ts";
+
+const HOME = "home";
+/** Wait between idle/sleep cycles (ms); game time is real time inside NS. */
+const IDLE_DELAY_MS = 1_000;
+
+export interface FreshPlayerInfo {
+  readonly money: number;
+  readonly skills?: { readonly hacking?: number };
+}
+
+export interface FreshNs {
+  scan(host?: string): string[];
+  getHackingLevel(): number;
+  getPlayer(): FreshPlayerInfo;
+  getServerMaxMoney(host: string): number;
+  getServerGrowth(host: string): number;
+  getServerRequiredHackingLevel(host: string): number;
+  getServerNumPortsRequired(host: string): number;
+  hasRootAccess(host: string): boolean;
+  nuke(host: string): boolean;
+  brutessh(host: string): boolean;
+  ftpcrack(host: string): boolean;
+  relaysmtp(host: string): boolean;
+  httpworm(host: string): boolean;
+  sqlinject(host: string): boolean;
+  hack(host: string): Promise<number>;
+  grow(host: string): Promise<number>;
+  weaken(host: string): Promise<number>;
+  fileExists(path: string, host?: string): boolean;
+  read(path: string): string;
+  write(path: string, data: string, mode?: "w" | "a"): void;
+  print(...args: unknown[]): void;
+  tprint(...args: unknown[]): void;
+  sleep(ms: number): Promise<void>;
+}
+
+interface PortOpener {
+  readonly program: string;
+  readonly open: (ns: FreshNs, host: string) => boolean;
+}
+
+const PORT_OPENERS: readonly PortOpener[] = [
+  { program: "BruteSSH.exe", open: (ns, host) => ns.brutessh(host) },
+  { program: "FTPCrack.exe", open: (ns, host) => ns.ftpcrack(host) },
+  { program: "relaySMTP.exe", open: (ns, host) => ns.relaysmtp(host) },
+  { program: "HTTPWorm.exe", open: (ns, host) => ns.httpworm(host) },
+  { program: "SQLInject.exe", open: (ns, host) => ns.sqlinject(host) },
+];
+
+export type FreshWorldDaemonState =
+  | { readonly kind: "locate" }
+  | { readonly kind: "climb"; readonly required: number }
+  | { readonly kind: "root"; readonly required: number }
+  | { readonly kind: "hack"; readonly required: number };
+
+export type FreshEconomyAction = "weaken" | "grow" | "hack";
+
+/** Breadth-first discovery through `ns.scan` from home. */
+export function discoverHosts(ns: Pick<FreshNs, "scan">): string[] {
+  const seen = new Set<string>();
+  const queue: string[] = [HOME];
+  while (queue.length > 0) {
+    const host = queue.shift();
+    if (host === undefined || seen.has(host)) {
+      continue;
+    }
+    seen.add(host);
+    for (const next of ns.scan(host)) {
+      if (!seen.has(next)) {
+        queue.push(next);
+      }
+    }
+  }
+  return [...seen].sort();
+}
+
+/** Port-opening programs currently installed on home. */
+export function installedOpeners(
+  ns: Pick<FreshNs, "fileExists">,
+): readonly PortOpener[] {
+  return PORT_OPENERS.filter((opener) => ns.fileExists(opener.program));
+}
+
+/** Root every discovered server allowed by the hacking level and installed programs. */
+export function rootAvailableServers(
+  ns: FreshNs,
+  hosts: readonly string[],
+  hackingLevel: number,
+): readonly string[] {
+  const rooted: string[] = [];
+  for (const host of hosts) {
+    if (ns.hasRootAccess(host)) {
+      rooted.push(host);
+      continue;
+    }
+    if (ns.getServerRequiredHackingLevel(host) > hackingLevel) {
+      continue;
+    }
+    for (const opener of installedOpeners(ns)) {
+      if (ns.fileExists(opener.program)) {
+        opener.open(ns, host);
+      }
+    }
+    if (ns.nuke(host)) {
+      rooted.push(host);
+    }
+  }
+  return rooted;
+}
+
+/** First state in the world-daemon completion decision chain. */
+export function freshWorldDaemonState(
+  ns: Pick<
+    FreshNs,
+    | "getServerRequiredHackingLevel"
+    | "hasRootAccess"
+  >,
+  hosts: readonly string[],
+  hackingLevel: number,
+): FreshWorldDaemonState {
+  const daemon = gates.worldDaemonHost;
+  if (!hosts.includes(daemon)) {
+    return { kind: "locate" };
+  }
+  const required = Math.max(
+    ns.getServerRequiredHackingLevel(daemon),
+    gates.worldDaemonHackingLevel,
+  );
+  if (hackingLevel < required) {
+    return { kind: "climb", required };
+  }
+  if (!ns.hasRootAccess(daemon)) {
+    return { kind: "root", required };
+  }
+  return { kind: "hack", required };
+}
+
+/**
+ * Best rooted in-level target for single-thread sequential farming.
+ *
+ * A single thread refills slowly on low-growth servers, so the score pairs
+ * `maxMoney` with the server's growth value (both cheap getters); `n00dles`
+ * (growth 3000) refills under one sequential grow per cycle while later
+ * high-maxMoney servers can win once rooted.
+ */
+export function selectFreshTarget(
+  ns: Pick<
+    FreshNs,
+    | "hasRootAccess"
+    | "getServerRequiredHackingLevel"
+    | "getServerMaxMoney"
+    | "getServerGrowth"
+  >,
+  hosts: readonly string[],
+  hackingLevel: number,
+): string | undefined {
+  let best: string | undefined;
+  let bestScore = 0;
+  for (const host of hosts) {
+    if (host === HOME || !ns.hasRootAccess(host)) {
+      continue;
+    }
+    if (ns.getServerRequiredHackingLevel(host) > hackingLevel) {
+      continue;
+    }
+    const max = ns.getServerMaxMoney(host);
+    const growth = ns.getServerGrowth(host);
+    if (!Number.isFinite(max) || !Number.isFinite(growth) || growth <= 0) {
+      continue;
+    }
+    const score = max * growth;
+    if (max > 0 && score > bestScore) {
+      best = host;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/**
+ * Sustainable single-thread action cycle: grow the server, hack some of the
+ * growth, then one weaken removes the security both actions added. Deterministic
+ * so a fresh save needs no analyzer RAM and every cycle earns money and XP.
+ */
+export function freshActionForStep(step: number): FreshEconomyAction {
+  switch (step % 3) {
+    case 0:
+      return "grow";
+    case 1:
+      return "hack";
+    default:
+      return "weaken";
+  }
+}
+
+function freshRunId(now: number): string {
+  return `fresh-${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function ensureNodeInProgress(ledger: Ledger, at: number): Ledger {
+  if (ledger.bitnodes["1"] !== undefined) {
+    return ledger;
+  }
+  return {
+    ...ledger,
+    bitnodes: {
+      ...ledger.bitnodes,
+      "1": { status: "in_progress", startedAt: at, completedAt: null },
+    },
+  };
+}
+
+export interface FreshCycleView {
+  readonly hackingLevel: number;
+  readonly money: number;
+  readonly hosts: readonly string[];
+  readonly target: string | undefined;
+  readonly daemon: FreshWorldDaemonState;
+  readonly warnings: readonly string[];
+  readonly nextGoal: string;
+  readonly phase: Phase;
+  readonly manualBoundary: boolean;
+}
+
+const SOURCE_FILE_WARNING =
+  "singularity unavailable (Source-File 4): economy only; no augmentation routing, no Red Pill";
+const MANUAL_FINAL_WARNING =
+  "source-file 4 locked: the final w0r1d_d43m0n action and TOR/port-program purchases are manual in the game UI/terminal";
+
+function describeFreshCycle(
+  ns: FreshNs,
+  hosts: readonly string[],
+  target: string | undefined,
+  daemon: FreshWorldDaemonState,
+  hackingLevel: number,
+): FreshCycleView {
+  const warnings: string[] = [SOURCE_FILE_WARNING, MANUAL_FINAL_WARNING];
+  const manualBoundary = daemon.kind === "hack";
+  if (manualBoundary) {
+    warnings.push(
+      `w0r1d_d43m0n is rooted and hacking level ${hackingLevel} meets ${daemon.required}; singularity is locked, so connect to it and run hack or backdoor in the terminal`,
+    );
+  } else if (daemon.kind === "root") {
+    const requiredPorts = ns.getServerNumPortsRequired(gates.worldDaemonHost);
+    const installed = installedOpeners(ns).map((opener) => opener.program);
+    warnings.push(
+      `w0r1d_d43m0n needs ${requiredPorts} port(s) and is not rooted; installed openers: ${installed.length > 0 ? installed.join(", ") : "none"}; buy missing TOR/port programs manually because singularity is locked`,
+    );
+  }
+  let nextGoal: string;
+  if (manualBoundary) {
+    nextGoal = `manual action: connect to ${gates.worldDaemonHost} and hack or backdoor it from the terminal`;
+  } else if (daemon.kind === "climb") {
+    nextGoal = `reach hacking ${daemon.required} to hack ${gates.worldDaemonHost}`;
+  } else if (daemon.kind === "root") {
+    nextGoal = `root ${gates.worldDaemonHost}`;
+  } else {
+    nextGoal = `locate ${gates.worldDaemonHost} via scan path`;
+  }
+  return {
+    hackingLevel,
+    money: ns.getPlayer().money,
+    hosts,
+    target,
+    daemon,
+    warnings,
+    nextGoal,
+    phase: "worlddaemon",
+    manualBoundary,
+  };
+}
+
+/** Observe once through the cheap APIs and describe the next fresh cycle. */
+export function inspectFreshCycle(ns: FreshNs): FreshCycleView {
+  const hosts = discoverHosts(ns);
+  const hackingLevel = ns.getHackingLevel();
+  rootAvailableServers(ns, hosts, hackingLevel);
+  const daemon = freshWorldDaemonState(ns, hosts, hackingLevel);
+  const target =
+    daemon.kind === "hack"
+      ? gates.worldDaemonHost
+      : selectFreshTarget(ns, hosts, hackingLevel);
+  return describeFreshCycle(ns, hosts, target, daemon, hackingLevel);
+}
+
+function freshStatus(
+  view: FreshCycleView,
+  runId: string,
+  now: number,
+  ledgerWarnings: readonly string[],
+): Status {
+  const warnings = [...new Set([...view.warnings, ...ledgerWarnings])];
+  return {
+    updatedAt: now,
+    runId,
+    phase: view.phase,
+    target: view.target ?? "",
+    hackingLevel: view.hackingLevel,
+    money: view.money,
+    incomePerSec: 0,
+    nextGoal: view.nextGoal,
+    thresholds: { sourceFile4Locked: true },
+    warnings,
+    runState: "running",
+    savingFor: null,
+    bitnodeComplete: false,
+    economyTarget: view.manualBoundary ? null : (view.target ?? null),
+    bladeburnerActive: false,
+  };
+}
+
+function writeFreshStatus(ns: Pick<FreshNs, "write">, status: Status): void {
+  try {
+    ns.write(STATUS_PATH, `${JSON.stringify(status, null, 2)}\n`, "w");
+  } catch {
+    // A failed status write must not crash the economy loop.
+  }
+}
+
+async function performAction(ns: FreshNs, action: FreshEconomyAction, host: string): Promise<void> {
+  switch (action) {
+    case "weaken":
+      await ns.weaken(host);
+      return;
+    case "grow":
+      await ns.grow(host);
+      return;
+    case "hack":
+      await ns.hack(host);
+      return;
+  }
+}
+
+export async function main(ns: FreshNs): Promise<void> {
+  const startedAt = Date.now();
+  const runId = freshRunId(startedAt);
+  const loaded = loadLedger(ns, { now: startedAt, runId });
+  const ledger = ensureNodeInProgress(withRunId(loaded.ledger, runId), startedAt);
+  persistLedger(ns, ledger);
+  ns.tprint("[fresh] economy-only worker started (4 GB home budget, singularity locked)");
+  let step = 0;
+  for (;;) {
+    try {
+      const view = inspectFreshCycle(ns);
+      const status = freshStatus(view, runId, Date.now(), loaded.warnings);
+      writeFreshStatus(ns, status);
+      if (view.manualBoundary || view.target === undefined) {
+        await ns.sleep(IDLE_DELAY_MS);
+        continue;
+      }
+      const action = freshActionForStep(step);
+      step += 1;
+      await performAction(ns, action, view.target);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ns.print(`[fresh] cycle error: ${message}`);
+      try {
+        ns.write(
+          STATUS_PATH,
+          `${JSON.stringify(
+            {
+              updatedAt: Date.now(),
+              runId,
+              phase: "worlddaemon",
+              target: "",
+              hackingLevel: ns.getHackingLevel(),
+              money: ns.getPlayer().money,
+              incomePerSec: 0,
+              nextGoal: "retry after fresh worker error",
+              thresholds: { sourceFile4Locked: true },
+              warnings: [SOURCE_FILE_WARNING, `fresh worker error: ${message}`],
+              runState: "running",
+              savingFor: null,
+              bitnodeComplete: false,
+              economyTarget: null,
+              bladeburnerActive: false,
+            },
+            null,
+            2,
+          )}\n`,
+          "w",
+        );
+      } catch {
+        // Keep the loop alive even if the status write fails.
+      }
+      await ns.sleep(IDLE_DELAY_MS);
+    }
+  }
+}

@@ -62,12 +62,47 @@ describe("singularity-locked game (fresh BN1)", () => {
     expect(observation.augmentations).toEqual([]);
   });
 
-  it("decides an economy action instead of crashing", () => {
+  it("routes the economy-only path to the first world-daemon state instead of crashing", () => {
     const observation = observe(lockedNs());
     const decision = decide(observation, makeConfig(), createLedger("run-locked", 0));
 
-    expect(decision.phase).toBe("money");
+    expect(decision.phase).toBe("worlddaemon");
     expect(decision.actions.length).toBeGreaterThan(0);
+    expect(decision.reason).toMatch(/singularity locked/i);
+    expect(decision.reason).toMatch(/Source-File 4/i);
+    expect(decision.nextGoal).toMatch(/w0r1d_d43m0n|scan path|hacking/i);
+  });
+
+  it("stops at the manual final action when the locked save reaches a rooted world daemon", () => {
+    const base = lockedNs() as unknown as {
+      getServer: (host: string) => unknown;
+      scan: () => string[];
+      getHackingLevel: () => number;
+    };
+    const originalGetServer = base.getServer;
+    base.getServer = (host: string) => {
+      const server = originalGetServer(host) as Record<string, unknown>;
+      if (host === "w0r1d_d43m0n") {
+        return { ...server, requiredHackingSkill: 3_000, hasAdminRights: true };
+      }
+      return server;
+    };
+    base.scan = () => ["w0r1d_d43m0n"];
+    base.getHackingLevel = () => 3_000;
+    const ns = {
+      ...base,
+      getPlayer: () => ({ money: 1_000, skills: { hacking: 1 }, mults: {} }),
+      fileExists: () => false,
+      singularity: lockedNs().singularity,
+    } as unknown as NsPort;
+    const observation = observe(ns);
+    const decision = decide(observation, makeConfig(), createLedger("run-locked-hack", 0));
+
+    expect(decision.phase).toBe("worlddaemon");
+    expect(decision.parked).toBe(true);
+    expect(decision.actions[0]?.type).toBe("idle");
+    expect(decision.warnings.join(" ")).toMatch(/manual/i);
+    expect(decision.warnings.join(" ")).toMatch(/hack or backdoor/i);
   });
 
   it("still plans normally when singularity is available", () => {
@@ -126,8 +161,11 @@ describe("v3.0.1 singularity namespace", () => {
     expect(observation.factions).toEqual([]);
 
     const decision = decide(observation, makeConfig(), createLedger("run-locked-2", 0));
+    expect(decision.phase).toBe("worlddaemon");
+    expect(decision.parked).toBe(false);
     expect(decision.reason).toMatch(/singularity locked/i);
     expect(decision.reason).toMatch(/Source-File 4/i);
+    expect(decision.nextGoal).toMatch(/hacking 3000/i);
   });
 
   it("surfaces an unrelated singularity error instead of misreporting a lock", async () => {
