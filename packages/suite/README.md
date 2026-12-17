@@ -11,7 +11,7 @@ typecheck only, no emit.
 - `src/economy/` — hacking batching, rooting and upgrade purchasing.
 - `src/progression/` — augmentation routing, faction work and donations.
 - `src/completion/` — Daedalus gate and world-daemon completion.
-- `src/campaign/` — per-BitNode multiplier profiles and strategy selection.
+- `src/campaign/` — per-BitNode multiplier profiles (BN1-15) and strategy selection; see [`docs/campaign.md`](../../docs/campaign.md).
 - `src/hacknet/`, `src/contracts/`, `src/stocks/`, `src/sleeves/`,
   `src/gang/`, `src/corporation/`, `src/bladeburner/` — always-on module
   workers, observations, pure strategies, guarded executors and durable state.

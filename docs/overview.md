@@ -41,8 +41,10 @@ for the hacking economy, progression, BN1 completion chain, Hacknet, contracts,
 stocks, sleeves, gang, corporation core and Bladeburner are implemented and
 tested; the bridge transport/mirror/restart path and campaign core are built;
 the official `README`/MIT license/API-coverage matrix are in place. Still open:
-live BN1 validation, corporation expansion, BN13-15/campaign depth, runtime
-control, bridge polling/snapshots/local API and the real React UI.
+live BN1 validation, corporation expansion, campaign depth beyond the BN1-15
+profiles and matching, runtime control, bridge polling/snapshots/local API and
+the real React UI. The campaign profile table lives in
+[`docs/campaign.md`](./campaign.md).
 
 ## Scope Boundary
 

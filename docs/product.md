@@ -53,7 +53,7 @@ Cross-cutting: one declarative config (C), and the constraints the whole product
 - A10 [approved, must] Plans augmentation purchases and aug routing per BitNode from a configured order. | gate: planner test on BN1 and BN6 fixture mults
 - A11 [approved, must] Runs Bladeburner work ranked by success chance and configured stamina rules. | gate: mock-ns Bladeburner test — ranking matches formula
 - A12 [approved, must] Grows faction reputation by donation or work, chosen by BN difficulty and config. | gate: mock-ns test — strategy switch at configured reputation bar
-- A13 [approved, must] Reads current BitNode multipliers and selects the matching strategy; supports BN1-12. | gate: strategy test over all twelve BN fixture profiles
+- A13 [approved, must] Reads current BitNode multipliers and selects the matching strategy; supports BN1-15. | gate: strategy test over all fifteen BN fixture profiles
 - A14 [approved, must] Every module starts, stops and pauses at runtime without restarting the suite. | gate: command e2e — pause and resume gang module mid-run
 - A15 [approved, must] Manual play coexists: the person can take over anytime without breaking state. | gate: e2e — stop suite mid-gang, play manually, restart clean
 - A16 [approved, aim] Works with Offline Elevated Scripts without double-spending or missed cycles. | gate: offline-hours fixture run matches online math

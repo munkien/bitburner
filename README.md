@@ -69,9 +69,10 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
   augmentation installation, faction reputation/donations, BN1 completion
   chain, Hacknet, coding contracts (all 30 solvers), stock market, sleeves
   (including BN10 Covenant), gang, corporation core and Bladeburner depth.
-- Campaign core: BN1-12 multiplier profiles, live BitNode multiplier reads
-  when Source-File 5 is available, per-BitNode strategy selection, ledger
-  progress and next-BitNode routing.
+- Campaign core: BN1-15 multiplier profiles (see
+  [docs/campaign.md](docs/campaign.md) for the profile table), live BitNode
+  multiplier reads when Source-File 5 is available, per-BitNode strategy
+  selection, ledger progress and next-BitNode routing.
 - Fresh BN1 bootstrap: 4 GB-compatible `main.ts` spawn router, the
   economy-only `fresh/worker.ts` for a Source-File-4-locked home, and
   `bootstrap/supervisor.ts` + `orchestrator/worker.ts` for a larger home.
@@ -91,8 +92,9 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
   #13).
 - Corporation expansion (products, research, exports, upgrades, IPO) is not
   implemented (issue #7).
-- Campaign depth (BN13-15 profiles, per-BitNode module overrides, multi-node
-  reset simulation) is not implemented (issues #2-#4).
+- Campaign depth (per-BitNode module overrides, multi-node reset simulation
+  and BN13-15 theme automation; profiles and matching are implemented) is not
+  implemented (issues #3-#4).
 - Runtime module controls and the real bridge-backed React UI are not
   implemented; `packages/ui/prototype` is mock-data only (issues #9, #11, #12).
 - No one-command `npm start` bridge-plus-UI launcher exists yet (K4); run the

@@ -12,7 +12,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 - Corporation core (A7): creation, division, Office/Warehouse APIs, office/employees, required materials, produced-material sales, investment rounds and profitable-division simulation gate.
 - Bladeburner (A11): division auto-join, action ranking by estimated success chance, configured stamina/HP/chaos recovery rules, city policy with population/chaos/community thresholds, contracts, operations, black ops, team size, autolevel, skill upgrades, and fake model for HP/hospitalization, team casualties and random events.
 - Progression depth: per-BitNode augmentation routing, install threshold and configurable donation/work faction reputation policy with re-evaluated state-dependent donation refusals.
-- BitNode campaign core (A13/K7): BN1-12 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
+- BitNode campaign core (A13/K7): BN1-15 multiplier profiles, live multiplier reads with SF5 gating, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - Slim `main.ts` spawn router + `bootstrap/supervisor.ts` + `orchestrator/worker.ts` decision worker (3.85 GB derived router RAM), dedicated `stocks/worker.ts` and `hacknet/worker.ts` workers, orchestrator, ledger, watchdog, recorder, bridge core/mirror/supervisor/restart handling.
 - Config schema, presets and safety tests.
 - Repository surface: root README, MIT license and the checked v3.0.1 NS/Remote API coverage matrix (`npm run coverage`).
@@ -22,7 +22,7 @@ Current state and next priorities. The authoritative requirements remain in [`pr
 
 1. **Live BN1 validation and operations hardening** — record a real in-game run; close bridge restart-ack and command pickup; get the first SF4-enabled BN1 completion recorded.
 2. **Corporation expansion** — products, research trees, exports, corporation upgrades/unlocks, IPO/shares and multi-division coordination.
-3. **BitNode campaign depth** — BN13-15 profiles, per-BitNode module overrides, full multi-node reset simulation and live campaign validation.
+3. **BitNode campaign depth** — per-BitNode module overrides, Stanek's Gift/IPvGO/darknet theme automation, full multi-node reset simulation and live campaign validation.
 4. **Runtime control and coexistence** — command-channel pickup, module pause/resume, manual takeover beyond sleeves, offline elevated scripts.
 5. **Bridge and UI** — polling/snapshots/local API, then the bridge-backed React UI (U1–U11).
 

@@ -35,7 +35,7 @@ The test suite's credibility rests on fixtures being *real*. Rules:
 
 - **Recorded saves.** UI and analysis tests run against recorded real saves, not hand-written objects. A hand-written fixture encodes the author's assumption about the save schema — exactly the assumption under test.
 - **Save fixtures are read-only.** No test writes to a fixture save (C5). Snapshot rotation is tested on copies (K8).
-- **BitNode multiplier profiles.** All twelve BN profiles are fixtures (A13). A strategy that only works on BN1 is not tested by one fixture plus ten `TODO`s.
+- **BitNode multiplier profiles.** All fifteen BN profiles are fixtures (A13). A strategy that only works on BN1 is not tested by one fixture plus fourteen `TODO`s.
 - **Volatile market fixtures.** Stock limit enforcement (A9) requires fixtures with genuine volatility; a flat fixture proves nothing about loss limits.
 - **Contract-type table.** A5's solver test iterates the *current* contract-type table. Adding a type to the game must fail the test until the solver handles it — the table is derived from the game, not hardcoded in the test.
 
