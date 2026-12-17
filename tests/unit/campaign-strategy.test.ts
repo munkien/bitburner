@@ -1,11 +1,13 @@
 /**
  * A13 gate: reads BitNode multipliers and selects the matching strategy over
- * all twelve BitNode fixture profiles, plus the locked-API fallback.
+ * all fifteen valid BitNode fixture profiles, plus the locked-API fallback.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BITNODE_NAMES,
   CAMPAIGN_SEQUENCE,
+  VALID_BITNODES,
   matchBitNodeProfile,
   bitNodeProfile,
   bitNodeProfileMultipliers,
@@ -28,22 +30,81 @@ const EXPECTED_FOCUS: Readonly<Record<number, string>> = {
   10: "sleeves",
   11: "hacking",
   12: "progression",
+  13: "stanek",
+  14: "go",
+  15: "darknet",
 };
 
+interface CampaignFixture {
+  readonly validBitnodes: readonly number[];
+  readonly defaultCampaignSequence: readonly number[];
+  readonly profiles: Readonly<
+    Record<
+      string,
+      {
+        readonly name: string;
+        readonly focus: string;
+        readonly recommendedModules: readonly string[];
+        readonly multipliers: Readonly<Record<string, number>>;
+      }
+    >
+  >;
+}
+
+const fixture = JSON.parse(
+  readFileSync(new URL("../fixtures/campaign-profiles.json", import.meta.url), "utf8"),
+) as CampaignFixture;
+
 describe("A13 BitNode strategy profiles", () => {
-  it("covers exactly BitNodes 1-12 with matching names, focus and modules", () => {
+  it("covers all valid v3.0.1 BitNodes 1-15 with matching names, focus and modules", () => {
+    expect(VALID_BITNODES).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
     expect(CAMPAIGN_SEQUENCE).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    for (const node of CAMPAIGN_SEQUENCE) {
+    expect(CAMPAIGN_SEQUENCE).toEqual(fixture.defaultCampaignSequence);
+    expect(VALID_BITNODES).toEqual(fixture.validBitnodes);
+    for (const node of VALID_BITNODES) {
       const profile = bitNodeProfile(node);
       expect(profile.node, String(node)).toBe(node);
       expect(profile.name, String(node)).toBe(BITNODE_NAMES[node]);
+      expect(profile.name, String(node)).toBe(fixture.profiles[String(node)]?.name);
       expect(profile.focus, String(node)).toBe(EXPECTED_FOCUS[node]);
+      expect(profile.focus, String(node)).toBe(fixture.profiles[String(node)]?.focus);
+      expect(profile.recommendedModules, String(node)).toEqual(
+        fixture.profiles[String(node)]?.recommendedModules,
+      );
       expect(profile.recommendedModules.length, String(node)).toBeGreaterThan(0);
+      expect(Object.keys(profile.multipliers).sort(), String(node)).toEqual(
+        Object.keys(fixture.profiles[String(node)]!.multipliers).sort(),
+      );
     }
   });
 
-  it("matches every BitNode fixture profile by its multipliers and selects its strategy", () => {
+  it("keeps BN1-12 profile results unchanged against the pinned fixture", () => {
     for (const node of CAMPAIGN_SEQUENCE) {
+      const profile = bitNodeProfile(node, 1);
+      expect(
+        {
+          name: profile.name,
+          focus: profile.focus,
+          recommendedModules: profile.recommendedModules,
+          multipliers: profile.multipliers,
+        },
+        `BN${node}`,
+      ).toEqual(fixture.profiles[String(node)]);
+    }
+  });
+
+  it("transcribes v3.0.1 BN13-15 multipliers from their BitNode.tsx cases", () => {
+    expect(bitNodeProfileMultipliers(13, 1)).toEqual(fixture.profiles["13"]?.multipliers);
+    expect(bitNodeProfileMultipliers(14, 1)).toEqual(fixture.profiles["14"]?.multipliers);
+    expect(bitNodeProfileMultipliers(15, 1)).toEqual(fixture.profiles["15"]?.multipliers);
+    expect(bitNodeProfileMultipliers(13, 1).WorldDaemonDifficulty).toBe(3);
+    expect(bitNodeProfileMultipliers(14, 1).WorldDaemonDifficulty).toBe(5);
+    expect(bitNodeProfileMultipliers(15, 1).DaedalusAugsRequirement).toBe(20);
+    expect(new Set([13, 14, 15].map((node) => bitNodeProfile(node).focus)).size).toBe(3);
+  });
+
+  it("matches every BitNode fixture profile by its multipliers and selects its strategy", () => {
+    for (const node of VALID_BITNODES) {
       const multipliers = bitNodeProfileMultipliers(node, 1);
       expect(matchBitNodeProfile(multipliers), String(node)).toEqual({ node, level: 1 });
       const strategy = selectBitNodeStrategy({ node, level: 1, multipliers });
@@ -51,6 +112,17 @@ describe("A13 BitNode strategy profiles", () => {
       expect(strategy.focus, String(node)).toBe(EXPECTED_FOCUS[node]);
       expect(strategy.multiplierSource, String(node)).toBe("api");
       expect(strategy.multipliers).toEqual(multipliers);
+    }
+  });
+
+  it("identifies BN13-15 from API-shaped multiplier tables regardless of reset node", () => {
+    for (const node of [13, 14, 15]) {
+      const multipliers = bitNodeProfileMultipliers(node, 1);
+      const strategy = selectBitNodeStrategy({ node: 1, level: 1, multipliers });
+      expect(strategy.node, String(node)).toBe(node);
+      expect(strategy.name, String(node)).toBe(BITNODE_NAMES[node]);
+      expect(strategy.focus, String(node)).toBe(EXPECTED_FOCUS[node]);
+      expect(strategy.multiplierSource, String(node)).toBe("api");
     }
   });
 
