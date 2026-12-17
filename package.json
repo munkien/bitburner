@@ -19,7 +19,10 @@
     "lint": "eslint .",
     "format:check": "prettier --check .",
     "push": "node tools/push.mjs",
-    "bridge": "tsx packages/bridge/src/index.ts"
+    "bridge": "tsx packages/bridge/src/index.ts",
+    "coverage": "node tools/api-coverage.mjs --check",
+    "coverage:write": "node tools/api-coverage.mjs --write",
+    "coverage:manifest": "node tools/api-coverage.mjs --write-manifest"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

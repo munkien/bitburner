@@ -1,0 +1,2173 @@
+{
+  "source": {
+    "project": "bitburner-official/bitburner-src",
+    "tag": "v3.0.1",
+    "definitionsPath": "src/ScriptEditor/NetscriptDefinitions.d.ts",
+    "definitionsSha256": "bfabb0f495cc89133ba042420f5d6d514c7f068502565e3bc5f90da5e60242ed",
+    "remoteMethodsPath": "packages/bridge/src/protocol.ts"
+  },
+  "ns": [
+    {
+      "name": "ns.alert",
+      "kind": "method"
+    },
+    {
+      "name": "ns.args",
+      "kind": "property"
+    },
+    {
+      "name": "ns.asleep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.atExit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionAutolevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionCountRemaining",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionCurrentLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionCurrentTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionEstimatedSuccessChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionMaxLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionRankGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionRankLoss",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionRepGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionSuccesses",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getActionTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getBlackOpNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getBlackOpRank",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getBonusTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getCity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getCityChaos",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getCityCommunities",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getCityEstimatedPopulation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getContractNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getCurrentAction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getGeneralActionNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getNextBlackOp",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getOperationNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getRank",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getSkillLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getSkillNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getSkillPoints",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getSkillUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getStamina",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.getTeamSize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.inBladeburner",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.joinBladeburnerDivision",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.joinBladeburnerFaction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.nextUpdate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.setActionAutolevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.setActionLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.setTeamSize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.startAction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.stopBladeburnerAction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.switchCity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.bladeburner.upgradeSkill",
+      "kind": "method"
+    },
+    {
+      "name": "ns.brutessh",
+      "kind": "method"
+    },
+    {
+      "name": "ns.clear",
+      "kind": "method"
+    },
+    {
+      "name": "ns.clearLog",
+      "kind": "method"
+    },
+    {
+      "name": "ns.clearPort",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.deleteServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.getRamLimit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.getServerCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.getServerLimit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.getServerNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.getServerUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.purchaseServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.renameServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.cloud.upgradeServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.attempt",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.createDummyContract",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getContract",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getContractType",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getContractTypes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getDescription",
+      "kind": "method"
+    },
+    {
+      "name": "ns.codingcontract.getNumTriesRemaining",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.acceptInvestmentOffer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.bribe",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.bulkPurchase",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.buyBackShares",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.buyMaterial",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.buyTea",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.canCreateCorporation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.cancelExportMaterial",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.createCorporation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.discontinueProduct",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.expandCity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.expandIndustry",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.exportMaterial",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getBonusTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getConstants",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getCorporation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getDivision",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getHireAdVertCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getHireAdVertCount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getIndustryData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getInvestmentOffer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getMaterial",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getMaterialData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getOffice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getOfficeSizeUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getProduct",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getResearchCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getUnlockCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getUpgradeLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getUpgradeLevelCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getUpgradeWarehouseCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.getWarehouse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.goPublic",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hasCorporation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hasResearched",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hasUnlock",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hasWarehouse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hireAdVert",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.hireEmployee",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.issueDividends",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.issueNewShares",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.levelUpgrade",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.limitMaterialProduction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.limitProductProduction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.makeProduct",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.nextUpdate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.purchaseUnlock",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.purchaseWarehouse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.research",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.sellDivision",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.sellMaterial",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.sellProduct",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.sellShares",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setJobAssignment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setMaterialMarketTA1",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setMaterialMarketTA2",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setProductMarketTA1",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setProductMarketTA2",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setSmartSupply",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.setSmartSupplyOption",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.throwParty",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.upgradeOfficeSize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.corporation.upgradeWarehouse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.disableLog",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.authenticate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.connectToSession",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getBlockedRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getDarknetInstability",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getDepth",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getServerDetails",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getServerRequiredCharismaLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getStasisLinkLimit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.getStasisLinkedServers",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.heartbleed",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.induceServerMigration",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.isDarknetServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.labradar",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.labreport",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.memoryReallocation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.nextMutation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.openCache",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.phishingAttack",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.probe",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.promoteStock",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.setStasisLink",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnet.unleashStormSeed",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dnsLookup",
+      "kind": "method"
+    },
+    {
+      "name": "ns.dynamicImport",
+      "kind": "method"
+    },
+    {
+      "name": "ns.enableLog",
+      "kind": "method"
+    },
+    {
+      "name": "ns.enums",
+      "kind": "property"
+    },
+    {
+      "name": "ns.exec",
+      "kind": "method"
+    },
+    {
+      "name": "ns.exit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.fileExists",
+      "kind": "method"
+    },
+    {
+      "name": "ns.flags",
+      "kind": "method"
+    },
+    {
+      "name": "ns.format.number",
+      "kind": "method"
+    },
+    {
+      "name": "ns.format.percent",
+      "kind": "method"
+    },
+    {
+      "name": "ns.format.ram",
+      "kind": "method"
+    },
+    {
+      "name": "ns.format.time",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.bladeburner.skillMaxUpgradeCount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.dnet.getAuthenticateTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.dnet.getExpectedRamBlockRemoved",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.dnet.getHeartbleedTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.ascensionMultiplier",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.ascensionPointsGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.moneyGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.respectGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.wantedLevelGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.gang.wantedPenalty",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.growAmount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.growPercent",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.growThreads",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.growTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.hackChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.hackExp",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.hackPercent",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.hackTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.weakenEffect",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacking.weakenTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.constants",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.coreUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.hacknetNodeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.levelUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.moneyGainRate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetNodes.ramUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.cacheUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.constants",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.coreUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.hacknetServerCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.hashGainRate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.hashUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.levelUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.hacknetServers.ramUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.mockPerson",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.mockPlayer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.mockServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.reputation.calculateFavorToRep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.reputation.calculateRepToFavor",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.reputation.donationForRep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.reputation.repFromDonation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.reputation.sharePower",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.skills.calculateExp",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.skills.calculateSkill",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.companyGains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.crimeGains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.crimeSuccessChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.factionGains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.gymGains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.formulas.work.universityGains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ftpcrack",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.ascendMember",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.canRecruitMember",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.createGang",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getAllGangInformation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getAscensionResult",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getBonusTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getChanceToWinClash",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getEquipmentCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getEquipmentNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getEquipmentStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getEquipmentType",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getGangInformation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getInstallResult",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getMemberInformation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getMemberNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getRecruitsAvailable",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getTaskNames",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.getTaskStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.inGang",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.nextUpdate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.purchaseEquipment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.recruitMember",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.renameMember",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.respectForNextRecruit",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.setMemberTask",
+      "kind": "method"
+    },
+    {
+      "name": "ns.gang.setTerritoryWarfare",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getBitNodeMultipliers",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getFavorToDonate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getFileMetadata",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getFunctionRamCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getGrowTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getHackTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getHackingLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getHackingMultipliers",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getHacknetMultipliers",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getHostname",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getIP",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getMoneySources",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getPlayer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getPortHandle",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getRecentScripts",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getResetInfo",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getRunningScript",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getScriptExpGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getScriptIncome",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getScriptLogs",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getScriptName",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getScriptRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerBaseSecurityLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerGrowth",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerMaxMoney",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerMaxRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerMinSecurityLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerMoneyAvailable",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerNumPortsRequired",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerRequiredHackingLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerSecurityLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getServerUsedRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getSharePower",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getTotalScriptExpGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getTotalScriptIncome",
+      "kind": "method"
+    },
+    {
+      "name": "ns.getWeakenTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.clearAllPointHighlights",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.clearPointHighlight",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.getChains",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.getControlledEmptyNodes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.getLiberties",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.getStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.getValidMoves",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.highlightPoint",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.resetStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.analysis.setTestingBoardState",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.destroyNode",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.getCheatCount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.getCheatSuccessChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.playTwoMoves",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.removeRouter",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.cheat.repairOfflineNode",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.getBoardState",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.getCurrentPlayer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.getGameState",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.getMoveHistory",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.getOpponent",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.makeMove",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.opponentNextTurn",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.passTurn",
+      "kind": "method"
+    },
+    {
+      "name": "ns.go.resetBoardState",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grafting.getAugmentationGraftPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grafting.getAugmentationGraftTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grafting.getGraftableAugmentations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grafting.graftAugmentation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grafting.waitForOngoingGrafting",
+      "kind": "method"
+    },
+    {
+      "name": "ns.grow",
+      "kind": "method"
+    },
+    {
+      "name": "ns.growthAnalyze",
+      "kind": "method"
+    },
+    {
+      "name": "ns.growthAnalyzeSecurity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hack",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hackAnalyze",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hackAnalyzeChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hackAnalyzeSecurity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hackAnalyzeThreads",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getCacheUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getCoreUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getHashUpgradeLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getHashUpgrades",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getLevelUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getNodeStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getPurchaseNodeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getRamUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getStudyMult",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.getTrainingMult",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.hashCapacity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.hashCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.maxNumNodes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.numHashes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.numNodes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.purchaseNode",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.spendHashes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.upgradeCache",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.upgradeCore",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.upgradeLevel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hacknet.upgradeRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hasRootAccess",
+      "kind": "method"
+    },
+    {
+      "name": "ns.hasTorRouter",
+      "kind": "method"
+    },
+    {
+      "name": "ns.heart.break",
+      "kind": "method"
+    },
+    {
+      "name": "ns.httpworm",
+      "kind": "method"
+    },
+    {
+      "name": "ns.infiltration.getInfiltration",
+      "kind": "method"
+    },
+    {
+      "name": "ns.infiltration.getPossibleLocations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.isLogEnabled",
+      "kind": "method"
+    },
+    {
+      "name": "ns.isRunning",
+      "kind": "method"
+    },
+    {
+      "name": "ns.kill",
+      "kind": "method"
+    },
+    {
+      "name": "ns.killall",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ls",
+      "kind": "method"
+    },
+    {
+      "name": "ns.mv",
+      "kind": "method"
+    },
+    {
+      "name": "ns.nextPortWrite",
+      "kind": "method"
+    },
+    {
+      "name": "ns.nuke",
+      "kind": "method"
+    },
+    {
+      "name": "ns.peek",
+      "kind": "method"
+    },
+    {
+      "name": "ns.pid",
+      "kind": "property"
+    },
+    {
+      "name": "ns.print",
+      "kind": "method"
+    },
+    {
+      "name": "ns.printRaw",
+      "kind": "method"
+    },
+    {
+      "name": "ns.printf",
+      "kind": "method"
+    },
+    {
+      "name": "ns.prompt",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ps",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ramOverride",
+      "kind": "method"
+    },
+    {
+      "name": "ns.read",
+      "kind": "method"
+    },
+    {
+      "name": "ns.readPort",
+      "kind": "method"
+    },
+    {
+      "name": "ns.relaysmtp",
+      "kind": "method"
+    },
+    {
+      "name": "ns.rm",
+      "kind": "method"
+    },
+    {
+      "name": "ns.run",
+      "kind": "method"
+    },
+    {
+      "name": "ns.scan",
+      "kind": "method"
+    },
+    {
+      "name": "ns.scp",
+      "kind": "method"
+    },
+    {
+      "name": "ns.scriptKill",
+      "kind": "method"
+    },
+    {
+      "name": "ns.scriptRunning",
+      "kind": "method"
+    },
+    {
+      "name": "ns.self",
+      "kind": "method"
+    },
+    {
+      "name": "ns.serverExists",
+      "kind": "method"
+    },
+    {
+      "name": "ns.share",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.applyToCompany",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.b1tflum3",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.cat",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.checkFactionInvitations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.commitCrime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.connect",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.createProgram",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.destroyW0r1dD43m0n",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.donateToFaction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.exportGame",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.exportGameBonus",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationBasePrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationFactions",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationPrereq",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationRepReq",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getAugmentationsFromFaction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCompanyFavor",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCompanyFavorGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCompanyPositionInfo",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCompanyPositions",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCompanyRep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCrimeChance",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCrimeStats",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCurrentServer",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getCurrentWork",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getDarkwebProgramCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getDarkwebPrograms",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionEnemies",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionFavor",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionFavorGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionInviteRequirements",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionRep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getFactionWorkTypes",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getHackingLevelRequirementOfProgram",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getOwnedAugmentations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getOwnedSourceFiles",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getSaveData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getUnlockedAchievements",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getUpgradeHomeCoresCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.getUpgradeHomeRamCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.goToLocation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.gymWorkout",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.hospitalize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.installAugmentations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.installBackdoor",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.isBusy",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.isFocused",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.joinFaction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.manualHack",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.purchaseAugmentation",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.purchaseProgram",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.purchaseTor",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.quitJob",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.setFocus",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.softReset",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.stopAction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.travelToCity",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.universityCourse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.upgradeHomeCores",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.upgradeHomeRam",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.workForCompany",
+      "kind": "method"
+    },
+    {
+      "name": "ns.singularity.workForFaction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleep",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getMemoryUpgradeCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getNumSleeves",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleeve",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleeveAugmentationPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleeveAugmentationRepReq",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleeveAugmentations",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleeveCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getSleevePurchasableAugs",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.getTask",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.purchaseSleeve",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.purchaseSleeveAug",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToBladeburnerAction",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToCommitCrime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToCompanyWork",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToFactionWork",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToGymWorkout",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToIdle",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToShockRecovery",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToSynchronize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.setToUniversityCourse",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.travel",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sleeve.upgradeMemory",
+      "kind": "method"
+    },
+    {
+      "name": "ns.spawn",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sprintf",
+      "kind": "method"
+    },
+    {
+      "name": "ns.sqlinject",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.acceptGift",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.activeFragments",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.canPlaceFragment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.chargeFragment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.clearGift",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.fragmentDefinitions",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.getFragment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.giftHeight",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.giftWidth",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.placeFragment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stanek.removeFragment",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.buyShort",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.buyStock",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.cancelOrder",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getAskPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getBidPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getBonusTime",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getConstants",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getForecast",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getMaxShares",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getOrders",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getOrganization",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getPosition",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getPrice",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getPurchaseCost",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getSaleGain",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getSymbols",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.getVolatility",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.has4SData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.has4SDataTixApi",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.hasTixApiAccess",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.hasWseAccount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.nextUpdate",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.placeOrder",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.purchase4SMarketData",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.purchase4SMarketDataTixApi",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.purchaseTixApi",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.purchaseWseAccount",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.sellShort",
+      "kind": "method"
+    },
+    {
+      "name": "ns.stock.sellStock",
+      "kind": "method"
+    },
+    {
+      "name": "ns.toast",
+      "kind": "method"
+    },
+    {
+      "name": "ns.tprint",
+      "kind": "method"
+    },
+    {
+      "name": "ns.tprintRaw",
+      "kind": "method"
+    },
+    {
+      "name": "ns.tprintf",
+      "kind": "method"
+    },
+    {
+      "name": "ns.tryWritePort",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.clearTerminal",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.closeTail",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.getGameInfo",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.getStyles",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.getTheme",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.moveTail",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.openTail",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.renderTail",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.resetStyles",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.resetTheme",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.resizeTail",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.setStyles",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.setTailFontSize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.setTailMinimized",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.setTailTitle",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.setTheme",
+      "kind": "method"
+    },
+    {
+      "name": "ns.ui.windowSize",
+      "kind": "method"
+    },
+    {
+      "name": "ns.vsprintf",
+      "kind": "method"
+    },
+    {
+      "name": "ns.weaken",
+      "kind": "method"
+    },
+    {
+      "name": "ns.weakenAnalyze",
+      "kind": "method"
+    },
+    {
+      "name": "ns.wget",
+      "kind": "method"
+    },
+    {
+      "name": "ns.write",
+      "kind": "method"
+    },
+    {
+      "name": "ns.writePort",
+      "kind": "method"
+    }
+  ],
+  "remote": [
+    {
+      "name": "calculateRam",
+      "kind": "method"
+    },
+    {
+      "name": "deleteFile",
+      "kind": "method"
+    },
+    {
+      "name": "getAllFileMetadata",
+      "kind": "method"
+    },
+    {
+      "name": "getAllFiles",
+      "kind": "method"
+    },
+    {
+      "name": "getAllServers",
+      "kind": "method"
+    },
+    {
+      "name": "getDefinitionFile",
+      "kind": "method"
+    },
+    {
+      "name": "getFile",
+      "kind": "method"
+    },
+    {
+      "name": "getFileMetadata",
+      "kind": "method"
+    },
+    {
+      "name": "getFileNames",
+      "kind": "method"
+    },
+    {
+      "name": "getSaveFile",
+      "kind": "method"
+    },
+    {
+      "name": "pushFile",
+      "kind": "method"
+    }
+  ]
+}
