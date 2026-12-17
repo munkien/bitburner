@@ -3,6 +3,7 @@
  * level floor, run the final hack, and complete BitNode 1 in the ledger.
  */
 
+import { BOOTSTRAP_ENTRYPOINT } from "../bootstrap/router.ts";
 import { DEFAULT_BITNODE, markBitnodeComplete } from "../orchestrator/ledger.ts";
 import type { NsPort } from "../orchestrator/ns.ts";
 import {
@@ -159,7 +160,9 @@ export async function destroyWorldDaemon(
       reason: `could not persist the completion ledger; refusing to call singularity.destroyW0r1dD43m0n(${nextBitnode})`,
     };
   }
-  context.ns.singularity.destroyW0r1dD43m0n(nextBitnode);
+  // BitNode entry kills every running script; the callback restarts the suite
+  // router in the next node so the post-reset Homicide objective runs there.
+  context.ns.singularity.destroyW0r1dD43m0n(nextBitnode, BOOTSTRAP_ENTRYPOINT);
   return {
     destroyed: true,
     reason: `destroyed ${target} via singularity.destroyW0r1dD43m0n(${nextBitnode})`,

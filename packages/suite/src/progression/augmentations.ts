@@ -4,6 +4,7 @@
  * imperative path that may call `installAugmentations`.
  */
 
+import { BOOTSTRAP_ENTRYPOINT } from "../bootstrap/router.ts";
 import type { Config } from "../config/types.ts";
 import { effectiveReserve, evaluateSpend } from "../orchestrator/budget.ts";
 import { effectiveAugmentationPriority } from "./policy.ts";
@@ -356,7 +357,9 @@ export function installLedgerFirst(
       ledger,
     };
   }
-  ns.singularity.installAugmentations();
+  // Prestige kills every running script; the callback restarts the suite
+  // router after the reset so the next cycle can resume (including Homicide).
+  ns.singularity.installAugmentations(BOOTSTRAP_ENTRYPOINT);
   return { ok: true, names, ledger: next };
 }
 

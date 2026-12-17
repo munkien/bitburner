@@ -9,7 +9,9 @@ import { mergeConfig } from "../../packages/suite/src/config/load.ts";
 import {
   HOMICIDE_CRIME,
   buildCrimeStatus,
+  crimeKillsWarning,
   homicideRequired,
+  observationAfterExecution,
   parseCrimeSignal,
 } from "../../packages/suite/src/crime/signal.ts";
 import { createActionExecutor } from "../../packages/suite/src/orchestrator/act.ts";
@@ -18,7 +20,7 @@ import {
   createLedger,
   recordAugmentationPurchase,
 } from "../../packages/suite/src/orchestrator/ledger.ts";
-import { runOrchestrator } from "../../packages/suite/src/orchestrator/loop.ts";
+import { runOrchestrator, runTick } from "../../packages/suite/src/orchestrator/loop.ts";
 import { STATUS_PATH } from "../../packages/suite/src/orchestrator/signal.ts";
 import { createFakeNs } from "../../packages/suite/src/testing/fakeNs.ts";
 import { loadBn1Fixture, withSleeveWorld } from "../../packages/suite/src/testing/fixtures.ts";
@@ -148,6 +150,68 @@ describe("crime signal", () => {
     expect(homicideRequired(undefined, DEFAULTS.crime)).toBe(false);
     expect(homicideRequired(0, DEFAULTS.crime)).toBe(true);
     expect(homicideRequired(30, DEFAULTS.crime)).toBe(false);
+
+    const unknownKills = makeObservation({
+      player: { money: 1_000, hackingLevel: 1, portOpeners: [] },
+    });
+    expect(crimeKillsWarning(unknownKills, DEFAULTS)).toMatch(/numPeopleKilled unavailable/);
+    expect(
+      crimeKillsWarning(
+        { ...unknownKills, singularityAvailable: false },
+        DEFAULTS,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("projects executed crime changes into the post-tick status state", () => {
+    const idle = makeObservation({
+      player: { money: 1_000, hackingLevel: 1, portOpeners: [], numPeopleKilled: 0, currentWork: null },
+    });
+    const committed = observationAfterExecution(
+      idle,
+      [{ type: "commitCrime", crime: HOMICIDE_CRIME, reason: "test" }],
+      [{ action: "commitCrime", ok: true, detail: "ok" }],
+    );
+    expect(committed.player.currentWork).toEqual({ type: "CRIME", crimeType: HOMICIDE_CRIME });
+    expect(buildCrimeStatus(committed, DEFAULTS)).toMatchObject({
+      required: true,
+      kills: 0,
+      active: true,
+    });
+
+    const working = makeObservation({
+      player: {
+        money: 1_000,
+        hackingLevel: 1,
+        portOpeners: [],
+        numPeopleKilled: 30,
+        currentWork: { type: "CRIME", crimeType: HOMICIDE_CRIME },
+      },
+    });
+    const stopped = observationAfterExecution(
+      working,
+      [{ type: "stopAction", reason: "target met" }],
+      [{ action: "stopAction", ok: true, detail: "target met" }],
+    );
+    expect(buildCrimeStatus(stopped, DEFAULTS)).toMatchObject({
+      required: false,
+      active: false,
+    });
+
+    const reset = observationAfterExecution(
+      working,
+      [{ type: "installAugmentations", names: [GEN1], reason: "install" }],
+      [{ action: "installAugmentations", ok: true, detail: "installed" }],
+    );
+    expect(reset.player).toMatchObject({ numPeopleKilled: 0, currentWork: null });
+    expect(buildCrimeStatus(reset, DEFAULTS)).toMatchObject({
+      required: true,
+      kills: 0,
+      active: false,
+    });
+    expect(
+      buildCrimeStatus(reset, DEFAULTS, { bitnodeComplete: true }).required,
+    ).toBe(false);
   });
 });
 
@@ -233,7 +297,7 @@ describe("orchestrator Homicide decision", () => {
     );
   });
 
-  it("does not add Homicide when singularity is locked or the tick installs/ends the node", () => {
+  it("does not add Homicide when singularity is locked", () => {
     const locked = makeObservation({
       player: {
         money: 1_000,
@@ -248,7 +312,9 @@ describe("orchestrator Homicide decision", () => {
         (action) => action.type === "commitCrime",
       ),
     ).toBe(false);
+  });
 
+  it("withholds install and world-daemon destruction until the kill target is met", () => {
     const installObservation = makeObservation({
       player: {
         money: 1_000_000_000,
@@ -258,24 +324,102 @@ describe("orchestrator Homicide decision", () => {
       },
       ownedAugmentations: [GEN1],
     });
+    const installConfig = makeConfig({
+      spending: { ...makeConfig().spending, augmentations: { cap: 1 } },
+      augmentations: { priority: [GEN1], keepReserve: 0 },
+    });
     const ledger = recordAugmentationPurchase(
       createLedger("run", 0),
       GEN1,
       "CyberSec",
       1_000,
     );
-    const installDecision = decide(
-      installObservation,
-      makeConfig({
-        spending: { ...makeConfig().spending, augmentations: { cap: 1 } },
-        augmentations: { priority: [GEN1], keepReserve: 0 },
-      }),
+    const installBlocked = decide(installObservation, installConfig, ledger);
+    expect(installBlocked.actions).toEqual([
+      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
+    ]);
+    const installAllowed = decide(
+      { ...installObservation, player: { ...installObservation.player, numPeopleKilled: 30 } },
+      installConfig,
       ledger,
     );
-    expect(installDecision.actions).toEqual([
+    expect(installAllowed.actions).toEqual([
       expect.objectContaining({ type: "installAugmentations" }),
     ]);
-    expect(installDecision.actions.some((action) => action.type === "commitCrime")).toBe(false);
+
+    const daemonObservation = makeObservation({
+      player: {
+        money: 0,
+        hackingLevel: 3_000,
+        portOpeners: [],
+        numPeopleKilled: 0,
+      },
+      servers: [
+        makeServer({
+          hostname: "w0r1d_d43m0n",
+          hasAdminRights: true,
+          requiredHackingSkill: 3_000,
+        }),
+      ],
+      installedAugmentations: ["The Red Pill"],
+      ownedAugmentations: ["The Red Pill"],
+    });
+    const daemonConfig = makeConfig();
+    const daemonLedger = createLedger("run", 0);
+    const daemonBlocked = decide(daemonObservation, daemonConfig, daemonLedger);
+    expect(daemonBlocked.actions).toEqual([
+      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
+    ]);
+    const daemonAllowed = decide(
+      { ...daemonObservation, player: { ...daemonObservation.player, numPeopleKilled: 30 } },
+      daemonConfig,
+      daemonLedger,
+    );
+    expect(daemonAllowed.actions).toEqual([
+      expect.objectContaining({ type: "hackWorldDaemon" }),
+    ]);
+  });
+
+  it("stops an active Homicide after the target is reached or the objective is disabled", () => {
+    const farmObservation = makeObservation({
+      player: {
+        money: 1_000,
+        hackingLevel: 1,
+        portOpeners: [],
+        numPeopleKilled: 30,
+        currentWork: { type: "CRIME", crimeType: HOMICIDE_CRIME },
+      },
+      servers: [
+        makeServer({
+          hostname: "n00dles",
+          hasAdminRights: true,
+          moneyAvailable: 1_750_000,
+          moneyMax: 1_750_000,
+        }),
+      ],
+    });
+    const config = makeConfig();
+    const met = decide(farmObservation, config, createLedger("run", 0));
+    expect(met.actions).toContainEqual(
+      expect.objectContaining({ type: "stopAction" }),
+    );
+    const disabled = decide(
+      { ...farmObservation, player: { ...farmObservation.player, numPeopleKilled: 0 } },
+      { ...config, crime: { ...config.crime, enabled: false } },
+      createLedger("run", 0),
+    );
+    expect(disabled.actions).toContainEqual(
+      expect.objectContaining({ type: "stopAction" }),
+    );
+    const below = decide(
+      { ...farmObservation, player: { ...farmObservation.player, numPeopleKilled: 0 } },
+      config,
+      createLedger("run", 0),
+    );
+    expect(below.actions.some((action) => action.type === "stopAction")).toBe(false);
+    expect(below.actions).toContainEqual(
+      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
+    );
   });
 });
 
@@ -344,6 +488,37 @@ describe("Homicide action execution and reset cycle", () => {
     expect(fake.calls.filter((call) => call.method === "singularity.commitCrime")).toHaveLength(1);
   });
 
+  it("warns in status when the player kill counter cannot be read", async () => {
+    const fixture = loadBn1Fixture("sf4");
+    const fake = createFakeNs({ fixture, scriptRam: {} });
+    const ns = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "getPlayer") {
+          return () => {
+            const player = { ...(target.getPlayer() as unknown as Record<string, unknown>) };
+            delete player["numPeopleKilled"];
+            return player;
+          };
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    }) as typeof fake.ns;
+    const config = fixture.config;
+    const result = await runTick({
+      ns,
+      config,
+      ledger: createLedger("run", 0),
+      runId: "crime-warning",
+      tick: 0,
+      now: 1_000,
+      executor: createActionExecutor(ns, {
+        config,
+        batchLauncher: () => ({ launched: 0 }),
+      }),
+    });
+    expect(result.status.warnings.join(" ")).toMatch(/numPeopleKilled unavailable/);
+  });
+
   it("credits kills over time, stops when work changes, and resets kills on prestige", () => {
     const fixture = loadBn1Fixture("sf4");
     const fake = createFakeNs({ fixture, scriptRam: {} });
@@ -366,6 +541,12 @@ describe("Homicide action execution and reset cycle", () => {
     fake.ns.singularity.installAugmentations();
     expect(fake.ns.getPlayer().numPeopleKilled).toBe(0);
     expect(fake.ns.singularity.getCurrentWork()).toBeNull();
+
+    // stopAction clears an active crime and returns false when already idle.
+    expect(fake.ns.singularity.commitCrime(HOMICIDE_CRIME)).toBe(3_000);
+    expect(fake.ns.singularity.stopAction()).toBe(true);
+    expect(fake.ns.singularity.getCurrentWork()).toBeNull();
+    expect(fake.ns.singularity.stopAction()).toBe(false);
   });
 
   it("re-engages Homicide after the target and again after an augmentation reset", async () => {
@@ -432,8 +613,13 @@ describe("Homicide action execution and reset cycle", () => {
     });
     expect(fake.calls.filter((call) => call.method === "singularity.commitCrime")).toHaveLength(2);
     const afterReset = JSON.parse(fake.ns.read(STATUS_PATH)) as {
-      crime?: { required: boolean; kills: number };
+      crime?: { required: boolean; kills: number; active: boolean };
     };
-    expect(afterReset.crime).toMatchObject({ required: true, kills: 0, targetKills: 2 });
+    expect(afterReset.crime).toMatchObject({
+      required: true,
+      kills: 0,
+      targetKills: 2,
+      active: true,
+    });
   });
 });

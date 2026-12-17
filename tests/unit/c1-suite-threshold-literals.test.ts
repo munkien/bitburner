@@ -27,7 +27,7 @@ function walkTsFiles(dir: string): string[] {
  * quantities — array indices and string keys such as `bitnodes["1"]` are fine.
  */
 const QUANTITY_TERMS =
-  "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel|hp|chaos|population|communit|skillpoint";
+  "money|ram|time|msec|security|rep|favor|cost|price|cap|reserve|thread|balance|hackinglevel|hp|chaos|population|communit|skillpoint|kill|signalm";
 const QUANTITY = String.raw`[A-Za-z0-9_.$]*(?:${QUANTITY_TERMS})[A-Za-z0-9_.$]*`;
 const NUMBER = String.raw`-?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?`;
 const PATTERNS = [
@@ -134,6 +134,11 @@ describe("C1: no bare threshold literals in suite code", () => {
     expect(findThresholdLiterals("const ramCap = 1_000;")).toEqual(["1_000"]);
     expect(findThresholdLiterals("if (config.spending.reserve > 1e12) {}")).toEqual(["1e12"]);
     expect(findThresholdLiterals("if (money > 100e9) {}")).toEqual(["100e9"]);
+    expect(findThresholdLiterals("if (config.crime.targetKills > 30) {}")).toEqual(["30"]);
+    expect(findThresholdLiterals("if (config.crime.signalMaxAgeMs > 60000) {}")).toEqual([
+      "60000",
+    ]);
+    expect(findThresholdLiterals("const target = { targetKills: 30 };")).toEqual(["30"]);
 
     expect(findThresholdLiterals('ledger.bitnodes["1"].status = "complete";')).toEqual([]);
     expect(findThresholdLiterals("const first = augmentations[1];")).toEqual([]);
@@ -184,6 +189,9 @@ describe("C1: no bare threshold literals in suite code", () => {
       "hpLowPercent",
       "hpHighPercent",
       "hpSafetyPercent",
+      "crime",
+      "targetKills",
+      "signalMaxAgeMs",
     ];
     const re = new RegExp(`\\b(${names.join("|")})\\s*[<>]=?\\s*-?(?:[1-9]\\d*|\\d+\\.\\d+)\\b`);
     for (const file of walkTsFiles(suiteDir)) {

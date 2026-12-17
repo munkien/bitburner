@@ -9,7 +9,7 @@
  */
 import type { Config } from "../config/types.ts";
 import { STATUS_PATH } from "../orchestrator/signal.ts";
-import type { Observation } from "../orchestrator/types.ts";
+import type { Action, ActionResult, Observation } from "../orchestrator/types.ts";
 
 export { STATUS_PATH };
 export const HOMICIDE_CRIME = "Homicide";
@@ -52,22 +52,98 @@ export function homicideRequired(
 export function buildCrimeStatus(
   observation: Observation,
   config: Config,
+  options: { readonly bitnodeComplete?: boolean } = {},
 ): CrimeStatusRecord {
   const kills = finiteNumber(observation.player.numPeopleKilled)
     ? observation.player.numPeopleKilled
     : 0;
   const work = observation.player.currentWork;
   return {
-    required: observation.singularityAvailable && homicideRequired(
-      observation.player.numPeopleKilled,
-      config.crime,
-    ),
+    required:
+      observation.singularityAvailable &&
+      options.bitnodeComplete !== true &&
+      homicideRequired(observation.player.numPeopleKilled, config.crime),
     crime: HOMICIDE_CRIME,
     kills,
     targetKills: config.crime.targetKills,
     active:
       work?.type === "CRIME" &&
       work.crimeType === HOMICIDE_CRIME,
+  };
+}
+
+/** True when crime is enabled on an unlocked save but the kill counter is missing. */
+export function crimeKillsWarning(
+  observation: Observation,
+  config: Config,
+): string | undefined {
+  if (!config.crime.enabled || !observation.singularityAvailable) {
+    return undefined;
+  }
+  return finiteNumber(observation.player.numPeopleKilled)
+    ? undefined
+    : "crime: player numPeopleKilled unavailable; Homicide target cannot be evaluated";
+}
+
+/**
+ * Apply the player-state changes of executed actions to a tick observation so
+ * the status crime block reflects the post-execution state (e.g. active on the
+ * first Homicide tick, zero kills on an install-reset tick).
+ */
+export function observationAfterExecution(
+  observation: Observation,
+  actions: readonly Action[],
+  results: readonly ActionResult[],
+): Observation {
+  let kills = observation.player.numPeopleKilled;
+  let currentWork = observation.player.currentWork ?? null;
+  let changed = false;
+  const count = Math.min(actions.length, results.length);
+  for (let index = 0; index < count; index += 1) {
+    const action = actions[index];
+    const outcome = results[index];
+    if (action === undefined || outcome === undefined || !outcome.ok) {
+      continue;
+    }
+    switch (action.type) {
+      case "commitCrime":
+        currentWork = { type: "CRIME", crimeType: action.crime };
+        changed = true;
+        break;
+      case "stopAction":
+        if (currentWork?.type === "CRIME") {
+          currentWork = null;
+          changed = true;
+        }
+        break;
+      case "workForFaction":
+        currentWork = {
+          type: "FACTION",
+          factionName: action.faction,
+          factionWorkType: action.workType,
+        };
+        changed = true;
+        break;
+      case "installAugmentations":
+      case "hackWorldDaemon":
+        kills = 0;
+        currentWork = null;
+        changed = true;
+        break;
+      default:
+        break;
+    }
+  }
+  if (!changed) {
+    return observation;
+  }
+  return {
+    ...observation,
+    player: {
+      ...observation.player,
+      ...(finiteNumber(kills) ? { numPeopleKilled: kills } : {}),
+      currentWork,
+    },
   };
 }
 

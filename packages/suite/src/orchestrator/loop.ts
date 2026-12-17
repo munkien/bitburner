@@ -17,7 +17,11 @@ import {
 } from "./ledger.ts";
 import { createWatchdog, type WatchdogSnapshot } from "./watchdog.ts";
 import { mergeModuleStatus } from "../module-status.ts";
-import { buildCrimeStatus } from "../crime/signal.ts";
+import {
+  buildCrimeStatus,
+  crimeKillsWarning,
+  observationAfterExecution,
+} from "../crime/signal.ts";
 import { buildCoordination } from "../sleeves/coordination.ts";
 import type {
   SleevesLaunchResult,
@@ -240,6 +244,15 @@ export async function runTick(context: TickContext): Promise<TickResult> {
       warnings.push(warning);
     }
   }
+  const postCrimeObservation = observationAfterExecution(
+    observation,
+    decision.actions,
+    execution.results,
+  );
+  const crimeWarning = crimeKillsWarning(postCrimeObservation, context.config);
+  if (crimeWarning !== undefined && !warnings.includes(crimeWarning)) {
+    warnings.push(crimeWarning);
+  }
   const sleevesSlices = sleevesStatusSlices(
     observation,
     context.config,
@@ -271,7 +284,9 @@ export async function runTick(context: TickContext): Promise<TickResult> {
     bitnodeComplete: isBitnodeComplete(context.ledger, String(bitnode)),
     economyTarget: currentEconomyTarget(observation, context.config)?.hostname ?? null,
     bladeburnerActive: observation.player.bladeburnerActive === true,
-    crime: buildCrimeStatus(observation, context.config),
+    crime: buildCrimeStatus(postCrimeObservation, context.config, {
+      bitnodeComplete: isBitnodeComplete(execution.ledger, String(bitnode)),
+    }),
     ...(execution.gangLaunch === undefined
       ? {}
       : { gang: { state: execution.gangLaunch.state, reason: execution.gangLaunch.reason } }),
@@ -388,6 +403,7 @@ const DECISION_LABELS: Readonly<
   joinFaction: { decision: "join", action: "join" },
   workForFaction: { decision: "work", action: "work" },
   commitCrime: { decision: "crime", action: "commit" },
+  stopAction: { decision: "crime", action: "stop" },
   purchaseAugmentation: { decision: "purchase", action: "buy" },
   donateToFaction: { decision: "donate", action: "donate" },
   installAugmentations: { decision: "install", action: "install" },

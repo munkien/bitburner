@@ -1422,6 +1422,13 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       crimeWork = { crimeType: crime.name, startedAt: clock.now() };
       return crime.timeMs;
     },
+    stopAction: (): boolean => {
+      assertSingularityAccess("stopAction");
+      const wasWorking = working !== undefined || crimeWork !== undefined;
+      stopCrime();
+      stopWork();
+      return wasWorking;
+    },
     workForFaction: (name: string, type: string): boolean => {
       assertSingularityAccess("workForFaction");
       const f = faction(name);

@@ -628,45 +628,77 @@ function worldDaemonDecision(view: View): Decision {
  * Keep the player on Homicide while the post-reset kill target is unmet.
  *
  * The crime action is appended to the normal economic/module actions so
- * batching, rooting and capacity upgrades continue; any `workForFaction`
- * action is removed because it would cancel the crime. Install and final
- * BitNode-destruction ticks are left alone: prestige resets kills to zero and
- * the next tick re-enters this branch.
+ * batching, rooting and capacity upgrades continue. Actions that would cancel
+ * or reset the player's work before the target is met (`workForFaction`,
+ * `installAugmentations`, `hackWorldDaemon`) are withheld: prestige and BitNode
+ * resets clear `numPeopleKilled`, so the target must be reached before any
+ * reset-ending action. Once the target is met or the objective is disabled, an
+ * active Homicide is stopped explicitly when the normal decision would leave
+ * it running.
  */
 function applyHomicideRequirement(
   observation: Observation,
   config: Config,
   decision: Decision,
 ): Decision {
-  if (!observation.singularityAvailable || !config.crime.enabled) {
+  if (!observation.singularityAvailable) {
     return decision;
   }
   const kills = observation.player.numPeopleKilled;
-  if (typeof kills !== "number" || !Number.isFinite(kills) || kills >= config.crime.targetKills) {
-    return decision;
+  const knownKills = typeof kills === "number" && Number.isFinite(kills);
+  const work = observation.player.currentWork;
+  const activeHomicide =
+    work?.type === "CRIME" && work.crimeType === HOMICIDE_CRIME;
+  const required =
+    config.crime.enabled &&
+    knownKills &&
+    kills < config.crime.targetKills;
+  if (required) {
+    const target = config.crime.targetKills;
+    const remaining = target - kills;
+    const crimeReason = `commit ${HOMICIDE_CRIME} until ${target} kills (current ${kills}, ${remaining} remaining): crime.targetKills=${target}`;
+    const kept = decision.actions.filter(
+      (action) =>
+        action.type !== "workForFaction" &&
+        action.type !== "installAugmentations" &&
+        action.type !== "hackWorldDaemon",
+    );
+    const actions: Action[] = [
+      ...kept,
+      { type: "commitCrime", crime: HOMICIDE_CRIME, reason: crimeReason },
+    ];
+    const nextGoal = `commit ${remaining} more ${HOMICIDE_CRIME} crime(s) to reach ${target} kills`;
+    return Object.freeze({
+      ...decision,
+      actions: Object.freeze(actions),
+      nextGoal,
+      reason: `${decision.reason}; ${crimeReason}`,
+    });
   }
-  if (
-    decision.actions.some(
-      (action) => action.type === "installAugmentations" || action.type === "hackWorldDaemon",
-    )
-  ) {
-    return decision;
+  const targetMet = knownKills && kills >= config.crime.targetKills;
+  if (activeHomicide && (!config.crime.enabled || targetMet)) {
+    const alreadyEnded = decision.actions.some(
+      (action) =>
+        action.type === "workForFaction" ||
+        action.type === "installAugmentations" ||
+        action.type === "hackWorldDaemon" ||
+        action.type === "stopAction",
+    );
+    if (!alreadyEnded) {
+      const reason = !config.crime.enabled
+        ? "crime.enabled is false; stopping active Homicide"
+        : `Homicide target ${config.crime.targetKills} reached; stopping crime`;
+      return Object.freeze({
+        ...decision,
+        actions: Object.freeze([
+          ...decision.actions,
+          { type: "stopAction", reason } as const,
+        ]),
+        reason: `${decision.reason}; ${reason}`,
+      });
+    }
   }
-  const target = config.crime.targetKills;
-  const remaining = target - kills;
-  const crimeReason = `commit ${HOMICIDE_CRIME} until ${target} kills (current ${kills}, ${remaining} remaining): crime.targetKills=${target}`;
-  const kept = decision.actions.filter((action) => action.type !== "workForFaction");
-  const actions: Action[] = [
-    ...kept,
-    { type: "commitCrime", crime: HOMICIDE_CRIME, reason: crimeReason },
-  ];
-  const nextGoal = `commit ${remaining} more ${HOMICIDE_CRIME} crime(s) to reach ${target} kills`;
-  return Object.freeze({
-    ...decision,
-    actions: Object.freeze(actions),
-    nextGoal,
-    reason: `${decision.reason}; ${crimeReason}`,
-  });
+  return decision;
 }
 
 /**

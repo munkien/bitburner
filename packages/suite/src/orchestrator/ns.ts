@@ -130,6 +130,8 @@ export interface SingularityPort {
   workForFaction(name: string, type: string): boolean;
   /** Commit a crime; cancels any current regular work. Returns its attempt time in ms. */
   commitCrime(crime: string, focus?: boolean): number;
+  /** Stop the player's current action; returns false when idle. */
+  stopAction(): boolean;
   purchaseAugmentation(faction: string, name: string): boolean;
   /** Current player work. Calling workForFaction again restarts progress, so the executor compares this first. */
   getCurrentWork(): CurrentWorkView | null;

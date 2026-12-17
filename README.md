@@ -53,14 +53,14 @@ The full per-entry table is in [`docs/API_COVERAGE.md`](docs/API_COVERAGE.md).
 | ns.hacknet | 18 | 3 | 21 |
 | ns.heart | 0 | 1 | 1 |
 | ns.infiltration | 0 | 2 | 2 |
-| ns.singularity | 20 | 44 | 64 |
+| ns.singularity | 21 | 43 | 64 |
 | ns.sleeve | 16 | 6 | 22 |
 | ns.stanek | 0 | 11 | 11 |
 | ns.stock | 23 | 6 | 29 |
 | ns.ui | 0 | 17 | 17 |
-| **NS API total** | **199** | **330** | **529** |
+| **NS API total** | **200** | **329** | **529** |
 | Remote API | 3 | 8 | 11 |
-| **All entries** | **202** | **338** | **540** |
+| **All entries** | **203** | **337** | **540** |
 <!-- api-coverage:end -->
 
 ### Implemented surfaces

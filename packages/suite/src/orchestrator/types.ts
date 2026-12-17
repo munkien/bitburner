@@ -297,6 +297,10 @@ export type Action =
       readonly reason: string;
     }
   | {
+      readonly type: "stopAction";
+      readonly reason: string;
+    }
+  | {
       readonly type: "purchaseAugmentation";
       readonly faction: string;
       readonly name: string;

@@ -201,6 +201,7 @@ describe("progression augmentations: install is ledger-first", () => {
       "write",
       "singularity.installAugmentations",
     ]);
+    expect(fake.calls.at(-1)?.args).toEqual(["main.ts"]);
     const onDisk = JSON.parse(fake.fs.read(LEDGER_PATH)) as {
       augmentations: { name: string; installedAt: number | null }[];
     };

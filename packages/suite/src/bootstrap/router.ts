@@ -11,6 +11,7 @@
  * economy-only fresh worker that fits the 4 GB boundary.
  */
 
+export const BOOTSTRAP_ENTRYPOINT = "main.ts";
 export const ORCHESTRATOR_SUPERVISOR_SCRIPT = "bootstrap/supervisor.ts";
 export const FRESH_WORKER_SCRIPT = "fresh/worker.ts";
 

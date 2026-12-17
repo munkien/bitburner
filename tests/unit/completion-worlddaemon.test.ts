@@ -66,10 +66,10 @@ describe("world daemon destruction", () => {
 
     expect(outcome.destroyed).toBe(true);
     expect(destroyedCalls(fake)).toBe(1);
-    // The game's void API receives the configured next BitNode.
+    // The game's void API receives the configured next BitNode and restart router.
     expect(fake.calls).toContainEqual({
       method: "singularity.destroyW0r1dD43m0n",
-      args: [gates.nextBitnode],
+      args: [gates.nextBitnode, "main.ts"],
     });
     const daemon = fake.inspect().servers.find((server) => server.hostname === WORLD_DAEMON);
     expect(daemon?.backdoorInstalled).toBe(true);

@@ -398,6 +398,9 @@ function installWorld(sleeves: Partial<Config["sleeves"]>): {
     {
       ...base.config,
       contracts: { ...base.config.contracts, enabled: false },
+      // These reset-tick tests need back-to-back installs independent of the
+      // post-prestige Homicide objective.
+      crime: { ...base.config.crime, enabled: false },
       spending: {
         ...base.config.spending,
         reserve: 0,

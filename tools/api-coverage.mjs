@@ -249,6 +249,8 @@ const SPECIFIC_NS_REASONS = {
     "Not used: programs are purchased on the darkweb via purchaseProgram rather than created.",
   "ns.singularity.commitCrime":
     "Used by the player Homicide objective: commits Homicide until crime.targetKills is reached.",
+  "ns.singularity.stopAction":
+    "Used to stop an active Homicide once crime.targetKills is reached or the objective is disabled.",
   "ns.singularity.getCrimeChance":
     "Not used: Homicide is the fixed objective; success chance is not needed for the kill-count target.",
   "ns.singularity.getCrimeStats":

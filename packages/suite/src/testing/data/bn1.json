@@ -1,5 +1,5 @@
 {
-  "_note": "BN1 fixture table pinned to bitburner-official/bitburner-src v3.0.1. Every server value is source-derived or formula-derived; see source.derivation. Randomized per-save values and source-zero values are recorded in unresolved.",
+  "_note": "BN1 fixture table pinned to bitburner-official/bitburner-src v3.0.1. Every server value is source-derived or formula-derived; see source.derivation. Randomized per-save values and source-zero values are recorded in unresolved. The sf4 kind overlay starts at 30 people killed (mature unlocked profile); fresh starts at 0.",
   "source": {
     "repo": "bitburner-official/bitburner-src",
     "tag": "v3.0.1",

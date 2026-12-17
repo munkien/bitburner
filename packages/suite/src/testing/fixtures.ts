@@ -215,6 +215,11 @@ export interface FixtureSleeveWorld {
   rngSeed?: number;
 }
 
+/**
+ * Per-kind fixture overlays. The `sf4` profile represents a mature unlocked
+ * run already past the default Homicide kill target (30), while `fresh` keeps
+ * the real zero-kill start.
+ */
 interface KindOverlay {
   money?: number;
   sourceFile4?: boolean;

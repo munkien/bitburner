@@ -143,8 +143,9 @@ supervisor (and workers) and run the router again:
 
 ## 4. Watch it
 
-- `cat /data/status.json` — phase, target, money, hacking level, next goal, warnings, the `crime` Homicide progress/deferral block, plus merged `stocks` / `hacknet` slices. On the fresh 4 GB path the warnings name the Source-File 4 lock and the manual final action; the goal tracks `climb`/`root` and the manual world-daemon boundary.
-- `data/config.json` `crime.targetKills` (default `30`) is the post-reset player kill target via `Homicide`; `crime.enabled: false` turns the objective off, and `crime.signalMaxAgeMs` bounds the status signal the Bladeburner worker reads. On a fresh Source-File-4-locked BN1, crimes remain manual because `commitCrime` is singularity-locked.
+- `cat /data/status.json` — phase, target, money, hacking level, next goal, warnings, the post-execution `crime` Homicide progress/deferral block, plus merged `stocks` / `hacknet` slices. On the fresh 4 GB path the warnings name the Source-File 4 lock and the manual final action; the goal tracks `climb`/`root` and the manual world-daemon boundary.
+- `data/config.json` `crime.targetKills` (default `30`) is the post-reset player kill target via `Homicide`; `crime.enabled: false` turns the objective off, and `crime.signalMaxAgeMs` bounds the status signal the Bladeburner worker reads. Faction work and reset-ending actions wait until the target is met, and an active Homicide stops once the target is reached. On a fresh Source-File-4-locked BN1, crimes remain manual because `commitCrime` is singularity-locked.
+- On the full-stack path, `installAugmentations` and `destroyW0r1dD43m0n` pass `main.ts` as the reset callback, so the suite relaunches automatically after an augmentation install or BitNode completion and resumes the post-reset Homicide objective.
 - `cat /data/stocks.json` — durable stock state and latest stock status.
 - `cat /data/hacknet.json` — latest Hacknet status.
 - `tail orchestrator/worker.ts` — the decision log lines; `tail bootstrap/supervisor.ts` for supervisor/restart lines; `tail fresh/worker.ts` for the 4 GB economy path.
@@ -166,7 +167,7 @@ the ledger and the module state files.
   time. `bootstrap/supervisor.ts` (3.70 GB derived) is only spawned when home
   RAM can also hold `orchestrator/worker.ts`. Without Source-File 4 the
   orchestrator worker pays the locked singularity RAM multiplier (derived
-  1498.70 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
+  1514.70 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
   save stays on the economy-only fresh worker. Stocks and Hacknet run in their
   own workers and need home RAM for one thread each (the boundary test reports
   50.35 GB derived for `stocks/worker.ts` and 15.20 GB for `hacknet/worker.ts`).

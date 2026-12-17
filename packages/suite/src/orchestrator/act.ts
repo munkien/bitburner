@@ -535,6 +535,16 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
           events: [],
         };
       }
+      case "stopAction": {
+        const stopped = ns.singularity.stopAction();
+        return {
+          result: stopped
+            ? result(action.type, true, action.reason)
+            : result(action.type, false, "stopAction refused", "stopAction returned false"),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
       case "donateToFaction": {
         spendState.balance = liveWallet(ns, spendState.balance);
         const liveBalance = spendState.balance;

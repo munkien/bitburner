@@ -99,7 +99,7 @@ describe("campaign completion routing to the next BitNode", () => {
     expect(outcome.destroyed).toBe(true);
     expect(fake.calls).toContainEqual({
       method: "singularity.destroyW0r1dD43m0n",
-      args: [3],
+      args: [3, "main.ts"],
     });
   });
 });

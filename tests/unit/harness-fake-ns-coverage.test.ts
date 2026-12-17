@@ -46,6 +46,7 @@ describe("fake NS: implemented method coverage", () => {
       "joinFaction",
       "workForFaction",
       "commitCrime",
+      "stopAction",
       "purchaseAugmentation",
       "installAugmentations",
       "purchaseTor",

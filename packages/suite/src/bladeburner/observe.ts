@@ -1,4 +1,5 @@
 /** The only reader of `ns.bladeburner` for the Bladeburner worker. Never throws. */
+import { BLADES_SIMULACRUM } from "../orchestrator/simulacrum.ts";
 import { hasBladeburnerAccess } from "./rules.ts";
 import {
   BLADEBURNER_CITIES,
@@ -281,6 +282,6 @@ export function observeBladeburner(
     nextBlackOp: nextBlackOp.value,
     actions,
     skills,
-    bladesSimulacrum: reset.value.ownedAugs?.has("The Blade's Simulacrum") === true,
+    bladesSimulacrum: reset.value.ownedAugs?.has(BLADES_SIMULACRUM) === true,
   };
 }
