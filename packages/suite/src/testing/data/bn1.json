@@ -750,8 +750,8 @@
     },
     {
       "field": "w0r1d_d43m0n network visibility",
-      "pinned": "linked through aevum-ecorp once The Red Pill is installed; hidden from scan before that",
-      "reason": "v3.0.1 servers.ts gives w0r1d_d43m0n no networkLayer, and Prestige.ts links it to Daedalus only after The Red Pill is installed (ServerHelpers.ts:312-315 gates foreign visibility). The fake scan hides the daemon until installedAugs contains The Red Pill; the representative fixture path uses aevum-ecorp."
+      "pinned": "hidden from scan and Invalid host before The Red Pill; representative post-Red-Pill link via aevum-ecorp",
+      "reason": "v3.0.1 servers.ts gives w0r1d_d43m0n no networkLayer and Prestige.ts links it to SpecialServers.DaedalusServer (The-Cave) only after The Red Pill is installed; NetscriptHelpers.getServer rejects a server with no network links. This representative fixture omits The-Cave and uses aevum-ecorp as the post-Red-Pill neighbor; the fake scan and getters hide or reject w0r1d_d43m0n until installedAugs contains The Red Pill."
     },
     {
       "field": "CSEC security",

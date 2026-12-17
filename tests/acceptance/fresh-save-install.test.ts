@@ -17,8 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { main as routerMain, type RouterNs } from "../../packages/suite/src/main";
-import { main as freshWorkerMain, type FreshNs } from "../../packages/suite/src/fresh/worker";
+import type { RouterNs } from "../../packages/suite/src/main";
+import type { FreshNs } from "../../packages/suite/src/fresh/worker";
 import { createFakeNs, type FakeProcess } from "../../packages/suite/src/testing/fakeNs";
 import { loadBn1Fixture } from "../../packages/suite/src/testing/fixtures";
 import { derivedStaticRamGb } from "../unit/static-ram";
@@ -27,6 +27,8 @@ const root = fileURLToPath(new URL("../..", import.meta.url));
 const RAM_COSTS = JSON.parse(
   readFileSync(new URL("../fixtures/ram-costs.json", import.meta.url), "utf8"),
 ) as Record<string, number>;
+/** v3.0.1 `spawnOptions` default `spawnDelay` (`NetscriptHelpers.tsx:260-268`). */
+const SPAWN_DELAY_MS = 10_000;
 
 function walk(dir: string, base = dir): string[] {
   const out: string[] = [];
@@ -44,8 +46,19 @@ function walk(dir: string, base = dir): string[] {
 let uploadDir = "";
 let uploadFiles: Record<string, string> = {};
 let scriptRam: Record<string, number> = {};
+let routerMain: (ns: RouterNs) => Promise<void>;
+let freshWorkerMain: (ns: FreshNs) => Promise<void>;
 
-beforeAll(() => {
+async function importBundle(pathInHome: string): Promise<Record<string, unknown>> {
+  const source = uploadFiles[pathInHome];
+  if (source === undefined) {
+    throw new Error(`fresh-save test: missing deployed bundle ${pathInHome}`);
+  }
+  const encoded = Buffer.from(source, "utf8").toString("base64");
+  return (await import(`data:text/javascript;base64,${encoded}`)) as Record<string, unknown>;
+}
+
+beforeAll(async () => {
   uploadDir = mkdtempSync(path.join(tmpdir(), "bitburner-fresh-upload-"));
   execFileSync(process.execPath, [path.join(root, "tools/push.mjs"), "--out", uploadDir], {
     cwd: root,
@@ -60,6 +73,12 @@ beforeAll(() => {
       scriptRam[relative] = derivedStaticRamGb(text, RAM_COSTS).capped;
     }
   }
+  const routerModule = await importBundle("/main.ts");
+  const freshModule = await importBundle("/fresh/worker.ts");
+  routerMain = routerModule["main"] as (ns: RouterNs) => Promise<void>;
+  freshWorkerMain = freshModule["main"] as (ns: FreshNs) => Promise<void>;
+  expect(routerMain).toBeTypeOf("function");
+  expect(freshWorkerMain).toBeTypeOf("function");
 });
 
 afterAll(() => {
@@ -122,11 +141,17 @@ function freshInstall() {
             threads?: number | { readonly threads?: number },
             ...args: unknown[]
           ): never => {
+            // v3.0.1 spawn kills the caller immediately and starts the target
+            // after `spawnDelay` (default 10 s) with the caller's RAM freed.
             handle.ns.kill(proc.pid);
-            const pid = handle.ns.exec(script, proc.host, threads, ...args);
-            if (pid === 0) {
-              throw new Error(`spawn ${script} failed (home RAM ${handle.ns.getServerMaxRam("home")})`);
-            }
+            handle.clock.schedule(SPAWN_DELAY_MS, () => {
+              const pid = handle.ns.exec(script, proc.host, threads, ...args);
+              if (pid === 0) {
+                throw new Error(
+                  `spawn ${script} failed (home RAM ${handle.ns.getServerMaxRam("home")})`,
+                );
+              }
+            });
             throw new SpawnExit();
           };
         }
@@ -168,13 +193,19 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
     expect(scriptRam["fresh/worker.ts"]).toBeLessThanOrEqual(4);
 
     const { fake, started, running } = freshInstall();
-    // The terminal action `run main.ts` on the default 4 GB home.
+    // The terminal action `run main.ts` on the conservative 4 GB home.
     const pid = fake.ns.run("main.ts", 1);
     expect(pid).toBeGreaterThan(0);
     await flushMicrotasks();
 
-    // main.ts spawned fresh/worker.ts by replacing itself; the worker is the
-    // only script on home and its static RAM fits the 4 GB boundary.
+    // The deployed router bundle runs, frees its home RAM by spawning, and the
+    // target starts only after v3.0.1's 10 s spawnDelay.
+    expect(fake.inspect().procs).toEqual([]);
+    expect(started.map((proc) => proc.filename)).toEqual(["main.ts"]);
+    await fake.clock.advance(SPAWN_DELAY_MS);
+    await flushMicrotasks();
+
+    // fresh/worker.ts is the only script on home and its static RAM fits 4 GB.
     expect(fake.inspect().procs.map((proc) => proc.filename)).toEqual(["fresh/worker.ts"]);
     expect(fake.ns.getServerUsedRam("home")).toBeLessThanOrEqual(4);
     expect(started.map((proc) => proc.filename)).toEqual(["main.ts", "fresh/worker.ts"]);
@@ -248,6 +279,8 @@ describe("fresh-save install e2e on the 4 GB headless game", () => {
       fake.mutate.giveProgram(program);
     }
     expect(fake.ns.run("main.ts", 1)).toBeGreaterThan(0);
+    await flushMicrotasks();
+    await fake.clock.advance(SPAWN_DELAY_MS);
     await flushMicrotasks();
 
     const status = await readStatus(fake);

@@ -46,7 +46,7 @@ describe("fresh economy worker logic (cheap getters only)", () => {
     expect(freshWorldDaemonState(ns, hosts, 3_000)).toEqual({ kind: "hack", required: 3_000 });
   });
 
-  it("roots multi-port servers only with installed port programs and logs the reason", () => {
+  it("roots a port-gated server only with installed port programs and logs the reason", () => {
     const { fake, ns } = fakeFresh();
     expect(installedOpeners(ns)).toEqual([]);
     const hosts = discoverHosts(ns);

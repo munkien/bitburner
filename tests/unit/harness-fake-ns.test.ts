@@ -360,11 +360,21 @@ describe("fake NS: a fresh BN1 has no Source-File 4", () => {
     return createFakeNs({ fixture: loadBn1Fixture("fresh"), scriptRam: {} });
   }
 
-  it("hides w0r1d_d43m0n from scan until The Red Pill is installed", () => {
+  it("hides w0r1d_d43m0n from scan and getters until The Red Pill is installed", () => {
     const { ns, mutate } = freshSetup();
     expect(ns.scan("aevum-ecorp")).not.toContain("w0r1d_d43m0n");
+    expect(() => ns.scan("w0r1d_d43m0n")).toThrow(/Invalid host: 'w0r1d_d43m0n'/);
+    expect(() => ns.getServer("w0r1d_d43m0n")).toThrow(/Invalid host: 'w0r1d_d43m0n'/);
+    expect(() => ns.getServerRequiredHackingLevel("w0r1d_d43m0n")).toThrow(
+      /Invalid host: 'w0r1d_d43m0n'/,
+    );
+    expect(() => ns.hasRootAccess("w0r1d_d43m0n")).toThrow(/Invalid host: 'w0r1d_d43m0n'/);
+    expect(() => ns.nuke("w0r1d_d43m0n")).toThrow(/Invalid host: 'w0r1d_d43m0n'/);
+
     mutate.setInstalled(["The Red Pill"]);
     expect(ns.scan("aevum-ecorp")).toContain("w0r1d_d43m0n");
+    expect(ns.getServer("w0r1d_d43m0n").hostname).toBe("w0r1d_d43m0n");
+    expect(ns.getServerRequiredHackingLevel("w0r1d_d43m0n")).toBe(3_000);
   });
 
   it("throws the singularity-access error instead of returning a falsy default", () => {

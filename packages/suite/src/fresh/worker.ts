@@ -243,7 +243,8 @@ function readFreshIdleDelay(ns: Pick<FreshNs, "read">): number {
 }
 
 function ensureNodeInProgress(ledger: Ledger, at: number): Ledger {
-  if (ledger.bitnodes["1"] !== undefined) {
+  const keys = Object.keys(ledger.bitnodes);
+  if (keys.length > 0) {
     return ledger;
   }
   return {
@@ -268,11 +269,13 @@ export interface FreshCycleView {
 }
 
 const SOURCE_FILE_WARNING =
-  "singularity unavailable (Source-File 4): economy-only path; faction work, augmentations and TOR/program purchases require manual play in the game UI/terminal";
+  "economy-only 4 GB bootstrap: scripted singularity/augmentation routing is not loaded; on a fresh Source-File 4-locked BitNode 1, faction work, augmentations and TOR/program purchases require manual play in the game UI/terminal";
 const MANUAL_FINAL_WARNING =
-  "source-file 4 locked: the final w0r1d_d43m0n action is manual in the game terminal";
+  "the final w0r1d_d43m0n action is manual in the game terminal on a Source-File 4-locked save";
 const RED_PILL_WARNING =
   "w0r1d_d43m0n is not discoverable until The Red Pill is installed; install it manually in the game UI (prestige kills scripts and clears TOR/programs; rerun main.ts afterwards)";
+const FULL_SUITE_WARNING =
+  "small-home bootstrap: use manual play or enough home RAM for the full orchestrator when Source-File 4 is already unlocked";
 
 function describeFreshCycle(
   ns: FreshNs,
@@ -281,7 +284,7 @@ function describeFreshCycle(
   daemon: FreshWorldDaemonState,
   hackingLevel: number,
 ): FreshCycleView {
-  const warnings: string[] = [SOURCE_FILE_WARNING, MANUAL_FINAL_WARNING];
+  const warnings: string[] = [SOURCE_FILE_WARNING, MANUAL_FINAL_WARNING, FULL_SUITE_WARNING];
   const manualBoundary = daemon.kind === "hack";
   if (daemon.kind === "locate") {
     warnings.push(RED_PILL_WARNING);
@@ -291,9 +294,12 @@ function describeFreshCycle(
     );
   } else if (daemon.kind === "root") {
     const requiredPorts = ns.getServerNumPortsRequired(gates.worldDaemonHost);
+    const missing = PORT_OPENERS.filter((opener) => !ns.fileExists(opener.program)).map(
+      (opener) => opener.program,
+    );
     const installed = installedOpeners(ns).map((opener) => opener.program);
     warnings.push(
-      `w0r1d_d43m0n needs ${requiredPorts} port(s) and is not rooted; installed openers: ${installed.length > 0 ? installed.join(", ") : "none"}; buy missing TOR/port programs manually because singularity is locked`,
+      `w0r1d_d43m0n needs ${requiredPorts} port(s) and is not rooted; missing openers: ${missing.length > 0 ? missing.join(", ") : "none"}; installed openers: ${installed.length > 0 ? installed.join(", ") : "none"}; buy missing TOR/port programs manually because singularity is locked`,
     );
   }
   let nextGoal: string;
@@ -348,7 +354,7 @@ function freshStatus(
     money: view.money,
     incomePerSec: 0,
     nextGoal: view.nextGoal,
-    thresholds: { sourceFile4Locked: true },
+    thresholds: { economyOnlyBootstrap: true },
     warnings,
     runState: "running",
     savingFor: null,
@@ -420,7 +426,7 @@ export async function main(ns: FreshNs): Promise<void> {
               money: ns.getPlayer().money,
               incomePerSec: 0,
               nextGoal: "retry after fresh worker error",
-              thresholds: { sourceFile4Locked: true },
+              thresholds: { economyOnlyBootstrap: true },
               warnings: [SOURCE_FILE_WARNING, `fresh worker error: ${message}`],
               runState: "running",
               savingFor: null,
