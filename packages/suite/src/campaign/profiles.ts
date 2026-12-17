@@ -1,8 +1,8 @@
 /**
- * BitNode profiles for BitNodes 1-12 (A13/K7).
+ * BitNode profiles for all fifteen valid BitNodes (A13/K7).
  *
- * Each profile transcribes the relevant v3.0.1 `BitNodeMultipliers`
- * (`BitNode/BitNode.tsx:570-870`) and the theme's matching suite strategy.
+ * BitNodes 2-12 transcribe the v3.0.1 `BitNodeMultipliers`
+ * (`BitNode/BitNode.tsx:570-923`); BN1 uses the default multiplier table.
  * BitNodes 13-15 come from v3.0.1 `BitNode/BitNode.tsx` cases 13-15
  * (`:996-1121`) and use the v3.0.1 BitNode names from that same file.
  *

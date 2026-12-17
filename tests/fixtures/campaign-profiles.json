@@ -1,5 +1,5 @@
 {
-  "_note": "v3.0.1 BitNode profiles transcribed from bitburner-official/bitburner-src tag v3.0.1: names from src/BitNode/BitNode.tsx:448-557, multiplier cases 2-15 from src/BitNode/BitNode.tsx:570-1121, BN12 level scaling from :940-994, and the default campaign order from config. BN1-12 entries are the pre-BN13 baseline pinned unchanged.",
+  "_note": "v3.0.1 BitNode profiles: names from bitburner-official/bitburner-src tag v3.0.1 src/BitNode/BitNode.tsx:448-564; BN13-15 multiplier cases 13-15 from BitNode.tsx:996-1121 (reviewed against source); BN2-12 cases from BitNode.tsx:570-923; BN12 level scaling from :924-995; default campaign order from config. BN1-12 entries are pinned unchanged from the pre-BN13 baseline (not re-audited here; BN11 CloudServerSoftcap deviation tracked in issue #25, BN12 level clamp in issue #27).",
   "source": {
     "repo": "bitburner-official/bitburner-src",
     "tag": "v3.0.1",

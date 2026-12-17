@@ -93,7 +93,7 @@ describe("A13 BitNode strategy profiles", () => {
     }
   });
 
-  it("transcribes v3.0.1 BN13-15 multipliers from their BitNode.tsx cases", () => {
+  it("keeps v3.0.1 BN13-15 multipliers pinned to the source transcription", () => {
     expect(bitNodeProfileMultipliers(13, 1)).toEqual(fixture.profiles["13"]?.multipliers);
     expect(bitNodeProfileMultipliers(14, 1)).toEqual(fixture.profiles["14"]?.multipliers);
     expect(bitNodeProfileMultipliers(15, 1)).toEqual(fixture.profiles["15"]?.multipliers);
@@ -117,7 +117,15 @@ describe("A13 BitNode strategy profiles", () => {
 
   it("identifies BN13-15 from API-shaped multiplier tables regardless of reset node", () => {
     for (const node of [13, 14, 15]) {
-      const multipliers = bitNodeProfileMultipliers(node, 1);
+      const multipliers = {
+        ...bitNodeProfileMultipliers(node, 1),
+        // Full game objects include theme fields outside the suite's subset;
+        // unknown fields must not prevent matching.
+        GoPower: 4,
+        CrimeSuccessRate: 0.4,
+        HackingSpeedMultiplier: 0.3,
+        StaneksGiftPowerMultiplier: 2,
+      };
       const strategy = selectBitNodeStrategy({ node: 1, level: 1, multipliers });
       expect(strategy.node, String(node)).toBe(node);
       expect(strategy.name, String(node)).toBe(BITNODE_NAMES[node]);

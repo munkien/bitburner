@@ -1,18 +1,25 @@
 # BitNode Campaign Profiles
 
-The campaign module transcribes the v3.0.1 `BitNodeMultipliers` for every
-valid BitNode (`1-15`, `src/BitNode/Constants.ts:1`) so the suite can identify
-the active BitNode from `getBitNodeMultipliers()` and select a strategy.
+The campaign module stores profiles for every valid BitNode (`1-15`,
+`src/BitNode/Constants.ts:1`) so the suite can identify the active BitNode
+from `getBitNodeMultipliers()` and select a strategy.
 
 - **Source:** `bitburner-official/bitburner-src` tag `v3.0.1`.
-- **Names:** `src/BitNode/BitNode.tsx:448-557`.
-- **Multipliers:** `src/BitNode/BitNode.tsx:570-1121` (cases 2-15; BN1 uses the
-  default table in `src/BitNode/BitNodeMultipliers.ts`).
-- **BN12 Source-File levels:** `src/BitNode/BitNode.tsx:940-994` scales by
-  `1.02^level` for levels 1-4 with the Daedalus requirement capped at 40.
+- **Names:** `src/BitNode/BitNode.tsx:448-564`.
+- **BN13-15 multipliers:** `src/BitNode/BitNode.tsx:996-1121` (cases 13-15),
+  verified field-by-field against v3.0.1.
+- **BN2-12 multipliers:** `src/BitNode/BitNode.tsx:570-923`; BN1 uses the
+  default table in `src/BitNode/BitNodeMultipliers.ts`. BN1-12 output is
+  pinned unchanged from the pre-BN13 baseline; the known BN11
+  `CloudServerSoftcap` deviation is tracked in issue #25.
+- **BN12 Source-File levels:** the implementation clamps to levels 1-4
+  (`BN12_LEVELS`), though v3.0.1 Source-File 12 has no maximum level
+  (`src/BitNode/BitNode.tsx:441-443`); tracked in issue #27. Within that clamp
+  the multipliers scale by `1.02^level` with the Daedalus requirement capped at
+  40 (`src/BitNode/BitNode.tsx:924-995`).
 - **Pinned regression fixture:** `tests/fixtures/campaign-profiles.json`
-  records all fifteen profiles; BN1-12 entries are unchanged from the
-  pre-BN13 baseline.
+  records all fifteen profiles; BN1-12 entries are the unchanged baseline and
+  BN13-15 entries are the reviewed v3.0.1 transcription.
 - **Default order:** the configured campaign sequence defaults to BN1-12, while
   the schema accepts any non-empty unique subset of BN1-15.
 
