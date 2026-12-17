@@ -246,9 +246,7 @@ describe("orchestrator Homicide decision", () => {
     const decision = decide(observation, config, createLedger("run", 0));
 
     expect(decision.phase).toBe("rep");
-    expect(decision.actions).toEqual([
-      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
-    ]);
+    expect(decision.actions[0]).toMatchObject({ type: "commitCrime", crime: HOMICIDE_CRIME });
     expect(decision.actions.some((action) => action.type === "workForFaction")).toBe(false);
     expect(decision.nextGoal).toContain("30");
     expect(decision.nextGoal).toContain(HOMICIDE_CRIME);
@@ -262,9 +260,7 @@ describe("orchestrator Homicide decision", () => {
       config,
       createLedger("run", 0),
     );
-    expect(met.actions).toEqual([
-      expect.objectContaining({ type: "workForFaction", faction: "CyberSec" }),
-    ]);
+    expect(met.actions[0]).toMatchObject({ type: "workForFaction", faction: "CyberSec" });
     expect(met.actions.some((action) => action.type === "commitCrime")).toBe(false);
 
     const disabled = decide(observation, {
@@ -335,9 +331,13 @@ describe("orchestrator Homicide decision", () => {
       1_000,
     );
     const installBlocked = decide(installObservation, installConfig, ledger);
-    expect(installBlocked.actions).toEqual([
-      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
-    ]);
+    expect(installBlocked.actions[0]).toMatchObject({
+      type: "commitCrime",
+      crime: HOMICIDE_CRIME,
+    });
+    expect(installBlocked.actions.some((action) => action.type === "installAugmentations")).toBe(
+      false,
+    );
     const installAllowed = decide(
       { ...installObservation, player: { ...installObservation.player, numPeopleKilled: 30 } },
       installConfig,
@@ -367,9 +367,11 @@ describe("orchestrator Homicide decision", () => {
     const daemonConfig = makeConfig();
     const daemonLedger = createLedger("run", 0);
     const daemonBlocked = decide(daemonObservation, daemonConfig, daemonLedger);
-    expect(daemonBlocked.actions).toEqual([
-      expect.objectContaining({ type: "commitCrime", crime: HOMICIDE_CRIME }),
-    ]);
+    expect(daemonBlocked.actions[0]).toMatchObject({
+      type: "commitCrime",
+      crime: HOMICIDE_CRIME,
+    });
+    expect(daemonBlocked.actions.some((action) => action.type === "hackWorldDaemon")).toBe(false);
     const daemonAllowed = decide(
       { ...daemonObservation, player: { ...daemonObservation.player, numPeopleKilled: 30 } },
       daemonConfig,

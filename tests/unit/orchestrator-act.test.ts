@@ -83,6 +83,71 @@ function failingWriteAfter(ns: FakeNs, successes: number): FakeNs {
 }
 
 describe("orchestrator action executor", () => {
+  it("buys a cloud server from a standalone purchaseCloudServer action", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000);
+    const config = makeConfig({
+      spending: {
+        ...makeConfig().spending,
+        reserve: 0,
+        cloudServers: { cap: 1 },
+      },
+      augmentations: { keepReserve: 0 },
+    });
+    const executor = createActionExecutor(fake.ns, { config });
+
+    const result = await executor.execute(
+      decision([{ type: "purchaseCloudServer", reason: "cloud cap room" }], "rep"),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 9_000 },
+    );
+
+    expect(result.results[0]).toMatchObject({
+      action: "purchaseCloudServer",
+      ok: true,
+      detail: expect.stringContaining("bought pserv-0 8GB"),
+    });
+    expect(fake.ns.getPurchasedServers()).toEqual(["pserv-0"]);
+  });
+
+  it("reports ok false and a warning when the game rejects an allowed cloud purchase", async () => {
+    const { fake } = setup();
+    fake.mutate.setMoney(1_000_000);
+    const config = makeConfig({
+      spending: {
+        ...makeConfig().spending,
+        reserve: 0,
+        cloudServers: { cap: 1 },
+      },
+      augmentations: { keepReserve: 0 },
+    });
+    const rejecting = new Proxy(fake.ns, {
+      get(target, prop, receiver) {
+        if (prop === "cloud") {
+          return new Proxy(target.cloud, {
+            get(cloud, key, cloudReceiver) {
+              if (key === "purchaseServer") {
+                return (): string => "";
+              }
+              return Reflect.get(cloud, key, cloudReceiver);
+            },
+          });
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const executor = createActionExecutor(rejecting, { config });
+
+    const result = await executor.execute(
+      decision([{ type: "purchaseCloudServer", reason: "cloud cap room" }], "rep"),
+      { observation: makeObservation(), ledger: createLedger("run", 0), now: 9_000 },
+    );
+
+    expect(result.results[0]?.ok).toBe(false);
+    expect(result.results[0]?.warning).toMatch(/cloud server purchase failed after budget allowed/);
+    expect(result.warnings.join(" ")).toMatch(/cloud server purchase failed after budget allowed/);
+    expect(fake.ns.getPurchasedServers()).toEqual([]);
+  });
+
   it("writes the ledger before installing augmentations", async () => {
     const { fixture, fake } = setup();
     const executor = createActionExecutor(fake.ns, { config: fixture.config });

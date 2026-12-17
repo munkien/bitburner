@@ -40,7 +40,9 @@ export type {
 } from "./rooting.ts";
 export {
   FIRST_CLOUD_SIZE,
+  effectiveCloudServerCap,
   homeRamUpgradeCount,
+  nextCloudHostname,
   nextCloudSize,
   planCloudServerPurchase,
   planHomeRamPurchase,

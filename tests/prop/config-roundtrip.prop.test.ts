@@ -393,12 +393,16 @@ describe("config-schema property tests", () => {
 
   it("aggressive caps are not below conservative caps", () => {
     const conservative = applyPreset(DEFAULTS, "conservative");
+    const balanced = applyPreset(DEFAULTS, "balanced");
     const aggressive = applyPreset(DEFAULTS, "aggressive");
     expect(aggressive.spending.homeRam.cap).toBeGreaterThanOrEqual(
       conservative.spending.homeRam.cap,
     );
     expect(aggressive.spending.cloudServers.cap).toBeGreaterThanOrEqual(
       conservative.spending.cloudServers.cap,
+    );
+    expect(aggressive.spending.cloudServers.cap).toBeGreaterThanOrEqual(
+      balanced.spending.cloudServers.cap,
     );
     expect(aggressive.spending.augmentations.cap).toBeGreaterThanOrEqual(
       conservative.spending.augmentations.cap,

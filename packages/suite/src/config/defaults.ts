@@ -14,7 +14,7 @@ export const DEFAULTS: Config = {
   preset: "balanced",
   spending: {
     homeRam: { cap: 5, baseRam: 4 },
-    cloudServers: { cap: 3 },
+    cloudServers: { cap: 25 },
     augmentations: { cap: 6 },
     reserve: 1_000_000_000_000,
   },

@@ -805,7 +805,7 @@
         "baseRam": 4
       },
       "cloudServers": {
-        "cap": 3
+        "cap": 25
       },
       "augmentations": {
         "cap": 6

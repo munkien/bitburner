@@ -167,7 +167,7 @@ the ledger and the module state files.
   time. `bootstrap/supervisor.ts` (3.70 GB derived) is only spawned when home
   RAM can also hold `orchestrator/worker.ts`. Without Source-File 4 the
   orchestrator worker pays the locked singularity RAM multiplier (derived
-  1514.70 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
+  1514.75 GB, capped at the game's 1024 GB per-thread cap), so a fresh locked
   save stays on the economy-only fresh worker. Stocks and Hacknet run in their
   own workers and need home RAM for one thread each (the boundary test reports
   50.35 GB derived for `stocks/worker.ts` and 15.20 GB for `hacknet/worker.ts`).

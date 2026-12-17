@@ -27,8 +27,13 @@ describe("config-schema: validateConfig", () => {
     expect(config.preset).toBe("balanced");
     expect(config.spending.homeRam.cap).toBe(5);
     expect(config.spending.homeRam.baseRam).toBe(4);
+    expect(config.spending.cloudServers.cap).toBe(DEFAULTS.spending.cloudServers.cap);
     expect(config.batching.ratioTolerance).toBe(0.05);
     expect(config.batching.stealLimit).toBe(0.5);
+  });
+
+  it("defaults the cloud server cap to the game base limit", () => {
+    expect(DEFAULTS.spending.cloudServers.cap).toBe(25);
   });
 
   it("defaults to a 5% ratio tolerance and a 50% steal limit", () => {

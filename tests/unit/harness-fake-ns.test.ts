@@ -153,6 +153,32 @@ describe("fake NS: implemented behaviour", () => {
     expect(ns.getPurchasedServers()).toEqual([]);
   });
 
+  it("auto-suffixes an occupied cloud hostname and refuses deleting home", () => {
+    const { ns, mutate } = setup();
+    mutate.setMoney(10_000_000);
+    expect(ns.purchaseServer("pserv-0", 8)).toBe("pserv-0");
+    expect(ns.purchaseServer("pserv-0", 8)).toBe("pserv-1");
+    expect(ns.getPurchasedServers()).toContain("pserv-1");
+    expect(ns.deleteServer("home")).toBe(false);
+  });
+
+  it("applies the BitNode cloud-server limit in getServerLimit and purchaseServer", () => {
+    const { ns, mutate } = setup();
+    mutate.setMoney(1_000_000_000);
+    expect(ns.cloud.getServerLimit()).toBe(25);
+
+    mutate.setSleeveWorld({ bitNode: 9 });
+    expect(ns.cloud.getServerLimit()).toBe(0);
+    expect(ns.purchaseServer("pserv-bn9", 8)).toBe("");
+
+    mutate.setSleeveWorld({ bitNode: 10 });
+    expect(ns.cloud.getServerLimit()).toBe(15);
+    for (let index = 0; index < 15; index += 1) {
+      expect(ns.purchaseServer(`pserv-${index}`, 8)).toBe(`pserv-${index}`);
+    }
+    expect(ns.purchaseServer("pserv-15", 8)).toBe("");
+  });
+
   it("writes only /data/*.json, defaults to append, and rm is refused and recorded", () => {
     const { ns, inspect, fs } = setup();
     // v3.0.1: no mode means append.

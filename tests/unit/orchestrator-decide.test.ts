@@ -110,6 +110,9 @@ describe("orchestrator decide: phase postconditions", () => {
     expect(decision.phase).toBe("rep");
     expect(decision.nextGoal).toContain("10000");
     expect(decision.actions[0]).toMatchObject({ type: "workForFaction", faction: "CyberSec" });
+    // Cloud-server upkeep must still run during rep work so servers keep
+    // buying up to the configured count cap.
+    expect(decision.actions.map((action) => action.type)).toContain("purchaseCloudServer");
   });
 
   it("enters augments and buys when rep and reserve allow it", () => {
@@ -174,6 +177,11 @@ describe("orchestrator decide: phase postconditions", () => {
     expect(decision.actions[0]).toEqual(
       expect.objectContaining({ type: "installAugmentations", names: [GEN1] }),
     );
+    expect(
+      decision.actions.some(
+        (action) => action.type === "upgradeCapacity" || action.type === "purchaseCloudServer",
+      ),
+    ).toBe(false);
   });
 
   it("enters redpill when Daedalus is invited and grinds the missing rep", () => {

@@ -16,6 +16,12 @@ Format per entry: date · what went wrong · correct behavior · where it applie
 - **Correct:** Update `progress_ticket_update` and `progress_ticker` at every step transition, before continuing the work, so the panel always reflects the current step.
 - **Applies to:** All tasks in this repository.
 
+## 2026-12-17 — Worked in the shared checkout before creating a worktree
+
+- **Mistake:** Started investigating in `/home/munkien/Documents/bitburner4` on `master` while another session had uncommitted changes in the same tree. The user had to remind me to use a worktree.
+- **Correct:** Create and move into a dedicated git worktree before investigating or editing, verify the top-level path and commit, and leave the shared checkout untouched.
+- **Applies to:** All bug fixes and tasks in this repository.
+
 ## 2026-12-17 — Used the OpenCode worktree tool from the wrong repository checkout
 
 - **Mistake:** `worktree_create` produced a detached worktree from `/home/munkien/Documents/Bitburner2` (the other Bitburner checkout) whose `AGENTS.md` pointed at the pullboard workspace, not this repository.

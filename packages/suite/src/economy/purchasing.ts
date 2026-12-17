@@ -40,6 +40,8 @@ export interface CloudServerPurchaseInput {
   readonly cost: number;
   readonly ram: number;
   readonly hostname?: string;
+  /** Live `ns.cloud.getServerLimit()`; the effective cap is never above it. */
+  readonly serverLimit?: number;
   readonly config: Config;
 }
 
@@ -105,9 +107,18 @@ export function planHomeRamPurchase(input: HomeRamPurchaseInput): PurchasePlan {
   };
 }
 
-/** Pure cloud-server plan. Checks the configured count cap first, then the reserve. */
+/** Effective cloud-server count limit: configured cap bounded by the live game limit. */
+export function effectiveCloudServerCap(config: Config, serverLimit?: number): number {
+  const configured = config.spending.cloudServers.cap;
+  if (serverLimit === undefined || !Number.isFinite(serverLimit)) {
+    return configured;
+  }
+  return Math.min(configured, Math.max(0, Math.floor(serverLimit)));
+}
+
+/** Pure cloud-server plan. Checks the effective count cap first, then the reserve. */
 export function planCloudServerPurchase(input: CloudServerPurchaseInput): PurchasePlan {
-  const cap = input.config.spending.cloudServers.cap;
+  const cap = effectiveCloudServerCap(input.config, input.serverLimit);
   const extra = {
     targetRam: input.ram,
     hostname: input.hostname ?? `pserv-${input.purchasedCount}`,
@@ -225,30 +236,52 @@ export function purchaseHomeRam(ns: NsPort, config: Config): PurchaseOutcome {
   return { plan, ok, balance: ns.getPlayer().money };
 }
 
+/** First unused cloud-server hostname, so deleted/renamed servers do not stall buying. */
+export function nextCloudHostname(existing: readonly string[]): string {
+  const taken = new Set(existing);
+  let index = 0;
+  while (taken.has(`pserv-${index}`)) {
+    index += 1;
+  }
+  return `pserv-${index}`;
+}
+
 /**
  * Buy the next cloud server. The current count is re-derived from the game
- * (`getPurchasedServers`), never from a remembered counter.
+ * (`getServerNames`), never from a remembered counter.
  */
 export function purchaseNextCloudServer(ns: NsPort, config: Config): PurchaseOutcome {
   const balance = ns.getPlayer().money;
   const purchased = ns.cloud.getServerNames();
+  const serverLimit = ns.cloud.getServerLimit();
   const ram = nextCloudSize(purchased.length);
   const cost = ns.cloud.getServerCost(ram);
-  const hostname = `pserv-${purchased.length}`;
+  const hostname = nextCloudHostname(purchased);
   const plan = planCloudServerPurchase({
     balance,
     purchasedCount: purchased.length,
     cost,
     ram,
     hostname,
+    serverLimit,
     config,
   });
   ns.print(
-    `[purchase] cloudServer rule=cap+reserve cap=${config.spending.cloudServers.cap} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance} ram=${ram}`,
+    `[purchase] cloudServer rule=cap+reserve cap=${config.spending.cloudServers.cap} gameLimit=${serverLimit} reserve=${effectiveReserve(config)} cost=${cost} balance=${balance} ram=${ram}`,
   );
   if (!plan.allowed) {
     return { plan, ok: false, balance };
   }
   const bought = ns.cloud.purchaseServer(hostname, ram);
+  if (bought === "") {
+    ns.print(
+      `[purchase] cloudServer failed hostname=${hostname} ram=${ram} cost=${cost} balance=${balance}`,
+    );
+  } else {
+    const cap = effectiveCloudServerCap(config, serverLimit);
+    ns.print(
+      `[purchase] cloudServer bought hostname=${bought} ram=${ram} cost=${cost} count=${purchased.length + 1}/${cap}`,
+    );
+  }
   return { plan, ok: bought !== "", balance: ns.getPlayer().money };
 }

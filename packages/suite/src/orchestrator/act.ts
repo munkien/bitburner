@@ -646,11 +646,42 @@ export function createActionExecutor(ns: NsPort, options: ActionExecutorOptions)
         // and refuse through the single budget function; a refusal is normal.
         const home = purchaseHomeRam(ns, options.config);
         const cloud = purchaseNextCloudServer(ns, options.config);
+        const warnings: string[] = [];
+        if (home.plan.allowed && !home.ok) {
+          warnings.push(
+            `home RAM upgrade failed after budget allowed it: ${home.plan.reason}`,
+          );
+        }
+        if (cloud.plan.allowed && !cloud.ok) {
+          warnings.push(
+            `cloud server purchase failed after budget allowed ${cloud.plan.hostname ?? "next"} ${String(cloud.plan.targetRam ?? "")}GB for ${cloud.plan.cost}: ${cloud.plan.reason}`,
+          );
+        }
         return {
           result: result(
             action.type,
-            true,
-            `home RAM ${home.ok ? "upgraded" : "unchanged"}; cloud server ${cloud.ok ? "bought" : "unchanged"}`,
+            !(home.plan.allowed && !home.ok) && !(cloud.plan.allowed && !cloud.ok),
+            `home RAM ${home.ok ? "upgraded" : "unchanged"}; cloud server ${cloud.ok ? `bought ${cloud.plan.hostname ?? ""} ${String(cloud.plan.targetRam ?? "")}GB` : "unchanged"}`,
+            warnings.length > 0 ? warnings.join("; ") : undefined,
+          ),
+          ledger: context.ledger,
+          events: [],
+        };
+      }
+      case "purchaseCloudServer": {
+        const cloud = purchaseNextCloudServer(ns, options.config);
+        const refusedByGame = cloud.plan.allowed && !cloud.ok;
+        const warning = refusedByGame
+          ? `cloud server purchase failed after budget allowed ${cloud.plan.hostname ?? "next"} ${String(cloud.plan.targetRam ?? "")}GB for ${cloud.plan.cost}: ${cloud.plan.reason}`
+          : undefined;
+        return {
+          result: result(
+            action.type,
+            !refusedByGame,
+            cloud.ok
+              ? `cloud server bought ${cloud.plan.hostname ?? ""} ${String(cloud.plan.targetRam ?? "")}GB`
+              : `cloud server unchanged: ${cloud.plan.reason}`,
+            warning,
           ),
           ledger: context.ledger,
           events: [],

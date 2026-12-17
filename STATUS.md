@@ -18,7 +18,7 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-17.
 
 ## What works today
 
-- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers.
+- **Hacking economy:** server scanning/rooting, budgeted port openers, HWGW batches spread across all rooted non-target hosts, home RAM and cloud servers (cloud purchases run in every non-reset phase up to the game's `ns.cloud.getServerLimit()`, bounded by `spending.cloudServers.cap`, and reuse free `pserv-N` hostnames after deletions).
 - **Progression:** factions, reputation work and configurable donation, augmentation purchases with a minimum-install threshold, per-BitNode augmentation routing, prestige reset and durable ledger. State-dependent donation refusals retry after relevant favor/money/membership changes or the configured cooldown; permanent game-rule refusals stay disabled per BitNode. After every prestige/augmentation install reset (and therefore every new BitNode cycle), the player commits `Homicide` until `crime.targetKills` (default 30) kills; faction work and reset-ending install/world-daemon actions are withheld while the target is unmet, economic actions continue, and an active Homicide is stopped once the target is met or `crime.enabled` is false. Bladeburner defers its actions only when The Blade's Simulacrum is not installed. The orchestrator writes the post-execution `crime` progress/deferral signal in `/data/status.json` for the Bladeburner worker (`crime.signalMaxAgeMs` staleness bound) and warns when the player kill counter is unreadable. `installAugmentations` and `destroyW0r1dD43m0n` pass `main.ts` as the reset callback so the suite restarts after the reset.
 - **BitNode campaign core:** BN1-15 multiplier profiles, live `getBitNodeMultipliers()` reads when Source-File 5 is available, per-BitNode strategy selection, campaign ledger progress and next-BitNode completion routing.
 - **BN1 completion chain:** Daedalus gate, Red Pill, `w0r1d_d43m0n`, modelled through the real v3.0.1 game boundary.
@@ -43,4 +43,4 @@ Live snapshot of the Bitburner build. Last verified: 2026-12-17.
 
 ## Last verified gates (2026-12-17)
 
-`typecheck 0` · `lint 0` · `1737 tests passed` · `acceptance 84/84 passed` · `coverage 540 entries (203 used / 337 not-applicable)` · `node tools/push.mjs` 15 bundles / 690191 bytes
+`typecheck 0` · `lint 0` · `1745 tests passed` · `acceptance 84/84 passed` · `coverage 540 entries (204 used / 336 not-applicable)` · `node tools/push.mjs` 15 bundles / 693397 bytes

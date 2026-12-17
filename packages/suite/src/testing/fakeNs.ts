@@ -492,6 +492,15 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
     const reset = resetInfo();
     return (reset.ownedSF.get(reset.currentNode) ?? N.zero) + N.one;
   };
+  /** v3.0.1 `getCloudServerLimit()`: round(ServerConstants.CloudServerLimit * CloudServerLimit mult). */
+  const cloudServerLimit = (): number => {
+    const reset = resetInfo();
+    const multiplier = bitNodeProfileMultipliers(
+      reset.currentNode,
+      currentBitNodeLevel(),
+    ).CloudServerLimit;
+    return Math.round(N.maxPurchasedServers * multiplier);
+  };
   /** v3.0.1 `getFavorToDonate()`: BaseFavorToDonate * FavorToDonateToFaction. */
   const favorToDonate = (): number => {
     const reset = resetInfo();
@@ -1158,16 +1167,28 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       const cost = ram * N.purchasedServerCostPerGb;
       const owned = [...servers.values()].filter((s) => s.purchasedByPlayer).length;
       if (
-        servers.has(hostname) ||
-        owned >= N.maxPurchasedServers ||
+        owned >= cloudServerLimit() ||
         !Number.isInteger(Math.log2(ram)) ||
         cost > player.money
       ) {
         return "";
       }
+      // v3.0.1 safelyCreateUniqueServer auto-suffixes an occupied hostname.
+      let resolved = hostname;
+      if (servers.has(resolved)) {
+        if (resolved.slice(-2) !== "-0") {
+          resolved = `${resolved}-0`;
+        }
+        for (let i = 0; i < 200; i += 1) {
+          resolved = resolved.replace(/-[0-9]+$/, `-${i}`);
+          if (!servers.has(resolved)) {
+            break;
+          }
+        }
+      }
       player.money -= cost;
       addServer({
-        hostname,
+        hostname: resolved,
         maxMoney: N.zero,
         money: N.zero,
         growth: N.zero,
@@ -1182,15 +1203,19 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
         hasAdminRights: true,
         purchasedByPlayer: true,
       });
-      server(HOME).neighbors.push(hostname);
-      recordPurchase("cloud.purchaseServer", hostname, cost);
-      return hostname;
+      server(HOME).neighbors.push(resolved);
+      recordPurchase("cloud.purchaseServer", resolved, cost);
+      return resolved;
     },
     getPurchasedServers: (): string[] =>
       [...servers.values()].filter((s) => s.purchasedByPlayer).map((s) => s.hostname),
     deleteServer: (hostname: string): boolean => {
       const s = servers.get(hostname);
-      if (!s?.purchasedByPlayer || procs.some((p) => p.host === hostname)) {
+      if (
+        hostname === HOME ||
+        !s?.purchasedByPlayer ||
+        procs.some((p) => p.host === hostname)
+      ) {
         return false;
       }
       servers.delete(hostname);
@@ -2033,8 +2058,10 @@ function createMethods(options: FakeNsOptions, calls: CallRecord[]) {
       (methods.getPurchasedServerCost as (r: number) => number)(ram),
     purchaseServer: (hostname: string, ram: number): string =>
       (methods.purchaseServer as (h: string, r: number) => string)(hostname, ram),
-    getServerLimit: (): number => N.maxPurchasedServers,
+    getServerLimit: (): number => cloudServerLimit(),
     getRamLimit: (): number => N.cloudRamLimit,
+    deleteServer: (hostname: string): boolean =>
+      (methods.deleteServer as (h: string) => boolean)(hostname),
   };
 
   return {
